@@ -1,0 +1,229 @@
+"""
+音訊來源、三軌分離與去混響：
+- 來源識別（YouTube 影片 ID / 上傳檔案內容雜湊），供快取與流水編號使用
+- 下載或轉檔成 44.1 kHz 立體聲 WAV
+- 第一階段 BS-RoFormer 拆「全人聲 / 伴奏」，第二階段 Mel-RoFormer Karaoke 拆「主唱 / 和聲」
+- 轉 MIDI 用的去混響副本
+- 伴奏的諧波色度（給調性判斷用）
+"""
+import hashlib
+import os
+import re
+import shutil
+
+import librosa
+import numpy as np
+import soundfile as sf
+import yt_dlp
+from audio_separator.separator import Separator
+
+from config import (
+    DEREVERB_MODEL_NAME,
+    DEVICE_STATUS_TEXT,
+    HAS_TORCH,
+    KARAOKE_MODEL_NAME,
+    MODEL_DIR,
+    ROFORMER_VOCAL_MODEL,
+    clear_memory,
+)
+
+if HAS_TORCH:
+    import torch
+
+
+def sanitize_filename(name):
+    cleaned = re.sub(r'[\\/*?:"<>|]', "_", name).strip()
+    return cleaned if cleaned else "Untitled_Song"
+
+
+# ---------------------------------------------------------------------------
+# 來源
+# ---------------------------------------------------------------------------
+def _file_sha1(path, chunk_size=1 << 20):
+    h = hashlib.sha1()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(chunk_size), b""):
+            h.update(chunk)
+    return h.hexdigest()[:16]
+
+
+def _youtube_options(work_dir=None):
+    opts = {"quiet": True, "no_warnings": True}
+    node_path = shutil.which("node")
+    if node_path:
+        opts["js_runtimes"] = {"node": {"path": node_path}}
+    local_cookies = os.path.join(os.getcwd(), "cookies.txt")
+    if os.path.exists(local_cookies):
+        opts["cookiefile"] = local_cookies
+    if work_dir:
+        opts.update({
+            "format": "bestaudio/best/best*[acodec!=none]",
+            "outtmpl": os.path.join(work_dir, "raw_audio.%(ext)s"),
+            "postprocessors": [{"key": "FFmpegExtractAudio", "preferredcodec": "wav"}],
+            "postprocessor_args": ["-ar", "44100", "-ac", "2"],
+        })
+    return opts
+
+
+def probe_source(url, uploaded_audio):
+    """
+    不下載、不轉檔，只取得 (歌名, 來源識別碼)。
+    來源識別碼：上傳檔 = "file:<內容雜湊>"，YouTube = "youtube:<影片 ID>"。
+    """
+    if uploaded_audio is not None:
+        title = sanitize_filename(os.path.splitext(os.path.basename(uploaded_audio))[0])
+        return title, f"file:{_file_sha1(uploaded_audio)}"
+
+    if url and url.strip():
+        with yt_dlp.YoutubeDL(_youtube_options()) as ydl:
+            info = ydl.extract_info(url.strip(), download=False)
+        title = sanitize_filename(info.get("title", "Unknown_Song"))
+        return title, f"youtube:{info.get('id') or url.strip()}"
+
+    raise ValueError("請輸入 YouTube 網址或上傳本地音訊檔案！")
+
+
+def prepare_source_wav(url, uploaded_audio, work_dir):
+    """把來源轉成 44.1 kHz 立體聲 WAV，回傳檔案路徑。"""
+    if uploaded_audio is not None:
+        dest_wav = os.path.join(work_dir, "source.wav")
+        try:
+            y, sr = sf.read(uploaded_audio, dtype="float32", always_2d=True)
+            y = y.T
+        except Exception:
+            y, sr = librosa.load(uploaded_audio, sr=None, mono=False)
+            y = np.atleast_2d(y)
+        if y.shape[0] == 1:
+            y = np.vstack([y, y])
+        y = y[:2]
+        if sr != 44100:
+            y = librosa.resample(y, orig_sr=sr, target_sr=44100, res_type="soxr_hq")
+        sf.write(dest_wav, y.T, 44100, subtype="PCM_24")
+        return dest_wav
+
+    with yt_dlp.YoutubeDL(_youtube_options(work_dir)) as ydl:
+        ydl.extract_info(url.strip(), download=True)
+    dest_wav = os.path.join(work_dir, "raw_audio.wav")
+    if os.path.exists(dest_wav):
+        return dest_wav
+    wav_candidates = [f for f in os.listdir(work_dir) if f.lower().endswith(".wav")]
+    if wav_candidates:
+        return os.path.join(work_dir, wav_candidates[0])
+    raise FileNotFoundError("YouTube 音訊下載後未找到 WAV 檔案，請確認 FFmpeg 與網址是否正常。")
+
+
+# ---------------------------------------------------------------------------
+# 分離
+# ---------------------------------------------------------------------------
+def _pick_output(files, temp_dir, stem_tag):
+    """從 audio-separator 的輸出清單中找出檔名含 (Vocals) / (Instrumental) 的那一個。"""
+    for f in files:
+        full_path = f if os.path.isabs(f) else os.path.join(temp_dir, os.path.basename(f))
+        if f"({stem_tag})" in os.path.basename(full_path):
+            return full_path
+    raise RuntimeError(f"分離結果中找不到 ({stem_tag}) 分軌：{files}")
+
+
+def separate_three_stems(source_wav, temp_dir, paths, use_gpu=True, device_label="", progress=None):
+    """
+    兩階段三軌分離，結果寫入 paths.raw_inst / raw_main / raw_backing（未補空白的原始分軌）：
+    1. BS-RoFormer：原曲 → 伴奏 + 全人聲
+    2. Mel-RoFormer Karaoke：全人聲 → 主唱 (Vocals) + 和聲 (Instrumental)
+    """
+    dev_txt = device_label or DEVICE_STATUS_TEXT
+    use_fp16 = bool(use_gpu and HAS_TORCH and torch.cuda.is_available())
+    os.makedirs(paths.raw_stems_dir, exist_ok=True)
+
+    if progress:
+        progress(0.15, desc=f"階段 1/2：BS-RoFormer 分離人聲與伴奏 [{dev_txt}]...")
+    sep1 = Separator(output_dir=temp_dir, model_file_dir=MODEL_DIR, output_format="WAV", use_native_fp16=use_fp16)
+    sep1.load_model(model_filename=ROFORMER_VOCAL_MODEL)
+    stage1_files = sep1.separate(source_wav)
+    total_vocal_path = os.path.join(temp_dir, "total_vocals.wav")
+    shutil.move(_pick_output(stage1_files, temp_dir, "Instrumental"), paths.raw_inst)
+    shutil.move(_pick_output(stage1_files, temp_dir, "Vocals"), total_vocal_path)
+    del sep1
+    clear_memory()
+
+    if progress:
+        progress(0.40, desc=f"階段 2/2：Mel-RoFormer Karaoke 分離主唱與和聲 [{dev_txt}]...")
+    sep2 = Separator(output_dir=temp_dir, model_file_dir=MODEL_DIR, output_format="WAV", use_native_fp16=use_fp16)
+    sep2.load_model(model_filename=KARAOKE_MODEL_NAME)
+    stage2_files = sep2.separate(total_vocal_path)
+    shutil.move(_pick_output(stage2_files, temp_dir, "Vocals"), paths.raw_main)
+    shutil.move(_pick_output(stage2_files, temp_dir, "Instrumental"), paths.raw_backing)
+    del sep2
+    clear_memory()
+
+
+def dereverb_stems_for_midi(wav_paths, temp_dir):
+    """僅針對轉 MIDI 用的副本去混響 (UVR-DeEcho-DeReverb.pth)，原始 WAV 不受影響。"""
+    results = list(wav_paths)
+    active_indices = []
+    for idx, p in enumerate(wav_paths):
+        if p and os.path.exists(p):
+            try:
+                y_chk, _ = librosa.load(p, sr=16000, mono=True)
+                if len(y_chk) > 0 and float(np.max(np.abs(y_chk))) >= 1e-5:
+                    active_indices.append(idx)
+            except Exception:
+                pass
+
+    if not active_indices:
+        return results
+
+    dereverb_dir = os.path.join(temp_dir, "dereverb_tmp")
+    os.makedirs(dereverb_dir, exist_ok=True)
+    sep = None
+    try:
+        sep = Separator(
+            output_dir=dereverb_dir,
+            model_file_dir=MODEL_DIR,
+            output_format="WAV",
+            output_single_stem="No Reverb",
+        )
+        sep.load_model(model_filename=DEREVERB_MODEL_NAME)
+        for idx in active_indices:
+            out_files = sep.separate(wav_paths[idx])
+            if out_files:
+                candidate = out_files[0]
+                if not os.path.isabs(candidate):
+                    candidate = os.path.join(dereverb_dir, os.path.basename(candidate))
+                if os.path.exists(candidate):
+                    results[idx] = candidate
+    except Exception as exc:
+        print(f"[警告] 去混響模型執行失敗，改用原分軌音訊轉 MIDI：{exc}")
+    finally:
+        if sep is not None:
+            del sep
+        clear_memory()
+
+    return results
+
+
+# ---------------------------------------------------------------------------
+# 伴奏色度（調性判斷用）
+# ---------------------------------------------------------------------------
+def analyze_harmonic_chroma(inst_wav):
+    """
+    回傳伴奏的 12 維音級能量分布（加總為 1），無聲時回傳 None。
+    先估計整首的音準偏移（例如整體降了 20 cents），避免色度落在兩個半音之間。
+    """
+    y, sr = librosa.load(inst_wav, sr=22050, mono=True)
+    if len(y) == 0 or float(np.max(np.abs(y))) < 1e-6:
+        return None
+
+    y_harm = librosa.effects.harmonic(y, margin=3.0)
+    if float(np.max(np.abs(y_harm))) < 1e-6:
+        y_harm = y
+
+    try:
+        tuning = float(librosa.estimate_tuning(y=y_harm, sr=sr))
+    except Exception:
+        tuning = 0.0
+
+    v_cens = np.sum(librosa.feature.chroma_cens(y=y_harm, sr=sr, tuning=tuning), axis=1)
+    v_cqt = np.sum(librosa.feature.chroma_cqt(y=y_harm, sr=sr, tuning=tuning), axis=1)
+    v_cens = v_cens / (np.sum(v_cens) + 1e-9)
+    v_cqt = v_cqt / (np.sum(v_cqt) + 1e-9)
+    return [float(v) for v in (0.65 * v_cens + 0.35 * v_cqt)]

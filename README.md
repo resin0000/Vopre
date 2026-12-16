@@ -1,0 +1,146 @@
+# EasyCover
+
+簡易 Vocal 分軌與 MIDI 輔助工具。協助音樂創作者與翻唱愛好者離線將歌曲拆分為**伴奏、主唱、和聲**，並將主唱與和聲轉換為 MIDI 及多種 DAW 專案格式（`.dawproject`、`.rpp`、`.musicxml`）。
+
+> ※ 本工具所有 AI 分軌與轉譜產出皆**僅供參考**，實際音高、節拍與和聲編排仍建議依個人聽感手動微調。
+
+---
+
+## 快速開始（環境安裝與模型下載）
+
+為了縮小專案體積，本專案不含 `venv\`、`models\` 大型權重與 `outputs\`，請依以下步驟建置：
+
+### 1. 安裝基礎軟體
+- **Python 3.11 (64-bit)**：https://www.python.org/downloads/release/python-3119/
+  （安裝時請勾選 **Add python.exe to PATH**）
+- **FFmpeg**（供 YouTube 下載與音訊轉檔）：
+  - Windows 預編譯版（選 `ffmpeg-release-essentials.zip`）：https://www.gyan.dev/ffmpeg/builds/
+  - 解壓後將 `ffmpeg.exe`、`ffprobe.exe` 所在路徑加入系統 `PATH`（或放入 `EasyCover\ffmpeg\`）。
+
+### 2. 建立虛擬環境並安裝套件
+在 `EasyCover\` 資料夾開啟 PowerShell：
+
+```powershell
+python -m venv venv
+.\venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+
+# PyTorch 與 ONNX Runtime（依顯卡二選一）
+# 【A. 有 NVIDIA GPU（推薦）】
+pip install torch torchaudio torchvision --index-url https://download.pytorch.org/whl/cu124
+pip install onnxruntime-gpu
+# 【B. 純 CPU（非常慢，分離一首歌可能要數十分鐘）】
+pip install torch torchaudio torchvision --index-url https://download.pytorch.org/whl/cpu
+pip install onnxruntime
+
+# 其餘套件
+pip install -r requirements.txt
+
+# 分軌與轉譜核心（加 --no-deps 避免 Windows 編譯 diffq 與拉入 tensorflow）
+pip install --no-deps audio-separator basic-pitch
+```
+
+### 3. 模型
+
+#### (1) 主唱轉 MIDI：GAME ONNX（需手動下載）
+- 下載頁：https://github.com/openvpi/GAME/releases
+- 下載 **`GAME-1.0.3-large-onnx`** 並解壓至 `models\GAME-1.0.3-large-onnx\`（內含 `config.json`、`encoder.onnx`、`segmenter.onnx`、`bd2dur.onnx`、`estimator.onnx`）。
+
+#### (2) 分離、去混響、拍點偵測（首次執行自動下載）
+首次處理歌曲時會自動下載到 `models\`（約 2 GB，需網路）：
+
+| 用途 | 模型 |
+|---|---|
+| 第一階段：全人聲／伴奏 | `model_bs_roformer_ep_317_sdr_12.9755.ckpt` |
+| 第二階段：主唱／和聲 | `mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt` |
+| 去混響（只給轉 MIDI 用） | `UVR-DeEcho-DeReverb.pth` |
+| 拍點與小節偵測 | `beat_this-final0.ckpt`（放在 `models\` 就用本機檔，否則自動下載） |
+
+### 4. 啟動
+雙擊 `啟動EasyCover.bat`，或執行 `.\venv\Scripts\python.exe app.py`，瀏覽器會自動開啟 `http://127.0.0.1:7860`。
+
+---
+
+## 產出內容
+
+每首歌輸出在 `outputs\<歌名>\`：
+
+| 檔案 | 說明 |
+|---|---|
+| `01_Instrumental.wav`、`02_Main_Vocal.wav`、`03_Backing_Vocal.wav` | 伴奏、主唱、和聲分軌 |
+| `04_Main_Vocal.mid` | 主唱 MIDI |
+| `05_Backing_Vocal.mid` | 和聲 MIDI，每個聲部一軌（`Backing_Voice_1` 為最高聲部） |
+| `06_Song_Info.txt`、`06_Harmony_Guide.html` | 歌曲資訊；歌詞與逐句和聲擺位導覽頁 |
+| `<歌名>.dawproject` / `.rpp` / `07_Score_Melody.musicxml` | 依勾選的格式匯出 |
+| `<歌名>_CoverPack.zip` | 以上全部打包 |
+
+**第一小節對齊格線**：所有 WAV 與 MIDI 最前面都補了同樣長度的靜音（不超過一小節），讓歌曲的第一個強拍剛好落在小節線上。全部檔案從 0 秒開始擺放，DAW 的小節格線就會和音樂對齊。
+
+**同名不同歌**：兩個來源不同但名稱相同的歌曲（例如兩個都叫 `audio.mp3` 的不同檔案），第二個會存成 `歌名_2`、第三個 `歌名_3`……
+
+---
+
+## 系統架構
+
+### 目錄與模組職責
+```text
+EasyCover\
+├── app.py                # 主程式：Gradio 介面與處理流程協調
+├── runtime_env.py        # CPU 執行緒上限（必須最先載入）
+├── config.py             # 路徑、模型常數、運算裝置選擇與 GPU 限速
+├── song_cache.py         # 每首歌的資料夾配置、meta.json 快取、流水編號、舊版資料夾相容
+├── audio_sep.py          # 來源識別與下載、兩階段分離、去混響、伴奏色度
+├── beat_grid.py          # 拍點偵測（beat_this）、固定 BPM 擬合、第一小節對齊用的前置空白
+├── music_key.py          # 調性判斷（KeyInfo：調名、調內音、調號）
+├── midi_transcribe.py    # 主唱（GAME）與和聲（Basic Pitch）轉 MIDI、和聲聲部估計與拆軌
+├── vocal_postproc.py     # 主唱轉譜後處理（雙 F0 共識、調內音吸附、氣息修剪、同音連唱切分、節奏對齊）
+├── game_engine.py        # GAME ONNX 模型推論封裝
+├── pack_export.py        # BPM 決定、各格式匯出、Song Info、ZIP 打包與結果摘要
+├── dawproject_export.py  # .dawproject 匯出
+├── reaper_export.py      # REAPER .rpp 匯出
+├── musicxml_export.py    # MusicXML 主旋律樂譜匯出（music21）
+├── lyrics_harmony.py     # 歌詞搜尋與和聲擺位導覽頁 (06_Harmony_Guide.html)
+├── templates\            # 導覽頁 HTML 模板
+├── launcher.py           # 桌面獨立版入口（pywebview）
+├── requirements.txt
+├── 啟動EasyCover.bat
+├── models\               # AI 模型權重
+└── outputs\              # 處理結果與快取（每首歌的 .cache\ 存原始分軌與分析結果）
+```
+
+### 處理流程
+```mermaid
+flowchart TD
+    A["輸入：YouTube 連結或本機音檔"] --> B["來源識別（影片 ID／檔案雜湊）→ 決定資料夾與流水編號"]
+    B --> C{"已有相同設定的分離快取？"}
+    C -- 否 --> D["下載／轉檔 → 44.1 kHz WAV"]
+    D --> E1["第一階段：BS-RoFormer → 伴奏 + 全人聲"]
+    E1 --> E2["第二階段：Mel-RoFormer Karaoke → 主唱 + 和聲"]
+    E2 --> F
+    C -- 是 --> F["原始分軌（.cache\stems）"]
+    F --> G1["主唱／和聲去混響（只給轉 MIDI 用）"]
+    F --> G2["beat_this 拍點與強拍 → 固定 BPM + 第一小節位置"]
+    F --> G3["伴奏色度 → 初步調性"]
+    G2 --> H["BPM（手動優先）→ 計算前置空白 → 輸出補好空白的分軌"]
+    G1 --> H
+    H --> I1["主唱 MIDI：GAME → 雙 F0 共識修正、調內音吸附、切分、選用節奏對齊"]
+    I1 --> I2["和聲 MIDI：Basic Pitch → 去泛音假音、去主唱漏音 → 分段估計聲部數 → 依音高順序拆軌"]
+    G3 --> I1
+    I2 --> J["匯出 .dawproject／.rpp／.musicxml、導覽頁、Song Info、ZIP"]
+```
+
+### 關鍵設計
+- **固定 BPM、4/4 拍**：BPM 由所有拍點線性回歸而來（精確到小數點兩位）；手動輸入優先。
+- **快取**：分離結果、去混響結果與拍點／調性分析都存在 `.cache\`，「只重做 MIDI」不必重新分離。分離設定改變（`config.SEP_QUALITY_NAME`）時舊快取自動失效。
+- **GPU 限速**：限速掛鉤每次觸發時才讀取目前滑桿設定，快取重複使用的模型也會照最新設定限速。
+- **一次一條流程**：「開始處理」與「只重做 MIDI」共用排隊名額，不會同時搶 GPU。
+- **錯誤紀錄**：完整錯誤寫在 `outputs\error_log.txt`。
+
+---
+
+## 使用範圍與免責聲明
+
+1. **使用範圍**：本工具僅供個人學習、音樂練習、翻唱參考、編曲輔助及非商業研究使用，嚴禁用於未經授權之商業發行、營利或侵權行為。
+2. **準確性聲明**：AI 分軌與轉譜結果僅供參考，不保證完全精準或無誤差。
+3. **著作權與責任自負**：本工具僅提供離線運算與格式轉換，不提供亦不儲存受版權保護之音樂內容。使用者應自行確保輸入來源合法；因使用本工具所衍生之版權爭議或任何直接、間接損失，概由使用者自行承擔。
+4. **現況提供（AS-IS）**：本軟體以現況提供，不附帶任何明示或默示擔保；第三方開源元件（如 FFmpeg、PyTorch 等）之授權條款歸屬於各原開發團隊。
