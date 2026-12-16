@@ -29,9 +29,6 @@ torchfcpe
 swift-f0
 beat_this
 
-# 歌詞搜尋（和聲導覽頁用）
-syncedlyrics
-
 # audio-separator / basic-pitch 以 --no-deps 安裝時需要的相依套件
 mir-eval
 scikit-learn

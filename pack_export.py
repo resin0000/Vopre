@@ -6,7 +6,6 @@ import zipfile
 
 from config import DEFAULT_EXPORT_FORMATS
 from dawproject_export import generate_dawproject
-from lyrics_harmony import generate_harmony_guide_html
 from musicxml_export import export_musicxml
 from reaper_export import export_reaper_rpp
 
@@ -54,29 +53,12 @@ def write_info_and_pack_zip(
     fmt_set = set(export_formats if export_formats is not None else DEFAULT_EXPORT_FORMATS)
     song_dir = paths.song_dir
     info_txt_path = os.path.join(song_dir, "06_Song_Info.txt")
-    guide_html_path = os.path.join(song_dir, "06_Harmony_Guide.html")
     dawproject_path = os.path.join(song_dir, f"{song_title}.dawproject")
     rpp_path = os.path.join(song_dir, f"{song_title}.rpp")
     musicxml_path = os.path.join(song_dir, "07_Score_Melody.musicxml")
 
     bpm_text = f"{fmt_bpm(bpm)}（{bpm_source}" + (f"，{bpm_hint}）" if bpm_hint else "）")
     pad_text = f"{pad_sec:.3f} 秒" if pad_sec > 0 else "無（第一拍原本就在格線上）"
-
-    guide_ok = False
-    try:
-        guide_ok = generate_harmony_guide_html(
-            song_title=song_title,
-            out_html_path=guide_html_path,
-            main_mid_path=paths.main_mid,
-            backing_mid_path=paths.backing_mid,
-            backing_wav_path=paths.out_backing,
-            bpm_display=fmt_bpm(bpm),
-            key_str=key_info.label,
-            overlap_warnings=overlap_warnings,
-            time_offset_sec=pad_sec,
-        )
-    except Exception as exc:
-        print(f"[警告] 歌詞與和聲導覽 HTML 生成略過：{exc}")
 
     audio_tracks = [
         ("01_Instrumental", paths.out_inst, "#3B82F6"),
@@ -106,8 +88,6 @@ def write_info_and_pack_zip(
             f.write(f"和聲聲部：{backing_voices_used} 軌\n")
         if overlap_warnings:
             f.write(f"疑似混入和聲區段（建議確認）：{', '.join(overlap_warnings)}\n")
-        if guide_ok:
-            f.write("歌詞與逐句擺位／和聲圖表：請開啟同資料夾 06_Harmony_Guide.html\n")
         for fmt, path, label in (
             ("dawproject", dawproject_path, "DAW 一鍵開案檔"),
             ("rpp", rpp_path, "REAPER 專案檔"),
@@ -119,7 +99,7 @@ def write_info_and_pack_zip(
     zip_path = os.path.join(song_dir, f"{song_title}_CoverPack.zip")
     pack_files = [
         paths.out_inst, paths.out_main, paths.out_backing,
-        paths.main_mid, paths.backing_mid, info_txt_path, guide_html_path,
+        paths.main_mid, paths.backing_mid, info_txt_path,
     ]
     for fmt, path in (("dawproject", dawproject_path), ("rpp", rpp_path), ("musicxml", musicxml_path)):
         if fmt in fmt_set:

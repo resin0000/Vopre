@@ -13,6 +13,7 @@
 - **結果摘要卡**：BPM、調性、前置空白、和聲聲部一眼看完。
 
 ### 🔧 調整
+- 移除和聲導覽頁（`06_Harmony_Guide.html`、上網搜尋歌詞、`syncedlyrics` 相依套件）；和聲 MIDI 拆軌不受影響。
 - 相依套件以 `nicegui>=3.0.0` 取代 `gradio`；舊使用者重跑安裝精靈即可升級。
 - `啟動EasyCover.bat` 改為開啟桌面視窗（`launcher.py`），異常結束時才停住顯示訊息。
 - `progress_messages.py` 改用純回呼回報進度，不再依賴介面框架。

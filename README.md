@@ -94,7 +94,7 @@ pip install --no-deps audio-separator basic-pitch
 | `01_Instrumental.wav`、`02_Main_Vocal.wav`、`03_Backing_Vocal.wav` | 伴奏、主唱、和聲分軌 |
 | `04_Main_Vocal.mid` | 主唱 MIDI |
 | `05_Backing_Vocal.mid` | 和聲 MIDI，每個聲部一軌（`Backing_Voice_1` 為最高聲部） |
-| `06_Song_Info.txt`、`06_Harmony_Guide.html` | 歌曲資訊；歌詞與逐句和聲擺位導覽頁 |
+| `06_Song_Info.txt` | 歌曲資訊 |
 | `<歌名>.dawproject` / `.rpp` / `07_Score_Melody.musicxml` | 依勾選的格式匯出 |
 | `<歌名>_CoverPack.zip` | 以上全部打包 |
 
@@ -124,8 +124,7 @@ EasyCover\
 ├── dawproject_export.py  # .dawproject 匯出
 ├── reaper_export.py      # REAPER .rpp 匯出
 ├── musicxml_export.py    # MusicXML 主旋律樂譜匯出（music21）
-├── lyrics_harmony.py     # 歌詞搜尋與和聲擺位導覽頁 (06_Harmony_Guide.html)
-├── templates\            # 導覽頁與介面標頭 HTML 模板
+├── templates\            # 介面標頭 HTML 模板
 ├── assets\               # 圖示、橫幅與介面樣式 (ui_theme.css)
 ├── launcher.py           # 桌面視窗入口（啟動腳本執行的就是它）
 ├── setup_wizard.py       # 互動式模型下載精靈（GAME 大中小與核心模型）
@@ -155,7 +154,7 @@ flowchart TD
     H --> I1["主唱 MIDI：GAME → 雙 F0 共識修正、調內音吸附、切分、選用節奏對齊"]
     I1 --> I2["和聲 MIDI：Basic Pitch → 去泛音假音、去主唱漏音 → 分段估計聲部數 → 依音高順序拆軌"]
     G3 --> I1
-    I2 --> J["匯出 .dawproject／.rpp／.musicxml、導覽頁、Song Info、ZIP"]
+    I2 --> J["匯出 .dawproject／.rpp／.musicxml、Song Info、ZIP"]
 ```
 
 ### 關鍵設計
