@@ -19,7 +19,6 @@ from audio_separator.separator import Separator
 
 from config import (
     DEREVERB_MODEL_NAME,
-    DEVICE_STATUS_TEXT,
     HAS_TORCH,
     KARAOKE_MODEL_NAME,
     MODEL_DIR,
@@ -131,11 +130,10 @@ def separate_three_stems(source_wav, temp_dir, paths, use_gpu=True, device_label
     1. BS-RoFormer：原曲 → 伴奏 + 全人聲
     2. Mel-RoFormer Karaoke：全人聲 → 主唱 (Vocals) + 和聲 (Instrumental)
     """
-    dev_txt = device_label or DEVICE_STATUS_TEXT
     use_fp16 = bool(use_gpu and HAS_TORCH and torch.cuda.is_available())
     os.makedirs(paths.raw_stems_dir, exist_ok=True)
 
-    report_stage(progress, 0.15, "sep_vocals", suffix=f" [{dev_txt}]")
+    report_stage(progress, 0.15, "sep_vocals")
     sep1 = Separator(output_dir=temp_dir, model_file_dir=MODEL_DIR, output_format="WAV", use_native_fp16=use_fp16)
     sep1.load_model(model_filename=ROFORMER_VOCAL_MODEL)
     stage1_files = sep1.separate(source_wav)
@@ -145,7 +143,7 @@ def separate_three_stems(source_wav, temp_dir, paths, use_gpu=True, device_label
     del sep1
     clear_memory()
 
-    report_stage(progress, 0.40, "sep_karaoke", suffix=f" [{dev_txt}]")
+    report_stage(progress, 0.40, "sep_karaoke")
     sep2 = Separator(output_dir=temp_dir, model_file_dir=MODEL_DIR, output_format="WAV", use_native_fp16=use_fp16)
     sep2.load_model(model_filename=KARAOKE_MODEL_NAME)
     stage2_files = sep2.separate(total_vocal_path)
