@@ -1,0 +1,163 @@
+"""英文與日文的進度條文案（繁體中文版在 progress_messages.STAGE_MESSAGES）。"""
+
+_EN = {
+    "probe_source": [
+        "Checking this song's ID card...",
+        "Politely asking the song for its name...",
+        "Looking through the cabinet for an old friend...",
+        "Printing a name tag for this track...",
+        "Signing the song in at the studio door...",
+    ],
+    "prepare_audio": [
+        "Carrying the audio into the studio...",
+        "Unpacking the sound onto the workbench...",
+        "Turning the song into waves the computer understands...",
+        "Plugging the cables in tight...",
+        "Giving the file a quick warm-up...",
+    ],
+    "sep_vocals": [
+        "Asking the band to take a short break...",
+        "Picking the singer out of the mix with tweezers...",
+        "Building a soundproof wall between voice and band...",
+        "Asking the drummer to scoot over...",
+        "Turning the track into a karaoke version...",
+    ],
+    "sep_karaoke": [
+        "Working out who is really singing lead...",
+        "Asking the backing singers to step aside...",
+        "Catching the harmonies hiding in the back...",
+        "Giving the lead singer a private microphone...",
+        "Peeling the layered chorus apart...",
+    ],
+    "dereverb": [
+        "Wiping off the bathroom echo...",
+        "Moving the singer into a very quiet room...",
+        "Sweeping the reverb out of the studio...",
+        "Turning down the big-hall knob...",
+        "Drying the vocal with a towel...",
+    ],
+    "beat_grid": [
+        "Nodding along and counting beats...",
+        "Chasing the song with a metronome...",
+        "Looking for the very first downbeat...",
+        "Drawing neat bar lines...",
+        "Counting out loud: one, two, three, four...",
+    ],
+    "analyze_key": [
+        "Guessing the key by ear...",
+        "Testing notes on the piano one by one...",
+        "Deciding between sunny major and moody minor...",
+        "Counting sharps and flats...",
+        "Listening to the bass for clues...",
+    ],
+    "pad_stems": [
+        "Lining the tracks up at the starting line...",
+        "Adding just enough silence for your DAW...",
+        "Snapping the first beat onto the grid...",
+        "Checking that no track jumps the gun...",
+        "Saving the aligned stems...",
+    ],
+    "main_midi": [
+        "Writing down the melody note by note...",
+        "Turning the voice into piano roll blocks...",
+        "Catching notes that jumped an octave...",
+        "Politely removing the breaths from the MIDI...",
+        "Trimming the edges of every note...",
+    ],
+    "backing_midi": [
+        "Untangling harmonies like headphone cables...",
+        "Giving each harmony part its own sheet...",
+        "Seating the high notes up top...",
+        "Listening left, then right...",
+        "Chasing off imposter overtones...",
+    ],
+    "pack_zip": [
+        "Packing stems and MIDI into a lunch box...",
+        "Tying a ribbon on your cover pack...",
+        "Making sure nothing was left behind...",
+        "Setting tracks in place in the project file...",
+        "Sealing the last byte into the zip...",
+    ],
+}
+
+_JA = {
+    "probe_source": [
+        "曲の身分証を確認しています...",
+        "曲のお名前をそっと聞いています...",
+        "棚に昔の記録がないか探しています...",
+        "この曲の名札を作っています...",
+        "スタジオの受付を済ませています...",
+    ],
+    "prepare_audio": [
+        "音源をスタジオに運んでいます...",
+        "音を作業台に広げています...",
+        "コンピュータが読める波形にしています...",
+        "ケーブルをしっかり差し込んでいます...",
+        "音源に準備運動をさせています...",
+    ],
+    "sep_vocals": [
+        "バンドには少し休憩してもらいます...",
+        "ピンセットで歌声を取り出しています...",
+        "歌とバンドの間に防音壁を立てています...",
+        "ドラマーに少し詰めてもらっています...",
+        "カラオケ版を作っています...",
+    ],
+    "sep_karaoke": [
+        "本当のメインボーカルを探しています...",
+        "コーラス隊に少し下がってもらいます...",
+        "後ろに隠れたハモリを捕まえています...",
+        "メインに専用マイクを渡しています...",
+        "重なったコーラスを一枚ずつはがしています...",
+    ],
+    "dereverb": [
+        "お風呂場のようなエコーを拭いています...",
+        "歌手を静かな部屋に案内しています...",
+        "残響をほうきで掃き出しています...",
+        "大ホールのつまみを下げています...",
+        "ボーカルをタオルで乾かしています...",
+    ],
+    "beat_grid": [
+        "うなずきながら拍を数えています...",
+        "メトロノームで曲を追いかけています...",
+        "最初の強拍を探しています...",
+        "小節線をきれいに引いています...",
+        "ワン、ツー、スリー、フォー...",
+    ],
+    "analyze_key": [
+        "耳だけでキーを当てようとしています...",
+        "ピアノで一音ずつ確かめています...",
+        "明るい長調か切ない短調か考えています...",
+        "シャープとフラットを数えています...",
+        "ベース音から手がかりを探しています...",
+    ],
+    "pad_stems": [
+        "各トラックをスタートラインに並べています...",
+        "DAW 用にちょうどいい無音を足しています...",
+        "1拍目をグリッドに合わせています...",
+        "フライングがないか確認しています...",
+        "位置を合わせたステムを保存しています...",
+    ],
+    "main_midi": [
+        "メロディーを一音ずつ書き取っています...",
+        "歌声をピアノロールのブロックにしています...",
+        "オクターブを飛んだ音を捕まえています...",
+        "ブレスには MIDI から退場してもらいます...",
+        "音符の端をきれいに整えています...",
+    ],
+    "backing_midi": [
+        "絡まったハモリをほどいています...",
+        "パートごとに楽譜を配っています...",
+        "高い音には上の席を用意しています...",
+        "左を聴いて、次に右を聴いています...",
+        "紛れ込んだ倍音を追い出しています...",
+    ],
+    "pack_zip": [
+        "ステムと MIDI をお弁当箱に詰めています...",
+        "素材パックにリボンをかけています...",
+        "忘れ物がないか確認しています...",
+        "プロジェクトにトラックを並べています...",
+        "最後のバイトを zip に入れています...",
+    ],
+}
+
+MESSAGES = {"en": _EN, "ja": _JA}

@@ -6,6 +6,7 @@ import zipfile
 
 from config import DEFAULT_EXPORT_FORMATS
 from dawproject_export import generate_dawproject
+from i18n import tr
 from musicxml_export import export_musicxml
 from reaper_export import export_reaper_rpp
 
@@ -17,10 +18,10 @@ def resolve_midi_tempo(detected_bpm, manual_bpm=0):
     except (TypeError, ValueError):
         manual = 0.0
     if manual >= 20.0:
-        return round(manual, 2), "手動指定"
+        return round(manual, 2), tr("手動指定")
     if detected_bpm and float(detected_bpm) > 0:
-        return round(float(detected_bpm), 2), "自動偵測"
-    return 120.0, "預設值"
+        return round(float(detected_bpm), 2), tr("自動偵測")
+    return 120.0, tr("預設值")
 
 
 def fmt_bpm(val):
@@ -57,8 +58,9 @@ def write_info_and_pack_zip(
     rpp_path = os.path.join(song_dir, f"{song_title}.rpp")
     musicxml_path = os.path.join(song_dir, "07_Score_Melody.musicxml")
 
-    bpm_text = f"{fmt_bpm(bpm)}（{bpm_source}" + (f"，{bpm_hint}）" if bpm_hint else "）")
-    pad_text = f"{pad_sec:.3f} 秒" if pad_sec > 0 else "無（第一拍原本就在格線上）"
+    bpm_note = bpm_source + (tr("，") + bpm_hint if bpm_hint else "")
+    bpm_text = fmt_bpm(bpm) + tr("（{value}）", value=bpm_note)
+    pad_text = tr("{sec} 秒", sec=f"{pad_sec:.3f}") if pad_sec > 0 else tr("無（第一拍原本就在格線上）")
 
     audio_tracks = [
         ("01_Instrumental", paths.out_inst, "#3B82F6"),
@@ -77,24 +79,24 @@ def write_info_and_pack_zip(
         _export_safely("MusicXML", export_musicxml, song_title, musicxml_path, paths.main_mid, bpm, key_info)
 
     with open(info_txt_path, "w", encoding="utf-8") as f:
-        f.write(f"曲名：{song_title}\n")
-        f.write(f"BPM：{bpm_text}\n")
-        f.write(f"調性：{key_info.label}\n")
-        f.write("拍號：4/4（固定）\n")
-        f.write(f"前置對齊空白：{pad_text}\n")
-        f.write("  所有 WAV 與 MIDI 最前面都補了同樣長度的靜音，讓第一小節對齊 DAW 格線；\n")
-        f.write("  全部從 0 秒開始擺放即可對齊。\n")
+        f.write(tr("曲名：{value}", value=song_title) + "\n")
+        f.write(f"BPM: {bpm_text}\n")
+        f.write(tr("調性：{value}", value=key_info.label) + "\n")
+        f.write(tr("拍號：4/4（固定）") + "\n")
+        f.write(tr("前置對齊空白：{value}", value=pad_text) + "\n")
+        f.write(tr("  所有 WAV 與 MIDI 最前面都補了同樣長度的靜音，讓第一小節對齊 DAW 格線；") + "\n")
+        f.write(tr("  全部從 0 秒開始擺放即可對齊。") + "\n")
         if backing_voices_used is not None:
-            f.write(f"和聲聲部：{backing_voices_used} 軌\n")
+            f.write(tr("和聲聲部：{count} 軌", count=backing_voices_used) + "\n")
         if overlap_warnings:
-            f.write(f"疑似混入和聲區段（建議確認）：{', '.join(overlap_warnings)}\n")
+            f.write(tr("疑似混入和聲區段（建議確認）：{value}", value=", ".join(overlap_warnings)) + "\n")
         for fmt, path, label in (
             ("dawproject", dawproject_path, "DAW 一鍵開案檔"),
             ("rpp", rpp_path, "REAPER 專案檔"),
             ("musicxml", musicxml_path, "MusicXML 樂譜檔"),
         ):
             if fmt in fmt_set and os.path.exists(path):
-                f.write(f"{label}：{os.path.basename(path)}\n")
+                f.write(f"{tr(label)}: {os.path.basename(path)}\n")
 
     zip_path = os.path.join(song_dir, f"{song_title}_CoverPack.zip")
     pack_files = [
@@ -110,13 +112,13 @@ def write_info_and_pack_zip(
                 zf.write(f_path, arcname=os.path.basename(f_path))
 
     lines = [
-        f"### {song_title}（{mode_badge or '完成'}）",
-        f"- **調性**：{key_info.label}",
-        f"- **BPM**：{bpm_text}，固定 4/4 拍",
-        f"- **前置對齊空白**：{pad_text}",
+        "### " + song_title + tr("（{value}）", value=mode_badge or tr("完成")),
+        tr("- **調性**：{value}", value=key_info.label),
+        tr("- **BPM**：{value}，固定 4/4 拍", value=bpm_text),
+        tr("- **前置對齊空白**：{value}", value=pad_text),
     ]
     if backing_voices_used is not None:
-        lines.append(f"- **和聲聲部**：{backing_voices_used} 軌" if backing_voices_used > 0 else "- **和聲聲部**：無（0 軌）")
+        lines.append(tr("- **和聲聲部**：{count} 軌", count=backing_voices_used) if backing_voices_used > 0 else tr("- **和聲聲部**：無（0 軌）"))
     if overlap_warnings:
-        lines.append(f"- **疑似和聲混入主唱**：{', '.join(overlap_warnings)}")
+        lines.append(tr("- **疑似和聲混入主唱**：{value}", value=", ".join(overlap_warnings)))
     return "\n".join(lines), zip_path

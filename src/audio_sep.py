@@ -6,6 +6,7 @@
 - 轉 MIDI 用的去混響副本
 - 伴奏的諧波色度（給調性判斷用）
 """
+from i18n import tr
 import hashlib
 import os
 import re
@@ -80,7 +81,7 @@ def probe_source(url, uploaded_audio):
         title = sanitize_filename(info.get("title", "Unknown_Song"))
         return title, f"youtube:{info.get('id') or url.strip()}"
 
-    raise ValueError("請輸入 YouTube 網址或上傳本地音訊檔案！")
+    raise ValueError(tr("請輸入 YouTube 網址或上傳本地音訊檔案！"))
 
 
 def prepare_source_wav(url, uploaded_audio, work_dir):
@@ -109,7 +110,7 @@ def prepare_source_wav(url, uploaded_audio, work_dir):
     wav_candidates = [f for f in os.listdir(work_dir) if f.lower().endswith(".wav")]
     if wav_candidates:
         return os.path.join(work_dir, wav_candidates[0])
-    raise FileNotFoundError("YouTube 音訊下載後未找到 WAV 檔案，請確認 FFmpeg 與網址是否正常。")
+    raise FileNotFoundError(tr("YouTube 音訊下載後未找到 WAV 檔案，請確認 FFmpeg 與網址是否正常。"))
 
 
 # ---------------------------------------------------------------------------
@@ -121,7 +122,7 @@ def _pick_output(files, temp_dir, stem_tag):
         full_path = f if os.path.isabs(f) else os.path.join(temp_dir, os.path.basename(f))
         if f"({stem_tag})" in os.path.basename(full_path):
             return full_path
-    raise RuntimeError(f"分離結果中找不到 ({stem_tag}) 分軌：{files}")
+    raise RuntimeError(tr("分離結果中找不到 ({stem}) 分軌：{files}", stem=stem_tag, files=files))
 
 
 def separate_three_stems(source_wav, temp_dir, paths, use_gpu=True, device_label="", progress=None, sep_mode=DEFAULT_SEP_MODE):

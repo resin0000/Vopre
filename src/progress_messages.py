@@ -12,6 +12,9 @@ import sys
 import threading
 import wave
 
+from i18n import language
+from progress_messages_i18n import MESSAGES
+
 
 DEFAULT_ROTATE_INTERVAL_SEC = 3.0
 
@@ -590,6 +593,11 @@ STAGE_MESSAGES = {
     ],
 }
 
+def stage_messages(stage_key):
+    """目前語言的該階段文案。"""
+    return MESSAGES.get(language(), STAGE_MESSAGES).get(stage_key)
+
+
 class PlayfulProgress:
     """進度回報器：各階段隨機選句，停留較久時於背景定時輪播同階段文案。"""
 
@@ -632,7 +640,7 @@ class PlayfulProgress:
 
     def stage(self, value, stage_key, suffix="", fallback_desc=None):
         """切到指定階段：隨機洗牌該階段文案並立即顯示第一句，之後定時輪播。"""
-        messages = STAGE_MESSAGES.get(stage_key)
+        messages = stage_messages(stage_key)
         if not messages:
             self(value, desc=f"{fallback_desc or stage_key}{suffix}")
             return
@@ -702,7 +710,7 @@ def report_stage(progress, value, stage_key, suffix="", fallback_desc=None):
     if hasattr(progress, "stage"):
         progress.stage(value, stage_key, suffix=suffix, fallback_desc=fallback_desc)
         return
-    messages = STAGE_MESSAGES.get(stage_key)
+    messages = stage_messages(stage_key)
     desc = random.choice(messages) if messages else (fallback_desc or stage_key)
     progress(value, desc=f"{desc}{suffix}")
 

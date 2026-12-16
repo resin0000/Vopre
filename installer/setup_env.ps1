@@ -1,0 +1,127 @@
+﻿# EasyCover 安裝精靈呼叫的環境建置腳本（不詢問任何問題，可重複執行、接續未完成的步驟）。
+# 以「##STEP|第幾步|總步數|說明」回報進度給安裝畫面。
+param(
+    [Parameter(Mandatory = $true)][string]$AppDir,
+    [ValidateSet("zhtw", "en", "ja")][string]$Language = "zhtw"
+)
+
+$ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$env:PYTHONUTF8 = "1"
+$env:PIP_DISABLE_PIP_VERSION_CHECK = "1"
+Set-Location $AppDir
+
+$PythonUrl    = "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.11.18%2B20261215-x86_64-pc-windows-msvc-install_only.tar.gz"
+$PythonSha256 = "5a58e2f6b1dae96d8c6494b9d6452ef428498a6513a6097a157a6569f7aeb489"
+$FfmpegUrl    = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
+$WebView2Url  = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
+# 每一步的說明：繁中、英文、日文
+$Steps = @(
+    @("下載執行環境", "Downloading the runtime", "実行環境をダウンロード中"),
+    @("下載 AI 運算套件（檔案較大，請耐心等候）", "Downloading AI compute packages (large, please wait)", "AI 演算パッケージをダウンロード中（大容量です）"),
+    @("安裝運算元件", "Installing compute components", "演算コンポーネントをインストール中"),
+    @("安裝程式套件", "Installing app packages", "アプリのパッケージをインストール中"),
+    @("下載影音工具", "Downloading media tools", "メディアツールをダウンロード中"),
+    @("下載 AI 模型", "Downloading AI models", "AI モデルをダウンロード中"),
+    @("檢查視窗元件", "Checking the window component", "ウィンドウ部品を確認中"),
+    @("完成收尾", "Finishing up", "仕上げ中")
+)
+$Total = $Steps.Count
+$column = @{ zhtw = 0; en = 1; ja = 2 }[$Language]
+
+function Write-Step([int]$Number) {
+    [Console]::Out.WriteLine("##STEP|$Number|$Total|$($Steps[$Number - 1][$column])")
+}
+
+function Invoke-Checked([string]$Exe, [string[]]$Arguments) {
+    & $Exe @Arguments
+    if ($LASTEXITCODE -ne 0) { throw "$Exe 執行失敗（exit code $LASTEXITCODE）" }
+}
+
+function Save-Download([string]$Url, [string]$Path) {
+    Invoke-Checked "curl.exe" @("-L", "--fail", "--silent", "--show-error", "--retry", "5", "-o", $Path, $Url)
+}
+
+function Assert-Sha256([string]$Path, [string]$Expected) {
+    $actual = (Get-FileHash -Algorithm SHA256 -Path $Path).Hash
+    if ($actual -ne $Expected.Trim()) {
+        Remove-Item -Force $Path
+        throw "下載的檔案不完整或遭到竄改：$Path"
+    }
+}
+
+try {
+    Remove-Item -Force -ErrorAction SilentlyContinue ".installed"
+    $work = Join-Path $AppDir "_download"
+    New-Item -ItemType Directory -Force $work | Out-Null
+
+    Write-Step 1
+    if (-not (Test-Path "python\python.exe")) {
+        $archive = Join-Path $work "python.tar.gz"
+        Save-Download $PythonUrl $archive
+        Assert-Sha256 $archive $PythonSha256
+        Invoke-Checked "$env:SystemRoot\System32\tar.exe" @("-xzf", $archive, "-C", $AppDir)
+    }
+    $venvPy = Join-Path $AppDir "venv\Scripts\python.exe"
+    if (-not (Test-Path $venvPy)) {
+        Invoke-Checked "python\python.exe" @("-m", "venv", "venv")
+    }
+    $pip = @("-m", "pip", "install", "--retries", "10", "--timeout", "60")
+
+    $hasNvidia = $false
+    if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) {
+        try { & nvidia-smi *> $null; if ($LASTEXITCODE -eq 0) { $hasNvidia = $true } } catch {}
+    }
+    $index = if ($hasNvidia) { "cu124" } else { "cpu" }
+    # 固定版本：太新的 GPU 版和上面的 CUDA 12.4 不一定相容
+    $onnx  = if ($hasNvidia) { "onnxruntime-gpu==1.24.4" } else { "onnxruntime" }
+
+    Write-Step 2
+    Invoke-Checked $venvPy ($pip + @("torch", "torchaudio", "torchvision", "--index-url", "https://download.pytorch.org/whl/$index"))
+
+    Write-Step 3
+    Invoke-Checked $venvPy ($pip + @($onnx))
+
+    Write-Step 4
+    Invoke-Checked $venvPy ($pip + @("-r", "requirements.txt"))
+    Invoke-Checked $venvPy ($pip + @("--no-deps", "audio-separator", "basic-pitch"))
+    if ($hasNvidia) {
+        # swift-f0 會連帶裝上 CPU 版 onnxruntime 蓋掉 GPU 版：移除後重裝 GPU 版
+        Invoke-Checked $venvPy @("-m", "pip", "uninstall", "-y", "onnxruntime")
+        Invoke-Checked $venvPy ($pip + @("--force-reinstall", "--no-deps", $onnx))
+    }
+
+    Write-Step 5
+    if (-not (Test-Path "ffmpeg\ffmpeg.exe")) {
+        $zip = Join-Path $work "ffmpeg.zip"
+        Save-Download $FfmpegUrl $zip
+        Save-Download "$FfmpegUrl.sha256" "$zip.sha256"
+        Assert-Sha256 $zip (Get-Content "$zip.sha256" -Raw)
+        Expand-Archive -Force -Path $zip -DestinationPath (Join-Path $work "ffmpeg")
+        New-Item -ItemType Directory -Force "ffmpeg" | Out-Null
+        Get-ChildItem -Recurse (Join-Path $work "ffmpeg") -Include ffmpeg.exe, ffprobe.exe | Copy-Item -Destination "ffmpeg"
+    }
+
+    Write-Step 6
+    $env:PATH = (Join-Path $AppDir "ffmpeg") + ";" + $env:PATH
+    & $venvPy "src\setup_wizard.py" "--preset" "fast" | Out-File -Encoding utf8 "models.log"
+    if ($LASTEXITCODE -ne 0) { throw "模型下載失敗（exit code $LASTEXITCODE），詳見 models.log" }
+
+    Write-Step 7
+    $clientKey = "Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+    $hasWebView = (Test-Path "HKLM:\SOFTWARE\WOW6432Node\$clientKey") -or (Test-Path "HKCU:\Software\$clientKey")
+    if (-not $hasWebView) {
+        $setup = Join-Path $work "MicrosoftEdgeWebview2Setup.exe"
+        Save-Download $WebView2Url $setup
+        Start-Process -FilePath $setup -ArgumentList "/silent", "/install" -Wait
+    }
+
+    Write-Step 8
+    Remove-Item -Recurse -Force $work
+    Set-Content -Path ".installed" -Value (Get-Date -Format s) -Encoding ascii
+    exit 0
+} catch {
+    [Console]::Out.WriteLine("[錯誤] $($_.Exception.Message)")
+    exit 1
+}

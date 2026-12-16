@@ -16,6 +16,11 @@
 - 尚未安裝的品質選項顯示「需下載」，在主程式內確認後下載，含進度、取消與重試（`src/model_download.py`）。
 - 所有 Python 原始碼移到 `src/`。
 
+### 🌐 三種語言與安裝精靈
+- 介面支援繁體中文、English、日本語，右上角切換（`src/i18n.py`，選擇存在 `language.txt`）；處理摘要與 `06_Song_Info.txt` 跟著目前語言。
+- Windows 安裝精靈（`installer/`，Inno Setup）：安裝時選語言，自動下載執行環境、套件與基本模型，附解除安裝。
+- README 改為英文版，另附 `README.zh-TW.md`，移除流程圖。
+
 ### 🔧 調整
 - 移除和聲導覽頁（`06_Harmony_Guide.html`、上網搜尋歌詞、`syncedlyrics` 相依套件）；和聲 MIDI 拆軌不受影響。
 - 相依套件以 `nicegui>=3.0.0` 取代 `gradio`；舊使用者重跑安裝精靈即可升級。
@@ -27,6 +32,7 @@
 - 介面文字精簡，不再顯示模型名稱與容量；匯出格式移到主按鈕上方；三欄卡片等高。
 
 ### 🐛 修正
+- 有 NVIDIA 顯卡時，乾淨安裝後 ONNX Runtime 只用 CPU（`swift-f0` 帶入的 CPU 版蓋掉 GPU 版）。兩個安裝腳本現在裝完會換回 GPU 版並固定為 1.24.4。
 - 重新產生 `icon.png` 與 `favicon.ico`：舊的 `icon.png` 只有白色方塊，`favicon.ico` 最大僅 48px，視窗與工作列圖示模糊。現在由 `icon.svg` 輸出 16～256px，鏤空處墊白以便在深色工作列辨識。
 
 ---

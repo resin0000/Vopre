@@ -8,6 +8,8 @@ import subprocess
 import sys
 import traceback
 
+from i18n import tr
+
 HOME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # 原始碼在 src\，資料放上一層
 LOG_PATH = os.path.join(HOME, "easycover.log")
 NO_CONSOLE = sys.platform == "win32" and sys.stdout is None
@@ -26,6 +28,7 @@ if NO_CONSOLE:
     subprocess.Popen.__init__ = _popen_hidden
 
 SPLASH_CODE = """
+import sys
 import tkinter as tk
 root = tk.Tk()
 root.overrideredirect(True)
@@ -34,7 +37,7 @@ w, h = 360, 130
 root.geometry(f'{w}x{h}+{(root.winfo_screenwidth() - w) // 2}+{(root.winfo_screenheight() - h) // 2}')
 root.configure(bg='#F4F3EE', highlightthickness=2, highlightbackground='#C2410C')
 tk.Label(root, text='EasyCover', font=('Segoe UI', 22, 'bold'), bg='#F4F3EE', fg='#141413').pack(pady=(24, 4))
-tk.Label(root, text='正在啟動，請稍候…', font=('Microsoft JhengHei UI', 11), bg='#F4F3EE', fg='#4A4944').pack()
+tk.Label(root, text=sys.argv[1], font=('Microsoft JhengHei UI', 11), bg='#F4F3EE', fg='#4A4944').pack()
 root.after(120000, root.destroy)
 root.mainloop()
 """
@@ -66,7 +69,7 @@ def main():
     if NO_CONSOLE:
         sys.stdout.seek(0)
         sys.stdout.truncate()
-        splash = subprocess.Popen([sys.executable, "-c", SPLASH_CODE])
+        splash = subprocess.Popen([sys.executable, "-c", SPLASH_CODE, tr("正在啟動，請稍候…")])
 
     def close_splash():
         if splash is not None and splash.poll() is None:
@@ -87,7 +90,7 @@ def main():
             import ctypes
 
             ctypes.windll.user32.MessageBoxW(
-                None, f"EasyCover 無法啟動。請重新執行安裝精靈；若仍失敗，請提供記錄檔：\n{LOG_PATH}",
+                None, tr("EasyCover 無法啟動。請重新執行安裝精靈；若仍失敗，請提供記錄檔：\n{path}", path=LOG_PATH),
                 "EasyCover", 0x10)
         sys.exit(1)
     finally:

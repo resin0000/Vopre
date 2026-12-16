@@ -6,6 +6,7 @@
 3. 算出要在最前面補多少靜音，才能讓第一個強拍剛好落在小節線上
    （所有分軌、MIDI 都補同樣長度，拖進任何 DAW 從 0 開始放就會對齊格線）
 """
+from i18n import tr
 from dataclasses import dataclass
 from functools import lru_cache
 import os
@@ -139,12 +140,12 @@ def bpm_hint(bpm, confidence=1.0):
     """附加說明：太快或太慢附上半速／倍速參考；速度不固定時提醒格線僅供參考。"""
     notes = []
     if bpm >= 146:
-        notes.append(f"半速參考 {bpm / 2.0:.2f}")
+        notes.append(tr("半速參考 {bpm}", bpm=f"{bpm / 2.0:.2f}"))
     elif bpm <= 78:
-        notes.append(f"倍速參考 {bpm * 2.0:.2f}")
+        notes.append(tr("倍速參考 {bpm}", bpm=f"{bpm * 2.0:.2f}"))
     if confidence < STEADY_TEMPO_MIN_CONFIDENCE:
-        notes.append("偵測到速度不固定，格線只能大致對齊")
-    return "，".join(notes)
+        notes.append(tr("偵測到速度不固定，格線只能大致對齊"))
+    return tr("，").join(notes)
 
 
 # ---------------------------------------------------------------------------

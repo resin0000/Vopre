@@ -6,6 +6,7 @@ KeyInfo 同時提供：
 - scale_pitch_classes：調內 7 個音級（主唱轉譜在兩個半音間猶豫時優先選調內音）
 - fifths：五度圈位置（MusicXML 調號用，負數 = 降記號調）
 """
+from i18n import tr
 from dataclasses import dataclass
 import os
 
@@ -42,7 +43,7 @@ class KeyInfo:
     def label(self):
         if not self.known:
             return "Unknown"
-        return f"{PITCH_NAMES[self.tonic]} {'Major (大調)' if self.is_major else 'Minor (小調)'}"
+        return f"{PITCH_NAMES[self.tonic]} {tr('Major (大調)' if self.is_major else 'Minor (小調)')}"
 
     @property
     def scale_pitch_classes(self):

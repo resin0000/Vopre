@@ -181,7 +181,7 @@ try {
             "-m", "pip", "install", "torch", "torchaudio", "torchvision",
             "--index-url", "https://download.pytorch.org/whl/cu124"
         ) -StepName "安裝 PyTorch (CUDA 12.4)"
-        Run-Checked -Exe $venvPy -ArgList @("-m", "pip", "install", "onnxruntime-gpu") -StepName "安裝 onnxruntime-gpu"
+        Run-Checked -Exe $venvPy -ArgList @("-m", "pip", "install", "onnxruntime-gpu==1.24.4") -StepName "安裝 onnxruntime-gpu"
     } else {
         Run-Checked -Exe $venvPy -ArgList @(
             "-m", "pip", "install", "torch", "torchaudio", "torchvision",
@@ -192,6 +192,13 @@ try {
 
     Run-Checked -Exe $venvPy -ArgList @("-m", "pip", "install", "-r", "requirements.txt") -StepName "安裝 EasyCover 相依套件 (requirements.txt)"
     Run-Checked -Exe $venvPy -ArgList @("-m", "pip", "install", "--no-deps", "audio-separator", "basic-pitch") -StepName "安裝分軌與轉譜核心 (audio-separator / basic-pitch)"
+
+    # swift-f0 會連帶裝上 CPU 版 onnxruntime 蓋掉 GPU 版：移除後重裝 GPU 版
+    & $venvPy -c "import sys, importlib.metadata as m; sys.exit(0 if any(d.metadata['Name'] == 'onnxruntime-gpu' for d in m.distributions()) else 1)"
+    if ($LASTEXITCODE -eq 0) {
+        Run-Checked -Exe $venvPy -ArgList @("-m", "pip", "uninstall", "-y", "onnxruntime") -StepName "移除 CPU 版 onnxruntime"
+        Run-Checked -Exe $venvPy -ArgList @("-m", "pip", "install", "--force-reinstall", "--no-deps", "onnxruntime-gpu==1.24.4") -StepName "重裝 onnxruntime-gpu"
+    }
 
     # 5. 啟動互動式模型下載精靈
     Write-Host ""

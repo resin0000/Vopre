@@ -180,14 +180,15 @@ def clear_memory():
 def detect_compute_device():
     """偵測目前硬體運算裝置，回傳 (是否啟用 GPU, 狀態說明文字)。"""
     if HAS_TORCH and torch.cuda.is_available():
-        gpu_name = torch.cuda.get_device_name(0)
-        return True, f"GPU 加速中 ({gpu_name})"
+        return True, "GPU 加速中 ({name})"
     if "CUDAExecutionProvider" in ort.get_available_providers():
-        return True, "GPU 加速中 (ONNX CUDA)"
+        return True, "GPU 加速中 ({name})"
     return False, "CPU 模式運行（未偵測到可用 CUDA 環境）"
 
 
 USE_GPU, DEVICE_STATUS_TEXT = detect_compute_device()
+# 狀態文字是翻譯用的原文，顯示時代入顯示卡名稱
+GPU_NAME = torch.cuda.get_device_name(0) if HAS_TORCH and torch.cuda.is_available() else "ONNX CUDA"
 
 
 def resolve_compute_device(device_choice="auto"):
