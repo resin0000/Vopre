@@ -54,6 +54,7 @@ from config import (
     resolve_compute_device,
 )
 from game_engine import pick_default_game_size
+import model_download
 from midi_transcribe import transcribe_backing_vocal, transcribe_main_vocal
 from music_key import estimate_key
 from pack_export import fmt_bpm, resolve_midi_tempo, write_info_and_pack_zip
@@ -355,7 +356,8 @@ async def start_job(task_name, pipeline, *args):
 # 介面
 # ---------------------------------------------------------------------------
 CODE_DIR = os.path.dirname(os.path.abspath(__file__))
-FAVICON_PATH = os.path.join(CODE_DIR, "assets", "favicon.ico")
+ROOT_DIR = os.path.dirname(CODE_DIR)
+FAVICON_PATH = os.path.join(ROOT_DIR, "assets", "favicon.ico")
 UI_SETTINGS_PATH = os.path.join(APP_HOME, "ui_settings.json")
 UPLOAD_ROOT = tempfile.mkdtemp(prefix="easycover_upload_")
 
@@ -366,7 +368,7 @@ STEM_NAMES = ("伴奏軌 Instrumental", "主唱軌 Main Vocal", "和聲軌 Harmo
 
 
 def _read_text(*parts):
-    with open(os.path.join(CODE_DIR, *parts), encoding="utf-8") as f:
+    with open(os.path.join(*parts), encoding="utf-8") as f:
         return f.read()
 
 
@@ -397,18 +399,31 @@ def _field_label(text):
 class CardRadio:
     """卡片式單選（支援鍵盤 Tab／Enter／空白鍵）。"""
 
-    def __init__(self, options, value, columns):
+    def __init__(self, options, value, columns, on_select=None):
         self.value = value
+        self._on_select = on_select
         self._cards = {}
+        self._tags = {}
         with ui.grid(columns=columns).classes("w-full gap-2"):
             for key, title in options:
                 card = ui.column().classes("ec-choice-card items-center gap-0").props('tabindex="0" role="radio"')
                 with card:
                     ui.label(title).classes("text-xs font-bold")
+                    self._tags[key] = ui.label("需下載").classes("ec-accent-text text-[10px]")
                 for event in ("click", "keydown.enter", "keydown.space.prevent"):
-                    card.on(event, lambda _, k=key: self.select(k))
+                    card.on(event, lambda _, k=key: self.click(k))
                 self._cards[key] = card
         self.select(value)
+
+    async def click(self, key):
+        previous = self.value
+        self.select(key)
+        if self._on_select:
+            await self._on_select(self, previous)
+
+    def mark_missing(self, is_missing):
+        for key, tag in self._tags.items():
+            tag.set_visibility(is_missing(key))
 
     def select(self, value):
         self.value = value
@@ -420,7 +435,7 @@ class CardRadio:
 
 @ui.page("/")
 def index_page():
-    ui.add_css(_read_text("assets", "ui_theme.css"))
+    ui.add_css(_read_text(ROOT_DIR, "assets", "ui_theme.css"))
     ui.colors(primary="#2563EB", secondary="#0F172A", accent="#C2410C")
     dark = ui.dark_mode(value=_load_dark_mode())
     upload = {"path": None}
@@ -441,7 +456,7 @@ def index_page():
     theme_btn.on_click(toggle_theme)
     refresh_theme_button()
 
-    header = _read_text("templates", "header.html").replace("__DEVICE_STATUS__", DEVICE_STATUS_TEXT)
+    header = _read_text(CODE_DIR, "templates", "header.html").replace("__DEVICE_STATUS__", DEVICE_STATUS_TEXT)
     ui.html(header, sanitize=False).classes("w-full")
 
     with ui.grid(columns=12).classes("w-full gap-3 items-stretch"):
@@ -494,12 +509,14 @@ def index_page():
         with ui.column().classes("col-span-12 md:col-span-4 gap-2"):
             with ui.card().classes("ec-card w-full p-3 gap-2 flex-grow"):
                 _field_label("分軌品質")
-                sep_radio = CardRadio([("fast", "快速"), ("quality", "高品質")], pick_default_sep_mode(MODEL_DIR), columns=2)
+                sep_radio = CardRadio([("fast", "快速"), ("quality", "高品質")], pick_default_sep_mode(MODEL_DIR), columns=2,
+                                      on_select=lambda radio, previous: on_model_pick(radio, previous))
                 _section("MIDI 設定")
                 _field_label("主唱辨識")
                 game_radio = CardRadio(
                     [("small", "快速"), ("medium", "標準"), ("large", "精細")],
                     pick_default_game_size(MODEL_DIR), columns=3,
+                    on_select=lambda radio, previous: on_model_pick(radio, previous),
                 )
 
                 with ui.column().classes("ec-subcard w-full px-3 py-2 gap-1"):
@@ -572,6 +589,95 @@ def index_page():
                     download_btn = ui.button("下載素材包 (.zip)", icon="download", color=None) \
                         .props("unelevated no-caps").classes("ec-btn-primary w-full")
 
+    # ---------------- 模型下載 ----------------
+    with ui.dialog().props("persistent") as dialog, ui.card().classes("ec-card w-96 p-4 gap-3"):
+        dialog_title = ui.label().classes("text-base font-bold")
+        dialog_text = ui.label().classes("text-sm")
+        dialog_bar = ui.linear_progress(value=0, show_value=False).props("rounded size=10px")
+        with ui.row().classes("w-full justify-end gap-2"):
+            dialog_cancel = ui.button("取消", color=None).props("flat no-caps").classes("ec-btn-secondary px-4")
+            dialog_ok = ui.button("安裝", color=None).props("unelevated no-caps").classes("ec-btn-primary px-6")
+    download = {"files": [], "running": False, "cancel": threading.Event(), "done": (0, 0)}
+
+    def refresh_model_tags():
+        sep_radio.mark_missing(lambda key: bool(model_download.missing_files(sep_mode=key)))
+        game_radio.mark_missing(lambda key: bool(model_download.missing_files(game_size=key)))
+
+    def ask_download(files):
+        download["files"] = files
+        dialog_title.text = "需要下載"
+        dialog_text.text = f"需要下載約 {model_download.format_size(files)}，要現在安裝嗎？"
+        dialog_bar.set_visibility(False)
+        dialog_ok.text = "安裝"
+        dialog_ok.set_visibility(True)
+        dialog.open()
+
+    async def install():
+        if job.lock.locked():
+            ui.notify("請等目前的處理完成後再安裝", type="warning")
+            return
+        download["cancel"].clear()
+        download["running"], download["done"] = True, (0, 0)
+        dialog_title.text = "正在下載"
+        dialog_ok.set_visibility(False)
+        dialog_bar.set_visibility(True)
+        failed = None
+        async with job.lock:
+            try:
+                await run.io_bound(
+                    model_download.download, download["files"],
+                    lambda done, total: download.update(done=(done, total)), download["cancel"])
+            except model_download.DownloadCancelled:
+                pass
+            except Exception:
+                failed = _report_error("下載")
+        download["running"] = False
+        refresh_model_tags()
+        if download["cancel"].is_set():
+            dialog.close()
+        elif failed:
+            download["files"] = model_download.still_missing(download["files"])
+            dialog_title.text = "下載失敗"
+            dialog_text.text = "請確認網路連線後重試。詳細原因記在 outputs 資料夾的 error_log.txt。"
+            dialog_bar.set_visibility(False)
+            dialog_ok.text = "重試"
+            dialog_ok.set_visibility(True)
+        else:
+            dialog.close()
+            ui.notify("安裝完成", type="positive")
+
+    def cancel_download():
+        if download["running"]:
+            download["cancel"].set()
+            dialog_text.text = "正在取消…"
+        else:
+            download["cancel"].set()
+            dialog.close()
+
+    def show_download_progress():
+        if download["running"] and not download["cancel"].is_set():
+            done, total = download["done"]
+            dialog_bar.value = done / total if total else 0
+            dialog_text.text = f"{done / 1048576:.0f} / {total / 1048576:.0f} MB" if total else "正在連線…"
+
+    async def on_model_pick(radio, previous):
+        key = "sep_mode" if radio is sep_radio else "game_size"
+        files = model_download.missing_files(**{key: radio.value})
+        if files:
+            ask_download(files)
+
+    def ready_to_run(sep_mode):
+        """缺模型時先詢問安裝，回傳 False。"""
+        files = model_download.missing_files(sep_mode=sep_mode, game_size=game_radio.value, shared=True)
+        if files:
+            ask_download(files)
+        return not files
+
+    dialog_ok.on_click(install)
+    dialog_cancel.on_click(cancel_download)
+    ui.timer(0.3, show_download_progress)
+    refresh_model_tags()
+
     # ---------------- 事件 ----------------
     async def on_upload(event):
         folder = tempfile.mkdtemp(dir=UPLOAD_ROOT)
@@ -608,11 +714,15 @@ def index_page():
 
     async def run_all():
         url = (url_input.value or "").strip()
+        if not ready_to_run(sep_radio.value):
+            return
         await launch("處理", run_full_pipeline, url, upload["path"], sep_radio.value, reuse_in.value, current_settings())
 
     async def rerun_midi():
         if not song_select.value:
             ui.notify("請先選擇一首已處理的歌曲", type="warning")
+            return
+        if not ready_to_run(None):
             return
         await launch("重做 MIDI ", run_midi_only_pipeline, song_select.value, current_settings())
 

@@ -8,7 +8,7 @@ import subprocess
 import sys
 import traceback
 
-HOME = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
+HOME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # 原始碼在 src\，資料放上一層
 LOG_PATH = os.path.join(HOME, "easycover.log")
 NO_CONSOLE = sys.platform == "win32" and sys.stdout is None
 

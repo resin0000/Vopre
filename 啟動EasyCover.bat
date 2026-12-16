@@ -9,4 +9,4 @@ if not exist "venv\Scripts\pythonw.exe" (
   exit /b 1
 )
 
-start "" "venv\Scripts\pythonw.exe" launcher.py
+start "" "venv\Scripts\pythonw.exe" src\launcher.py

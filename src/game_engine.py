@@ -82,7 +82,7 @@ def _safe_extract_zip(zip_path, dest_dir):
         zf.extractall(dest_dir)
 
 
-def ensure_game_model(model_root, model_size=DEFAULT_GAME_MODEL_SIZE):
+def ensure_game_model(model_root, model_size=DEFAULT_GAME_MODEL_SIZE, on_progress=None):
     """確認指定體量的 GAME ONNX 模型已就緒；若本機缺少則自動從官方 GitHub Releases 下載解壓。"""
     size = normalize_game_size(model_size)
     info = GAME_MODEL_VARIANTS[size]
@@ -107,6 +107,8 @@ def ensure_game_model(model_root, model_size=DEFAULT_GAME_MODEL_SIZE):
                     break
                 out.write(chunk)
                 downloaded += len(chunk)
+                if on_progress:
+                    on_progress(downloaded, total)
                 if total > 0:
                     pct = int(downloaded * 100 / total)
                     if pct >= last_pct + 10 or pct == 100:

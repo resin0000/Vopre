@@ -196,9 +196,9 @@ try {
     # 5. 啟動互動式模型下載精靈
     Write-Host ""
     if ($DryRun) {
-        Write-Host "  [DryRun] $venvPy setup_wizard.py" -ForegroundColor DarkGray
+        Write-Host "  [DryRun] $venvPy src\setup_wizard.py" -ForegroundColor DarkGray
     } else {
-        & $venvPy (Join-Path $RootDir "setup_wizard.py")
+        & $venvPy (Join-Path $RootDir "src\setup_wizard.py")
     }
 
     # 6. 建立桌面捷徑（直接用 pythonw 啟動，不會出現終端機視窗）
@@ -209,7 +209,7 @@ try {
             $shortcutPath = Join-Path ([Environment]::GetFolderPath("Desktop")) "EasyCover.lnk"
             $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcutPath)
             $shortcut.TargetPath = Join-Path $RootDir "venv\Scripts\pythonw.exe"
-            $shortcut.Arguments = "launcher.py"
+            $shortcut.Arguments = "src\launcher.py"
             $shortcut.WorkingDirectory = $RootDir
             $shortcut.IconLocation = Join-Path $RootDir "assets\favicon.ico"
             $shortcut.Save()
