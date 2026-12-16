@@ -6,6 +6,7 @@
 CPU 使用上限固定為 60%：執行緒數照此設定；Windows 另外限制可用核心，ONNX Runtime 也一併受限。
 """
 import os
+import sys
 
 CPU_LIMIT_PCT = 60
 CPU_THREADS = max(1, (os.cpu_count() or 4) * CPU_LIMIT_PCT // 100)
