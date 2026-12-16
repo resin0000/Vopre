@@ -466,8 +466,6 @@ def index_page():
                         clear_upload_btn.set_visibility(False)
 
                         reuse_in = ui.checkbox("沿用上次的分軌", value=True).props("dense")
-                        run_all_btn = ui.button("開始處理", icon="play_arrow", color=None) \
-                            .props("unelevated no-caps").classes("ec-btn-primary w-full")
 
                     with ui.tab_panel(tab_cached).classes("p-0 pt-2 gap-2"):
                         songs = list_cached_songs()
@@ -476,15 +474,20 @@ def index_page():
                         refresh_btn = ui.button("重新整理", icon="refresh", color=None) \
                             .props("flat no-caps").classes("ec-btn-secondary")
                         ui.label("不重新分軌，只重做 MIDI").classes("text-xs opacity-70")
-                        rerun_btn = ui.button("只重做 MIDI", icon="auto_fix_high", color=None) \
-                            .props("unelevated no-caps").classes("ec-btn-primary w-full")
 
-            with ui.card().classes("ec-card w-full p-3 gap-1"):
-                _section("匯出格式")
-                format_boxes = {
-                    key: ui.checkbox(label, value=key in DEFAULT_EXPORT_FORMATS).props("dense").classes("text-xs")
-                    for label, key in EXPORT_FORMAT_CHOICES
-                }
+                with ui.column().classes("ec-subcard w-full px-3 py-2 gap-1"):
+                    _section("匯出格式")
+                    format_boxes = {
+                        key: ui.checkbox(label, value=key in DEFAULT_EXPORT_FORMATS).props("dense").classes("text-xs")
+                        for label, key in EXPORT_FORMAT_CHOICES
+                    }
+
+                run_all_btn = ui.button("開始處理", icon="play_arrow", color=None) \
+                    .props("unelevated no-caps").classes("ec-btn-primary w-full")
+                rerun_btn = ui.button("只重做 MIDI", icon="auto_fix_high", color=None) \
+                    .props("unelevated no-caps").classes("ec-btn-primary w-full")
+                run_all_btn.bind_visibility_from(tabs, "value", backward=lambda tab: tab != "cached")
+                rerun_btn.bind_visibility_from(tabs, "value", backward=lambda tab: tab == "cached")
 
         # ===================== 中欄：參數與硬體 =====================
         with ui.column().classes("col-span-12 md:col-span-4 gap-2"):
