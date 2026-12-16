@@ -47,14 +47,13 @@ from config import (
     ERROR_LOG_PATH,
     EXPORT_FORMAT_CHOICES,
     MODEL_DIR,
-    SEP_MODE_CHOICES,
     compute_device_context,
     get_sep_mode_info,
     gpu_throttle,
     pick_default_sep_mode,
     resolve_compute_device,
 )
-from game_engine import GAME_MODEL_CHOICES, pick_default_game_size
+from game_engine import pick_default_game_size
 from midi_transcribe import transcribe_backing_vocal, transcribe_main_vocal
 from music_key import estimate_key
 from pack_export import fmt_bpm, resolve_midi_tempo, write_info_and_pack_zip
@@ -401,11 +400,10 @@ class CardRadio:
         self.value = value
         self._cards = {}
         with ui.grid(columns=columns).classes("w-full gap-2"):
-            for key, title, note in options:
-                card = ui.column().classes("ec-choice-card gap-0").props('tabindex="0" role="radio"')
+            for key, title in options:
+                card = ui.column().classes("ec-choice-card items-center gap-0").props('tabindex="0" role="radio"')
                 with card:
                     ui.label(title).classes("text-xs font-bold")
-                    ui.label(note).classes("text-[11px] opacity-70 leading-snug")
                 for event in ("click", "keydown.enter", "keydown.space.prevent"):
                     card.on(event, lambda _, k=key: self.select(k))
                 self._cards[key] = card
@@ -417,12 +415,6 @@ class CardRadio:
             selected = key == value
             card.classes(add="is-selected" if selected else "", remove="" if selected else "is-selected")
             card.props(f'aria-checked={"true" if selected else "false"}')
-
-
-def _split_label(label):
-    """「名稱（說明）」→ (名稱, 說明)。"""
-    name, _, note = label.partition("（")
-    return name, note.rstrip("）")
 
 
 @ui.page("/")
@@ -473,7 +465,7 @@ def index_page():
                             clear_upload_btn = ui.button("移除").props("flat dense no-caps size=sm")
                         clear_upload_btn.set_visibility(False)
 
-                        reuse_in = ui.checkbox("同一首歌沿用上次的分離結果", value=True).props("dense")
+                        reuse_in = ui.checkbox("沿用上次的分軌", value=True).props("dense")
                         run_all_btn = ui.button("開始處理", icon="play_arrow", color=None) \
                             .props("unelevated no-caps").classes("ec-btn-primary w-full")
 
@@ -483,12 +475,12 @@ def index_page():
                             .props("outlined dense").classes("w-full")
                         refresh_btn = ui.button("重新整理", icon="refresh", color=None) \
                             .props("flat no-caps").classes("ec-btn-secondary")
-                        ui.label("沿用已分離的原始分軌，只重做拍點與 MIDI 轉譜").classes("text-xs opacity-70")
+                        ui.label("不重新分軌，只重做 MIDI").classes("text-xs opacity-70")
                         rerun_btn = ui.button("只重做 MIDI", icon="auto_fix_high", color=None) \
                             .props("unelevated no-caps").classes("ec-btn-primary w-full")
 
             with ui.card().classes("ec-card w-full p-3 gap-1"):
-                _section("專案匯出格式（可多選）")
+                _section("匯出格式")
                 format_boxes = {
                     key: ui.checkbox(label, value=key in DEFAULT_EXPORT_FORMATS).props("dense").classes("text-xs")
                     for label, key in EXPORT_FORMAT_CHOICES
@@ -497,22 +489,19 @@ def index_page():
         # ===================== 中欄：參數與硬體 =====================
         with ui.column().classes("col-span-12 md:col-span-4 gap-2"):
             with ui.card().classes("ec-card w-full p-3 gap-2"):
-                _field_label("分軌模型方案")
-                sep_radio = CardRadio(
-                    [(key, *_split_label(label)) for label, key in SEP_MODE_CHOICES],
-                    pick_default_sep_mode(MODEL_DIR), columns=2,
-                )
-                _section("MIDI 與匯出設定 · 兩個分頁共用")
-                _field_label("主唱轉譜模型體量（GAME，未下載時自動下載）")
+                _field_label("分軌品質")
+                sep_radio = CardRadio([("fast", "快速"), ("quality", "高品質")], pick_default_sep_mode(MODEL_DIR), columns=2)
+                _section("MIDI 設定")
+                _field_label("主唱辨識")
                 game_radio = CardRadio(
-                    [(key, *_split_label(label)) for label, key in GAME_MODEL_CHOICES],
+                    [("small", "快速"), ("medium", "標準"), ("large", "精細")],
                     pick_default_game_size(MODEL_DIR), columns=3,
                 )
 
                 with ui.column().classes("ec-subcard w-full px-3 py-2 gap-1"):
-                    auto_backing_in = ui.switch("自動偵測和聲聲部數", value=True).props("dense").classes("text-xs font-bold")
+                    auto_backing_in = ui.switch("自動判斷和聲聲部", value=True).props("dense").classes("text-xs font-bold")
                     with ui.row().classes("w-full items-center justify-between"):
-                        _field_label("手動指定和聲聲部（0 = 關閉）")
+                        _field_label("和聲聲部（0 = 關閉）")
                         voices_label = ui.label().classes("ec-mono text-xs font-bold")
                     backing_in = ui.slider(min=0, max=4, step=1, value=1).props("snap markers")
                     backing_in.bind_enabled_from(auto_backing_in, "value", backward=lambda auto: not auto)
@@ -524,12 +513,12 @@ def index_page():
                     backing_in.on_value_change(refresh_voices_label)
                     refresh_voices_label()
 
-                bpm_in = ui.number("手動指定 BPM（0 = 自動偵測）", value=0, min=0, max=400, precision=2, step=0.01) \
+                bpm_in = ui.number("BPM（0 = 自動）", value=0, min=0, max=400, precision=2, step=0.01) \
                     .props("outlined dense").classes("w-full")
 
                 with ui.column().classes("ec-subcard w-full px-3 py-2 gap-0"):
                     with ui.row().classes("w-full items-center justify-between"):
-                        _field_label("主唱節奏對齊強度（建議 0.3）")
+                        _field_label("節奏對齊（建議 0.3）")
                         quant_label = ui.label().classes("ec-mono ec-accent-text text-xs font-bold")
                     quant_in = ui.slider(min=0.0, max=0.8, step=0.1, value=0.0).props("snap")
                     quant_label.bind_text_from(quant_in, "value", backward=lambda v: f"{v:.1f}" if v else "0 · 關閉")
@@ -550,13 +539,13 @@ def index_page():
         with ui.column().classes("col-span-12 md:col-span-4 gap-2"):
             with ui.card().classes("ec-card w-full p-3 gap-2"):
                 with ui.row().classes("w-full items-center justify-between"):
-                    _section("工作台輸出與進度")
+                    _section("處理結果")
                     status_pill = ui.label().classes("ec-mono ec-step-chip font-bold")
 
                 with ui.column().classes("w-full py-8 items-center text-center gap-2") as idle_box:
                     ui.icon("graphic_eq", size="42px").classes("ec-accent-text")
                     ui.label("尚未處理歌曲").classes("text-base font-bold")
-                    ui.label("貼上 YouTube 連結或上傳音檔，再按「開始處理」。").classes("text-xs opacity-70")
+                    ui.label("貼上連結或上傳音檔即可開始").classes("text-xs opacity-70")
 
                 with ui.column().classes("w-full gap-2") as progress_box:
                     with ui.column().classes("ec-subcard w-full p-5 items-center text-center"):
