@@ -39,11 +39,13 @@ from config import (
     DEVICE_STATUS_TEXT,
     ERROR_LOG_PATH,
     EXPORT_FORMAT_CHOICES,
+    MODEL_DIR,
     SEP_QUALITY_NAME,
     compute_device_context,
     gpu_throttle,
     resolve_compute_device,
 )
+from game_engine import GAME_MODEL_CHOICES, pick_default_game_size
 from midi_transcribe import transcribe_backing_vocal, transcribe_main_vocal
 from music_key import estimate_key
 from pack_export import resolve_midi_tempo, write_info_and_pack_zip
@@ -61,6 +63,7 @@ from song_cache import (
 @dataclass
 class MidiSettings:
     """介面上「MIDI 與匯出設定」「硬體設定」的值。"""
+    game_model_size: str
     auto_backing_voices: bool
     backing_voices: int
     manual_bpm: float
@@ -161,6 +164,7 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, mode_badge):
         use_gpu=use_gpu,
         scale_pitch_classes=prelim_key.scale_pitch_classes,
         quantize_strength=settings.quantize_strength,
+        game_model_size=settings.game_model_size,
     )
     key_info = estimate_key(meta["inst_chroma"], paths.main_mid)  # 再結合主唱音符確認一次
     meta["key"] = key_info.label
@@ -200,11 +204,11 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, mode_badge):
 # ---------------------------------------------------------------------------
 def run_full_pipeline(
     url, uploaded_audio, reuse_stem_cache,
-    auto_backing_voices, backing_voices, manual_bpm, quantize_strength,
+    game_model_size, auto_backing_voices, backing_voices, manual_bpm, quantize_strength,
     gpu_limit_pct, export_formats, compute_device,
     progress=gr.Progress(),
 ):
-    settings = MidiSettings(auto_backing_voices, backing_voices, manual_bpm, quantize_strength,
+    settings = MidiSettings(game_model_size, auto_backing_voices, backing_voices, manual_bpm, quantize_strength,
                             gpu_limit_pct, export_formats, compute_device)
     temp_dir = tempfile.mkdtemp()
     try:
@@ -247,14 +251,14 @@ def run_full_pipeline(
 
 def run_midi_only_pipeline(
     song_name,
-    auto_backing_voices, backing_voices, manual_bpm, quantize_strength,
+    game_model_size, auto_backing_voices, backing_voices, manual_bpm, quantize_strength,
     gpu_limit_pct, export_formats, compute_device,
     progress=gr.Progress(),
 ):
     if not song_name:
         return "### 請先從下拉選單選擇一首已處理的歌曲", gr.update(value=None, interactive=False)
 
-    settings = MidiSettings(auto_backing_voices, backing_voices, manual_bpm, quantize_strength,
+    settings = MidiSettings(game_model_size, auto_backing_voices, backing_voices, manual_bpm, quantize_strength,
                             gpu_limit_pct, export_formats, compute_device)
     temp_dir = tempfile.mkdtemp()
     try:
@@ -353,6 +357,11 @@ with gr.Blocks(title="EasyCover") as app:
                     rerun_midi_btn = gr.Button("只重做 MIDI", variant="primary")
 
             gr.Markdown("### MIDI 與匯出設定")
+            game_model_in = gr.Radio(
+                choices=GAME_MODEL_CHOICES,
+                value=pick_default_game_size(MODEL_DIR),
+                label="主唱轉譜模型體量（本機尚未下載時會自動下載）",
+            )
             with gr.Row():
                 auto_backing_in = gr.Checkbox(value=True, label="自動偵測和聲聲部數")
                 backing_voices_in = gr.Slider(
@@ -383,7 +392,7 @@ with gr.Blocks(title="EasyCover") as app:
             pack_download = gr.DownloadButton("下載素材包 (.zip)", interactive=False)
 
     midi_settings = [
-        auto_backing_in, backing_voices_in, manual_bpm_in, quantize_in,
+        game_model_in, auto_backing_in, backing_voices_in, manual_bpm_in, quantize_in,
         gpu_limit_in, export_formats_in, compute_device_in,
     ]
     # 兩個按鈕共用同一個排隊名額：同一時間只會跑一條流程，避免搶 GPU 與互相干擾裝置設定

@@ -18,7 +18,7 @@ from scipy.signal import butter, sosfiltfilt
 import soundfile as sf
 
 from config import BP_MODEL_PATH, MODEL_DIR, clear_memory
-from game_engine import GameExtractor
+from game_engine import DEFAULT_GAME_MODEL_SIZE, GameExtractor, normalize_game_size
 from vocal_postproc import note_in_intervals, refine_main_vocal_notes
 
 ANALYSIS_SR = 16000
@@ -111,8 +111,8 @@ def _write_midi(instruments, out_mid_path, midi_tempo):
 # 主唱
 # ===========================================================================
 @lru_cache(maxsize=2)
-def _get_game_extractor(use_gpu=True):
-    return GameExtractor(MODEL_DIR, use_gpu=use_gpu)
+def _get_game_extractor(model_size=DEFAULT_GAME_MODEL_SIZE, use_gpu=True):
+    return GameExtractor(MODEL_DIR, use_gpu=use_gpu, model_size=model_size)
 
 
 def transcribe_main_vocal(
@@ -123,6 +123,7 @@ def transcribe_main_vocal(
     use_gpu=True,
     scale_pitch_classes=None,
     quantize_strength=0.0,
+    game_model_size=DEFAULT_GAME_MODEL_SIZE,
 ):
     """主唱轉譜：前處理 -> GAME -> vocal_postproc 精煉 -> 輸出 MIDI。回傳「疑似混入和聲」的時間區段清單。"""
     work_dir = tempfile.mkdtemp()
@@ -131,7 +132,8 @@ def transcribe_main_vocal(
         cleaned_wav = os.path.join(work_dir, "main_clean.wav")
         notes = []
         if preprocess_vocal_for_midi(audio_path, cleaned_wav):
-            notes = _get_game_extractor(use_gpu=use_gpu).extract(cleaned_wav)
+            size_key = normalize_game_size(game_model_size)
+            notes = _get_game_extractor(model_size=size_key, use_gpu=use_gpu).extract(cleaned_wav)
             backing_intervals = None
             if backing_audio_path and os.path.exists(backing_audio_path):
                 backing_intervals = get_active_backing_intervals(backing_audio_path, pad_sec=0.06)

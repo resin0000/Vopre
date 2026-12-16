@@ -42,11 +42,11 @@ pip install -r requirements.txt
 pip install --no-deps audio-separator basic-pitch
 ```
 
-### 3. 模型
+### 3. 模型（全自動下載，也支援離線手動放置）
 
-#### (1) 主唱轉 MIDI：GAME ONNX（需手動下載）
-- 下載頁：https://github.com/openvpi/GAME/releases
-- 下載 **`GAME-1.0.3-large-onnx`** 並解壓至 `models\GAME-1.0.3-large-onnx\`（內含 `config.json`、`encoder.onnx`、`segmenter.onnx`、`bd2dur.onnx`、`estimator.onnx`）。
+#### (1) 主唱轉 MIDI：GAME ONNX（可於介面自由切換 Small / Medium / Large）
+- 介面上可直接選擇 **Small（~44 MB，輕量快速）**、**Medium（~171 MB，均衡推薦）** 或 **Large（~345 MB，最高精度）**；發行包若未預先附帶模型，首次執行時會**自動從官方 GitHub Releases 下載並解壓**至 `models\`（預設 Small，若有本機已安裝的模型則自動沿用）。
+- 若需離線安裝，可至 https://github.com/openvpi/GAME/releases 手動下載對應壓縮檔並解壓至 `models\GAME-1.0.3-{small|medium|large}-onnx\`。
 
 #### (2) 分離、去混響、拍點偵測（首次執行自動下載）
 首次處理歌曲時會自動下載到 `models\`（約 2 GB，需網路）：

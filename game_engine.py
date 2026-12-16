@@ -6,17 +6,122 @@ GAME (openvpi/GAME, MIT License) ONNX 推論模組。
 """
 import json
 import os
+import shutil
+import tempfile
+import urllib.request
+import zipfile
 
 import librosa
 import numpy as np
 import onnxruntime as ort
 
-MODEL_NAME = "GAME-1.0.3-large-onnx"
+GAME_MODEL_VARIANTS = {
+    "small": {
+        "folder": "GAME-1.0.3-small-onnx",
+        "label": "Small（輕量快速，約 44 MB）",
+        "url": "https://github.com/openvpi/GAME/releases/download/v1.0.3/GAME-1.0.3-small-onnx.zip",
+    },
+    "medium": {
+        "folder": "GAME-1.0.3-medium-onnx",
+        "label": "Medium（均衡推薦，約 171 MB）",
+        "url": "https://github.com/openvpi/GAME/releases/download/v1.0.3/GAME-1.0.3-medium-onnx.zip",
+    },
+    "large": {
+        "folder": "GAME-1.0.3-large-onnx",
+        "label": "Large（最高精度，約 345 MB）",
+        "url": "https://github.com/openvpi/GAME/releases/download/v1.0.3/GAME-1.0.3-large-onnx.zip",
+    },
+}
+GAME_MODEL_CHOICES = [(info["label"], key) for key, info in GAME_MODEL_VARIANTS.items()]
+DEFAULT_GAME_MODEL_SIZE = "small"
+REQUIRED_ONNX_FILES = ("config.json", "encoder.onnx", "segmenter.onnx", "bd2dur.onnx", "estimator.onnx")
 
 SEG_THRESHOLD = 0.2
 SEG_RADIUS_SEC = 0.02
 SEG_STEPS = 8
 EST_THRESHOLD = 0.2
+
+
+def normalize_game_size(model_size):
+    size = str(model_size or DEFAULT_GAME_MODEL_SIZE).strip().lower()
+    return size if size in GAME_MODEL_VARIANTS else DEFAULT_GAME_MODEL_SIZE
+
+
+def get_game_model_dir(model_root, model_size=DEFAULT_GAME_MODEL_SIZE):
+    size = normalize_game_size(model_size)
+    return os.path.join(model_root, GAME_MODEL_VARIANTS[size]["folder"])
+
+
+def is_game_model_installed(model_root, model_size):
+    model_dir = get_game_model_dir(model_root, model_size)
+    return all(os.path.isfile(os.path.join(model_dir, fname)) for fname in REQUIRED_ONNX_FILES)
+
+
+def pick_default_game_size(model_root):
+    """若本機已有任一 GAME 模型則優先沿用（Large > Medium > Small），否則預設 Small 減少初次下載體積。"""
+    for size in ("large", "medium", "small"):
+        if is_game_model_installed(model_root, size):
+            return size
+    return DEFAULT_GAME_MODEL_SIZE
+
+
+def _find_extracted_model_dir(root_dir):
+    for cur_dir, _, files in os.walk(root_dir):
+        if all(fname in files for fname in REQUIRED_ONNX_FILES):
+            return cur_dir
+    return None
+
+
+def _safe_extract_zip(zip_path, dest_dir):
+    dest_real = os.path.realpath(dest_dir)
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        for info in zf.infolist():
+            target = os.path.realpath(os.path.join(dest_dir, info.filename))
+            if not (target == dest_real or target.startswith(dest_real + os.sep)):
+                raise RuntimeError(f"壓縮檔包含不安全路徑：{info.filename}")
+        zf.extractall(dest_dir)
+
+
+def ensure_game_model(model_root, model_size=DEFAULT_GAME_MODEL_SIZE):
+    """確認指定體量的 GAME ONNX 模型已就緒；若本機缺少則自動從官方 GitHub Releases 下載解壓。"""
+    size = normalize_game_size(model_size)
+    info = GAME_MODEL_VARIANTS[size]
+    model_dir = get_game_model_dir(model_root, size)
+    if is_game_model_installed(model_root, size):
+        return model_dir
+
+    os.makedirs(model_root, exist_ok=True)
+    tmp_dir = tempfile.mkdtemp(prefix=f"game_{size}_dl_", dir=model_root)
+    zip_path = os.path.join(tmp_dir, f"{info['folder']}.zip")
+    extract_dir = os.path.join(tmp_dir, "extracted")
+    try:
+        print(f"[EasyCover] 正在自動下載主唱轉譜模型 {info['folder']}...")
+        req = urllib.request.Request(info["url"], headers={"User-Agent": "EasyCover"})
+        with urllib.request.urlopen(req, timeout=60) as resp, open(zip_path, "wb") as out:
+            while True:
+                chunk = resp.read(1 << 20)
+                if not chunk:
+                    break
+                out.write(chunk)
+
+        os.makedirs(extract_dir, exist_ok=True)
+        _safe_extract_zip(zip_path, extract_dir)
+        found_dir = _find_extracted_model_dir(extract_dir)
+        if not found_dir:
+            raise RuntimeError(f"下載的模型壓縮檔缺少必要檔案：{REQUIRED_ONNX_FILES}")
+
+        if os.path.exists(model_dir):
+            shutil.rmtree(model_dir, ignore_errors=True)
+        shutil.move(found_dir, model_dir)
+        print(f"[EasyCover] 模型已就緒：{model_dir}")
+        return model_dir
+    except Exception as exc:
+        raise RuntimeError(
+            f"無法自動下載 GAME 模型（{info['folder']}）：{exc}\n"
+            f"請手動下載並解壓至 {model_dir}\n{info['url']}"
+        ) from exc
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
 def _slice_waveform(y, sr, top_db=40.0, max_sec=30.0, min_sec=5.0):
@@ -65,14 +170,11 @@ def _slice_waveform(y, sr, top_db=40.0, max_sec=30.0, min_sec=5.0):
 
 
 class GameExtractor:
-    def __init__(self, model_root, language=0, use_gpu=True):
-        """language: 0 = 不指定，其餘代碼見模型 config.json。"""
-        model_dir = os.path.join(model_root, MODEL_NAME)
+    def __init__(self, model_root, language=0, use_gpu=True, model_size=DEFAULT_GAME_MODEL_SIZE):
+        """language: 0 = 不指定，其餘代碼見模型 config.json；model_size: 'small' / 'medium' / 'large'。"""
+        self.model_size = normalize_game_size(model_size)
+        model_dir = ensure_game_model(model_root, model_size=self.model_size)
         config_path = os.path.join(model_dir, "config.json")
-        if not os.path.exists(config_path):
-            raise FileNotFoundError(
-                f"找不到 GAME ONNX 模型，請解壓到 {model_dir}\nhttps://github.com/openvpi/GAME/releases"
-            )
         with open(config_path, "r", encoding="utf8") as f:
             self.config = json.load(f)
         self.sr = self.config["samplerate"]
