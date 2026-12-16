@@ -70,15 +70,16 @@ from song_cache import (
 
 @dataclass
 class MidiSettings:
-    """介面上「MIDI 與匯出設定」「硬體設定」的值。"""
+    """介面上「MIDI 設定」與「匯出格式」的值。"""
     game_model_size: str
     auto_backing_voices: bool
     backing_voices: int
     manual_bpm: float
     quantize_strength: float
-    gpu_limit_pct: int
     export_formats: list
-    compute_device: str
+
+
+GPU_LIMIT_PCT = 80  # 有 GPU 就用 GPU；CPU 上限見 runtime_env
 
 
 class PipelineCancelled(Exception):
@@ -247,9 +248,9 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, mode_badge, c
 # 兩條流程（在背景執行緒執行）
 # ---------------------------------------------------------------------------
 def run_full_pipeline(url, uploaded_audio, sep_mode, reuse_stem_cache, settings, temp_dir, progress, cancel_event):
-    use_gpu, device_label = resolve_compute_device(settings.compute_device)
+    use_gpu, device_label = resolve_compute_device()
     mode_info = get_sep_mode_info(sep_mode)
-    with compute_device_context(use_gpu), gpu_throttle(settings.gpu_limit_pct if use_gpu else 100):
+    with compute_device_context(use_gpu), gpu_throttle(GPU_LIMIT_PCT if use_gpu else 100):
         report_stage(progress, 0.02, "probe_source")
         title, source_id = probe_source(url, uploaded_audio)
         _checkpoint(cancel_event, "讀取來源")
@@ -283,8 +284,8 @@ def run_midi_only_pipeline(song_name, settings, temp_dir, progress, cancel_event
     if not paths.has_raw_stems():
         raise FileNotFoundError("找不到該曲目的分軌音檔，請重新執行完整流程")
 
-    use_gpu, _ = resolve_compute_device(settings.compute_device)
-    with compute_device_context(use_gpu), gpu_throttle(settings.gpu_limit_pct if use_gpu else 100):
+    use_gpu, _ = resolve_compute_device()
+    with compute_device_context(use_gpu), gpu_throttle(GPU_LIMIT_PCT if use_gpu else 100):
         return _produce_outputs(
             paths, settings, use_gpu, temp_dir, progress, mode_badge="只重做 MIDI", cancel_event=cancel_event,
         )
@@ -443,10 +444,10 @@ def index_page():
     header = _read_text("templates", "header.html").replace("__DEVICE_STATUS__", DEVICE_STATUS_TEXT)
     ui.html(header, sanitize=False).classes("w-full")
 
-    with ui.grid(columns=12).classes("w-full gap-3 items-start"):
+    with ui.grid(columns=12).classes("w-full gap-3 items-stretch"):
         # ===================== 左欄：來源 =====================
         with ui.column().classes("col-span-12 md:col-span-4 gap-2"):
-            with ui.card().classes("ec-card w-full p-3 gap-2"):
+            with ui.card().classes("ec-card w-full p-3 gap-2 flex-grow"):
                 with ui.tabs().classes("ec-tabs w-full").props("dense no-caps indicator-color=transparent") as tabs:
                     tab_new = ui.tab("new", label="新歌曲", icon="library_music")
                     tab_cached = ui.tab("cached", label="已處理的歌曲", icon="history")
@@ -489,9 +490,9 @@ def index_page():
                 run_all_btn.bind_visibility_from(tabs, "value", backward=lambda tab: tab != "cached")
                 rerun_btn.bind_visibility_from(tabs, "value", backward=lambda tab: tab == "cached")
 
-        # ===================== 中欄：參數與硬體 =====================
+        # ===================== 中欄：參數 =====================
         with ui.column().classes("col-span-12 md:col-span-4 gap-2"):
-            with ui.card().classes("ec-card w-full p-3 gap-2"):
+            with ui.card().classes("ec-card w-full p-3 gap-2 flex-grow"):
                 _field_label("分軌品質")
                 sep_radio = CardRadio([("fast", "快速"), ("quality", "高品質")], pick_default_sep_mode(MODEL_DIR), columns=2)
                 _section("MIDI 設定")
@@ -526,21 +527,9 @@ def index_page():
                     quant_in = ui.slider(min=0.0, max=0.8, step=0.1, value=0.0).props("snap")
                     quant_label.bind_text_from(quant_in, "value", backward=lambda v: f"{v:.1f}" if v else "0 · 關閉")
 
-            with ui.card().classes("ec-card w-full p-3 gap-1"):
-                _section("硬體設定")
-                _field_label("運算裝置")
-                device_in = ui.toggle({"auto": "自動", "gpu": "僅 GPU", "cpu": "僅 CPU"}, value="auto") \
-                    .props("dense no-caps unelevated toggle-color=primary")
-                with ui.row().classes("w-full items-center justify-between"):
-                    _field_label("GPU 使用上限")
-                    gpu_label = ui.label().classes("ec-mono ec-accent-text text-xs font-bold")
-                gpu_in = ui.slider(min=30, max=100, step=5, value=85).props("snap")
-                gpu_label.bind_text_from(gpu_in, "value", backward=lambda v: f"{v:.0f}%")
-                gpu_in.bind_enabled_from(device_in, "value", backward=lambda d: d != "cpu")
-
         # ===================== 右欄：進度與結果 =====================
         with ui.column().classes("col-span-12 md:col-span-4 gap-2"):
-            with ui.card().classes("ec-card w-full p-3 gap-2"):
+            with ui.card().classes("ec-card w-full p-3 gap-2 flex-grow"):
                 with ui.row().classes("w-full items-center justify-between"):
                     _section("處理結果")
                     status_pill = ui.label().classes("ec-mono ec-step-chip font-bold")
@@ -610,9 +599,7 @@ def index_page():
             backing_voices=int(backing_in.value),
             manual_bpm=float(bpm_in.value or 0),
             quantize_strength=round(float(quant_in.value), 1),
-            gpu_limit_pct=int(gpu_in.value),
             export_formats=[key for key, box in format_boxes.items() if box.value],
-            compute_device=device_in.value,
         )
 
     async def launch(task_name, pipeline, *args):
