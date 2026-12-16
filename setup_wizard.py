@@ -1,7 +1,7 @@
 """
 EasyCover 互動式模型下載精靈（Windows / macOS 共用）：
-- 讓使用者一鍵選擇要預先下載的主唱轉譜模型體量（Small / Medium / Large / 全部 / 跳過）
-- 可選一併預先下載人聲分離、去混響與拍點模型（約 1.8 GB），避免首次處理歌曲時等待下載
+- 讓使用者一鍵選擇安裝「效能版（輕量快速，約 450 MB）」或「品質版（頂規精度，約 2.1 GB）」，
+  或自訂分別挑選分離方案（MDX / RoFormer）、GAME 主唱模型體量（Small / Medium / Large）與去混響／拍點模型。
 """
 import argparse
 import os
@@ -13,9 +13,9 @@ import urllib.request
 from config import (
     BEAT_THIS_CHECKPOINT,
     DEREVERB_MODEL_NAME,
-    KARAOKE_MODEL_NAME,
     MODEL_DIR,
-    ROFORMER_VOCAL_MODEL,
+    SEP_MODES,
+    is_sep_mode_installed,
 )
 from game_engine import (
     GAME_MODEL_VARIANTS,
@@ -23,14 +23,8 @@ from game_engine import (
     is_game_model_installed,
 )
 
-CORE_SEP_MODELS = (
-    ("第一階段：人聲／伴奏分離 (BS-RoFormer)", ROFORMER_VOCAL_MODEL),
-    ("第二階段：主唱／和聲分離 (Mel-RoFormer Karaoke)", KARAOKE_MODEL_NAME),
-    ("人聲去混響 (UVR-DeEcho-DeReverb)", DEREVERB_MODEL_NAME),
-)
 
-
-def _is_core_model_installed(filename):
+def _is_model_file_installed(filename):
     return os.path.isfile(os.path.join(MODEL_DIR, filename))
 
 
@@ -50,7 +44,7 @@ def _download_beat_this_checkpoint():
     tmp_dir = tempfile.mkdtemp(prefix="beat_this_dl_", dir=MODEL_DIR)
     tmp_file = os.path.join(tmp_dir, "beat_this-final0.ckpt")
     try:
-        print("[下載中] 拍點與小節偵測模型 (beat_this-final0.ckpt)...")
+        print("\n[下載中] 拍點與小節偵測模型 (beat_this-final0.ckpt)...")
         req = urllib.request.Request(url, headers={"User-Agent": "EasyCover"})
         with urllib.request.urlopen(req, timeout=60) as resp, open(tmp_file, "wb") as out:
             total = int(resp.headers.get("Content-Length") or 0)
@@ -75,69 +69,86 @@ def _download_beat_this_checkpoint():
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
-def download_core_models():
-    """預先下載 BS-RoFormer、Mel-RoFormer Karaoke、DeReverb 與 beat_this 模型。"""
+def download_separator_models(sep_modes, include_dereverb=True):
+    """依選擇的分離方案（fast / quality）與去混響設定下載缺少的模型檔。"""
     os.makedirs(MODEL_DIR, exist_ok=True)
-    missing_sep = [(label, fname) for label, fname in CORE_SEP_MODELS if not _is_core_model_installed(fname)]
-    if missing_sep:
-        from audio_separator.separator import Separator
+    targets = []
+    for mode in sep_modes:
+        info = SEP_MODES[mode]
+        targets.append((f"{info['label']} - 第一階段", info["stage1"]))
+        targets.append((f"{info['label']} - 第二階段", info["stage2"]))
+    if include_dereverb:
+        targets.append(("人聲去混響 (UVR-DeEcho-DeReverb)", DEREVERB_MODEL_NAME))
 
-        sep = Separator(model_file_dir=MODEL_DIR)
-        for label, fname in missing_sep:
-            print(f"\n[下載中] {label} ({fname})...")
-            sep.download_model_files(fname)
-            print(f"[完成] {label}")
-    else:
-        print("[已就緒] 三個分離／去混響模型皆已存在。")
+    missing = [(label, fname) for label, fname in targets if not _is_model_file_installed(fname)]
+    if not missing:
+        print("[已就緒] 選定的分離與去混響模型皆已存在。")
+        return
 
-    _download_beat_this_checkpoint()
+    from audio_separator.separator import Separator
+
+    sep = Separator(model_file_dir=MODEL_DIR)
+    for label, fname in missing:
+        print(f"\n[下載中] {label} ({fname})...")
+        sep.download_model_files(fname)
+        print(f"[完成] {label}")
 
 
 def print_status():
     print("\n--- 目前模型安裝狀態 ---")
+    for mode in ("fast", "quality"):
+        info = SEP_MODES[mode]
+        tag = "已安裝" if is_sep_mode_installed(mode, MODEL_DIR) else "未下載"
+        print(f"  - 分離方案 {info['label']:<34} [{tag}]")
     for key in ("small", "medium", "large"):
         info = GAME_MODEL_VARIANTS[key]
         tag = "已安裝" if is_game_model_installed(MODEL_DIR, key) else "未下載"
-        print(f"  - 主唱轉譜 {info['label']:<28} [{tag}]")
+        print(f"  - 主唱轉譜 {info['label']:<34} [{tag}]")
+    aux_count = (1 if _is_model_file_installed(DEREVERB_MODEL_NAME) else 0) + (1 if _is_beat_this_installed() else 0)
+    print(f"  - 共用輔助（去混響 + 拍點模型，約 290 MB）       [{aux_count}/2 已安裝]")
 
-    core_count = sum(1 for _, f in CORE_SEP_MODELS if _is_core_model_installed(f)) + (1 if _is_beat_this_installed() else 0)
-    print(f"  - 核心分離／去混響／拍點模型（4 個，共約 1.8 GB） [{core_count}/4 已安裝]")
 
-
-def _prompt_game_sizes():
-    print("\n[步驟 1/2] 選擇要預先下載的主唱轉譜模型（GAME ONNX）：")
-    print("  [1] Small  （約  44 MB，輕量快速，推薦）")
-    print("  [2] Medium （約 171 MB，均衡推薦）")
-    print("  [3] Large  （約 345 MB，最高精度）")
-    print("  [4] 全部三個都下載")
-    print("  [0] 先跳過（之後在介面切換時自動下載）")
+def _prompt_interactive():
+    print("\n請選擇要預先下載的模型方案：")
+    print("  [1] 效能版（推薦普及／筆電／快速體驗）：MDX 分離 + GAME Small + 去混響 + 拍點（全套約 450 MB）")
+    print("  [2] 品質版（獨立顯卡／最高分離精度）  ：RoFormer 分離 + GAME Large + 去混響 + 拍點（全套約 2.1 GB）")
+    print("  [3] 自訂挑選（分別選分離方案與 GAME 大／中／小）")
+    print("  [0] 先跳過（之後在介面第一次處理歌曲時自動下載）")
     choice = input("請輸入選項 [預設 1]：").strip() or "1"
-    mapping = {
-        "1": ["small"],
-        "2": ["medium"],
-        "3": ["large"],
-        "4": ["small", "medium", "large"],
-        "0": [],
-    }
-    return mapping.get(choice, ["small"])
+
+    if choice == "1":
+        return ["fast"], ["small"], True
+    if choice == "2":
+        return ["quality"], ["large"], True
+    if choice == "0":
+        return [], [], False
+
+    # 自訂模式
+    print("\n  [自訂 1/3] 選擇分軌分離模型：")
+    print("    [1] 效能版 MDX（Kim_Vocal_2 + UVR_MDXNET_KARA_2，約 120 MB）")
+    print("    [2] 品質版 RoFormer（BS-RoFormer + Mel-RoFormer，約 1.48 GB）")
+    print("    [3] 兩套都下載")
+    print("    [0] 跳過")
+    s_ans = input("  請輸入選項 [預設 1]：").strip() or "1"
+    sep_map = {"1": ["fast"], "2": ["quality"], "3": ["fast", "quality"], "0": []}
+    sep_modes = sep_map.get(s_ans, ["fast"])
+
+    print("\n  [自訂 2/3] 選擇主唱轉譜模型（GAME ONNX）：")
+    print("    [1] Small  （約  44 MB，輕量快速）")
+    print("    [2] Medium （約 171 MB，均衡推薦）")
+    print("    [3] Large  （約 345 MB，最高精度）")
+    print("    [4] 全部三個都下載")
+    print("    [0] 跳過")
+    g_ans = input("  請輸入選項 [預設 1]：").strip() or "1"
+    game_map = {"1": ["small"], "2": ["medium"], "3": ["large"], "4": ["small", "medium", "large"], "0": []}
+    game_sizes = game_map.get(g_ans, ["small"])
+
+    aux_ans = input("\n  [自訂 3/3] 一併預載去混響與拍點模型（約 290 MB）？[Y/n，預設 Y]：").strip().lower()
+    include_aux = aux_ans in ("", "y", "yes")
+    return sep_modes, game_sizes, include_aux
 
 
-def _prompt_core_models():
-    core_missing = (
-        sum(1 for _, f in CORE_SEP_MODELS if not _is_core_model_installed(f))
-        + (0 if _is_beat_this_installed() else 1)
-    )
-    if core_missing == 0:
-        print("\n[步驟 2/2] 核心分離／去混響／拍點模型已全數就緒，略過下載。")
-        return False
-
-    print(f"\n[步驟 2/2] 尚有 {core_missing} 個核心分離／去混響／拍點模型未下載（全套約 1.8 GB）。")
-    print("  現在預先下載後，開啟 EasyCover 即可直接離線使用；若跳過，首次處理歌曲時也會自動下載。")
-    ans = input("是否現在一併下載？[Y/n，預設 Y]：").strip().lower()
-    return ans in ("", "y", "yes")
-
-
-def run_wizard(game_sizes=None, include_core=None, check_only=False):
+def run_wizard(sep_modes=None, game_sizes=None, include_aux=None, check_only=False):
     os.makedirs(MODEL_DIR, exist_ok=True)
     print("==============================================")
     print("  EasyCover 模型下載精靈")
@@ -146,22 +157,33 @@ def run_wizard(game_sizes=None, include_core=None, check_only=False):
     if check_only:
         return 0
 
-    selected_games = _prompt_game_sizes() if game_sizes is None else list(game_sizes)
-    do_core = _prompt_core_models() if include_core is None else bool(include_core)
+    if sep_modes is None and game_sizes is None and include_aux is None:
+        sep_modes, game_sizes, include_aux = _prompt_interactive()
+    else:
+        sep_modes = list(sep_modes or [])
+        game_sizes = list(game_sizes or [])
+        include_aux = bool(include_aux)
 
     errors = []
-    for size in selected_games:
+    if sep_modes or include_aux:
+        try:
+            download_separator_models(sep_modes, include_dereverb=include_aux)
+        except Exception as exc:
+            print(f"[錯誤] 下載分離／去混響模型失敗：{exc}")
+            errors.append(str(exc))
+
+    if include_aux:
+        try:
+            _download_beat_this_checkpoint()
+        except Exception as exc:
+            print(f"[錯誤] 下載拍點模型失敗：{exc}")
+            errors.append(str(exc))
+
+    for size in game_sizes:
         try:
             ensure_game_model(MODEL_DIR, size)
         except Exception as exc:
             print(f"[錯誤] 下載 GAME ({size}) 失敗：{exc}")
-            errors.append(str(exc))
-
-    if do_core:
-        try:
-            download_core_models()
-        except Exception as exc:
-            print(f"[錯誤] 下載核心模型失敗：{exc}")
             errors.append(str(exc))
 
     print_status()
@@ -175,21 +197,23 @@ def run_wizard(game_sizes=None, include_core=None, check_only=False):
 def main():
     parser = argparse.ArgumentParser(description="EasyCover 模型下載精靈")
     parser.add_argument("--check", action="store_true", help="只顯示目前模型安裝狀態，不進行下載")
-    parser.add_argument("--game", choices=["small", "medium", "large", "all", "none"], default=None, help="直接指定 GAME 模型體量")
-    parser.add_argument("--core", action="store_true", help="直接下載核心分離與拍點模型")
-    parser.add_argument("--skip-core", action="store_true", help="略過核心分離與拍點模型")
+    parser.add_argument("--preset", choices=["fast", "quality"], default=None, help="直接套用效能版 (fast) 或品質版 (quality)")
+    parser.add_argument("--sep", choices=["fast", "quality", "both", "none"], default=None, help="指定分離方案")
+    parser.add_argument("--game", choices=["small", "medium", "large", "all", "none"], default=None, help="指定 GAME 模型體量")
+    parser.add_argument("--skip-aux", action="store_true", help="略過去混響與拍點模型")
     args = parser.parse_args()
 
-    game_sizes = None
-    if args.game == "all":
-        game_sizes = ["small", "medium", "large"]
-    elif args.game == "none":
-        game_sizes = []
-    elif args.game:
-        game_sizes = [args.game]
+    if args.preset == "fast":
+        sys.exit(run_wizard(["fast"], ["small"], not args.skip_aux, check_only=args.check))
+    if args.preset == "quality":
+        sys.exit(run_wizard(["quality"], ["large"], not args.skip_aux, check_only=args.check))
 
-    include_core = True if args.core else (False if args.skip_core else None)
-    sys.exit(run_wizard(game_sizes=game_sizes, include_core=include_core, check_only=args.check))
+    if args.sep is None and args.game is None and not args.skip_aux:
+        sys.exit(run_wizard(check_only=args.check))
+
+    sep_map = {"fast": ["fast"], "quality": ["quality"], "both": ["fast", "quality"], "none": [], None: []}
+    game_map = {"small": ["small"], "medium": ["medium"], "large": ["large"], "all": ["small", "medium", "large"], "none": [], None: []}
+    sys.exit(run_wizard(sep_map[args.sep], game_map[args.game], not args.skip_aux, check_only=args.check))
 
 
 if __name__ == "__main__":

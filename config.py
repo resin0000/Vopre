@@ -77,7 +77,7 @@ os.makedirs(MODEL_DIR, exist_ok=True)
 # ---------------------------------------------------------------------------
 # 分離模型
 # ---------------------------------------------------------------------------
-# 第一階段：全人聲 / 伴奏
+# 品質版（RoFormer）：第一階段全人聲／伴奏 + 第二階段主唱／和聲
 ROFORMER_VOCAL_MODEL = "model_bs_roformer_ep_317_sdr_12.9755.ckpt"
 
 # 第二階段：主唱 / 和聲（輸出 (Vocals) = 主唱、(Instrumental) = 和聲）。
@@ -85,10 +85,57 @@ ROFORMER_VOCAL_MODEL = "model_bs_roformer_ep_317_sdr_12.9755.ckpt"
 # 的測試中，另外兩個模型會把和聲留在主唱軌（和聲 SDR 約 0 dB），融合後反而比單一模型差 3~6 dB，故只用這一個。
 KARAOKE_MODEL_NAME = "mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt"
 
+# 效能版（MDX 輕量）：體積約 120 MB、速度大幅加快，適合 CPU／筆電／普及使用
+MDX_VOCAL_MODEL = "Kim_Vocal_2.onnx"
+MDX_KARAOKE_MODEL = "UVR_MDXNET_KARA_2.onnx"
+
 DEREVERB_MODEL_NAME = "UVR-DeEcho-DeReverb.pth"
 
+SEP_MODES = {
+    "fast": {
+        "label": "效能版（MDX 輕量快速，約 120 MB）",
+        "quality_name": "MDX (Kim_Vocal_2 + UVR_MDXNET_KARA_2)",
+        "stage1": MDX_VOCAL_MODEL,
+        "stage2": MDX_KARAOKE_MODEL,
+    },
+    "quality": {
+        "label": "品質版（RoFormer 頂規精度，約 1.48 GB）",
+        "quality_name": "BS-RoFormer + Mel-RoFormer Karaoke (aufr33)",
+        "stage1": ROFORMER_VOCAL_MODEL,
+        "stage2": KARAOKE_MODEL_NAME,
+    },
+}
+SEP_MODE_CHOICES = [(info["label"], key) for key, info in SEP_MODES.items()]
+DEFAULT_SEP_MODE = "fast"
+
 # 寫進每首歌的快取資料；分離設定改變時，舊快取會因名稱不同而自動重新分離。
-SEP_QUALITY_NAME = "BS-RoFormer + Mel-RoFormer Karaoke (aufr33)"
+SEP_QUALITY_NAME = SEP_MODES["quality"]["quality_name"]
+
+
+def normalize_sep_mode(sep_mode):
+    mode = str(sep_mode or DEFAULT_SEP_MODE).strip().lower()
+    return mode if mode in SEP_MODES else DEFAULT_SEP_MODE
+
+
+def get_sep_mode_info(sep_mode):
+    return SEP_MODES[normalize_sep_mode(sep_mode)]
+
+
+def is_sep_mode_installed(sep_mode, model_dir=MODEL_DIR):
+    info = get_sep_mode_info(sep_mode)
+    return (
+        os.path.isfile(os.path.join(model_dir, info["stage1"]))
+        and os.path.isfile(os.path.join(model_dir, info["stage2"]))
+    )
+
+
+def pick_default_sep_mode(model_dir=MODEL_DIR):
+    """本機已安裝品質版則優先沿用品質版；否則預設效能版（MDX 輕量快速）。"""
+    if is_sep_mode_installed("quality", model_dir):
+        return "quality"
+    if is_sep_mode_installed("fast", model_dir):
+        return "fast"
+    return DEFAULT_SEP_MODE
 
 # 拍點偵測模型（beat_this）。models 資料夾內有就用本機檔，否則首次執行自動下載。
 BEAT_THIS_CHECKPOINT = os.path.join(MODEL_DIR, "beat_this-final0.ckpt")

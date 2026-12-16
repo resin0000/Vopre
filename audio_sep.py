@@ -18,12 +18,12 @@ import yt_dlp
 from audio_separator.separator import Separator
 
 from config import (
+    DEFAULT_SEP_MODE,
     DEREVERB_MODEL_NAME,
     HAS_TORCH,
-    KARAOKE_MODEL_NAME,
     MODEL_DIR,
-    ROFORMER_VOCAL_MODEL,
     clear_memory,
+    get_sep_mode_info,
 )
 from progress_messages import report_stage
 
@@ -124,18 +124,19 @@ def _pick_output(files, temp_dir, stem_tag):
     raise RuntimeError(f"分離結果中找不到 ({stem_tag}) 分軌：{files}")
 
 
-def separate_three_stems(source_wav, temp_dir, paths, use_gpu=True, device_label="", progress=None):
+def separate_three_stems(source_wav, temp_dir, paths, use_gpu=True, device_label="", progress=None, sep_mode=DEFAULT_SEP_MODE):
     """
     兩階段三軌分離，結果寫入 paths.raw_inst / raw_main / raw_backing（未補空白的原始分軌）：
-    1. BS-RoFormer：原曲 → 伴奏 + 全人聲
-    2. Mel-RoFormer Karaoke：全人聲 → 主唱 (Vocals) + 和聲 (Instrumental)
+    - 效能版（fast）：Kim_Vocal_2.onnx → UVR_MDXNET_KARA_2.onnx
+    - 品質版（quality）：BS-RoFormer → Mel-RoFormer Karaoke
     """
+    mode_info = get_sep_mode_info(sep_mode)
     use_fp16 = bool(use_gpu and HAS_TORCH and torch.cuda.is_available())
     os.makedirs(paths.raw_stems_dir, exist_ok=True)
 
     report_stage(progress, 0.15, "sep_vocals")
     sep1 = Separator(output_dir=temp_dir, model_file_dir=MODEL_DIR, output_format="WAV", use_native_fp16=use_fp16)
-    sep1.load_model(model_filename=ROFORMER_VOCAL_MODEL)
+    sep1.load_model(model_filename=mode_info["stage1"])
     stage1_files = sep1.separate(source_wav)
     total_vocal_path = os.path.join(temp_dir, "total_vocals.wav")
     shutil.move(_pick_output(stage1_files, temp_dir, "Instrumental"), paths.raw_inst)
@@ -145,7 +146,7 @@ def separate_three_stems(source_wav, temp_dir, paths, use_gpu=True, device_label
 
     report_stage(progress, 0.40, "sep_karaoke")
     sep2 = Separator(output_dir=temp_dir, model_file_dir=MODEL_DIR, output_format="WAV", use_native_fp16=use_fp16)
-    sep2.load_model(model_filename=KARAOKE_MODEL_NAME)
+    sep2.load_model(model_filename=mode_info["stage2"])
     stage2_files = sep2.separate(total_vocal_path)
     shutil.move(_pick_output(stage2_files, temp_dir, "Vocals"), paths.raw_main)
     shutil.move(_pick_output(stage2_files, temp_dir, "Instrumental"), paths.raw_backing)

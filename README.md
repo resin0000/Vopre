@@ -13,7 +13,7 @@
 為了縮小專案體積，本專案不含 `venv\`、`models\` 大型權重與 `outputs\`。直接雙擊 **`安裝EasyCover.bat`** 即可自動完成所有環境與模型建置：
 1. 自動檢查並透過 `winget` 安裝 **Python 3.11** 與 **FFmpeg**。
 2. 自動偵測是否有 NVIDIA 顯示卡，建立 `venv\` 並安裝對應版本的 PyTorch、ONNX Runtime 與全部相依套件。
-3. 啟動互動式模型下載精靈（`setup_wizard.py`），可自由勾選要預先下載的 **GAME 主唱模型體量（Small / Medium / Large）** 與核心分離／拍點模型。
+3. 啟動互動式模型下載精靈（`setup_wizard.py`），一鍵選擇 **效能版（MDX + GAME Small，全套約 450 MB）** 或 **品質版（RoFormer + GAME Large，全套約 2.1 GB）**，也可自訂個別模型。
 4. 完成後雙擊 **`啟動EasyCover.bat`**，瀏覽器會自動開啟 `http://127.0.0.1:7860`。
 
 <details>
@@ -57,15 +57,15 @@ pip install --no-deps audio-separator basic-pitch
 - 介面上可直接選擇 **Small（~44 MB，輕量快速）**、**Medium（~171 MB，均衡推薦）** 或 **Large（~345 MB，最高精度）**；發行包若未預先附帶模型，首次執行時會**自動從官方 GitHub Releases 下載並解壓**至 `models\`（預設 Small，若有本機已安裝的模型則自動沿用）。
 - 若需離線安裝，可至 https://github.com/openvpi/GAME/releases 手動下載對應壓縮檔並解壓至 `models\GAME-1.0.3-{small|medium|large}-onnx\`。
 
-#### (2) 分離、去混響、拍點偵測（首次執行自動下載）
-首次處理歌曲時會自動下載到 `models\`（約 2 GB，需網路）：
+#### (2) 分離、去混響、拍點偵測（支援效能版／品質版切換，首次執行自動下載）
+可於介面或安裝精靈選擇 **效能版（約 120 MB，輕量快速）** 或 **品質版（約 1.48 GB，頂規精度）**，首次處理歌曲時會自動下載到 `models\`：
 
-| 用途 | 模型 |
-|---|---|
-| 第一階段：全人聲／伴奏 | `model_bs_roformer_ep_317_sdr_12.9755.ckpt` |
-| 第二階段：主唱／和聲 | `mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt` |
-| 去混響（只給轉 MIDI 用） | `UVR-DeEcho-DeReverb.pth` |
-| 拍點與小節偵測 | `beat_this-final0.ckpt`（放在 `models\` 就用本機檔，否則自動下載） |
+| 用途 | 效能版（MDX，預設普及） | 品質版（RoFormer，最高精度） |
+|---|---|---|
+| 第一階段：全人聲／伴奏 | `Kim_Vocal_2.onnx` (~67 MB) | `model_bs_roformer_ep_317_sdr_12.9755.ckpt` (~610 MB) |
+| 第二階段：主唱／和聲 | `UVR_MDXNET_KARA_2.onnx` (~53 MB) | `mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt` (~871 MB) |
+| 去混響（只給轉 MIDI 用） | `UVR-DeEcho-DeReverb.pth` (~213 MB) | 同左 |
+| 拍點與小節偵測 | `beat_this-final0.ckpt` (~77 MB) | 同左 |
 
 ### 4. 啟動
 雙擊 `啟動EasyCover.bat`，或執行 `.\venv\Scripts\python.exe app.py`，瀏覽器會自動開啟 `http://127.0.0.1:7860`。

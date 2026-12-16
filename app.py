@@ -40,9 +40,11 @@ from config import (
     ERROR_LOG_PATH,
     EXPORT_FORMAT_CHOICES,
     MODEL_DIR,
-    SEP_QUALITY_NAME,
+    SEP_MODE_CHOICES,
     compute_device_context,
+    get_sep_mode_info,
     gpu_throttle,
+    pick_default_sep_mode,
     resolve_compute_device,
 )
 from game_engine import GAME_MODEL_CHOICES, pick_default_game_size
@@ -92,8 +94,9 @@ def _report_error(task_name):
 # ---------------------------------------------------------------------------
 # 處理步驟
 # ---------------------------------------------------------------------------
-def _separate_new_stems(paths, source_id, url, uploaded_audio, use_gpu, device_label, temp_dir, progress):
+def _separate_new_stems(paths, source_id, url, uploaded_audio, use_gpu, device_label, temp_dir, progress, sep_mode):
     """下載／轉檔並重新分離三軌；舊的去混響與分析結果一併作廢。"""
+    mode_info = get_sep_mode_info(sep_mode)
     meta = {"source_id": source_id, "sep_quality": None}  # 分離到一半失敗時，下次會重新分離
     save_meta(paths, meta)
     for stale in (paths.dry_main, paths.dry_backing):
@@ -102,9 +105,12 @@ def _separate_new_stems(paths, source_id, url, uploaded_audio, use_gpu, device_l
 
     report_stage(progress, 0.05, "prepare_audio")
     source_wav = prepare_source_wav(url, uploaded_audio, temp_dir)
-    separate_three_stems(source_wav, temp_dir, paths, use_gpu=use_gpu, device_label=device_label, progress=progress)
+    separate_three_stems(
+        source_wav, temp_dir, paths,
+        use_gpu=use_gpu, device_label=device_label, progress=progress, sep_mode=sep_mode,
+    )
 
-    meta["sep_quality"] = SEP_QUALITY_NAME
+    meta["sep_quality"] = mode_info["quality_name"]
     save_meta(paths, meta)
 
 
@@ -180,6 +186,7 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, mode_badge):
         auto_voices=settings.auto_backing_voices,
         main_audio_path=dry_main,
         main_mid_path=paths.main_mid,
+        scale_pitch_classes=key_info.scale_pitch_classes,
     )
 
     # 5. 匯出與打包
@@ -203,7 +210,7 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, mode_badge):
 # 介面入口
 # ---------------------------------------------------------------------------
 def run_full_pipeline(
-    url, uploaded_audio, reuse_stem_cache,
+    url, uploaded_audio, sep_mode, reuse_stem_cache,
     game_model_size, auto_backing_voices, backing_voices, manual_bpm, quantize_strength,
     gpu_limit_pct, export_formats, compute_device,
     progress=gr.Progress(),
@@ -213,6 +220,7 @@ def run_full_pipeline(
     temp_dir = tempfile.mkdtemp()
     try:
         use_gpu, device_label = resolve_compute_device(compute_device)
+        mode_info = get_sep_mode_info(sep_mode)
         with PlayfulProgress(progress) as prog:
             with compute_device_context(use_gpu), gpu_throttle(gpu_limit_pct if use_gpu else 100):
                 report_stage(prog, 0.02, "probe_source")
@@ -226,11 +234,13 @@ def run_full_pipeline(
                 meta = load_meta(paths)
                 stems_ready = (
                     reuse_stem_cache
-                    and meta.get("sep_quality") == SEP_QUALITY_NAME
+                    and meta.get("sep_quality") == mode_info["quality_name"]
                     and paths.has_raw_stems()
                 )
                 if not stems_ready:
-                    _separate_new_stems(paths, source_id, url, uploaded_audio, use_gpu, device_label, temp_dir, prog)
+                    _separate_new_stems(
+                        paths, source_id, url, uploaded_audio, use_gpu, device_label, temp_dir, prog, sep_mode=sep_mode,
+                    )
 
                 summary_md, zip_path = _produce_outputs(
                     paths, settings, use_gpu, temp_dir, prog,
@@ -341,6 +351,11 @@ with gr.Blocks(title="EasyCover") as app:
                 with gr.Tab("新歌曲"):
                     url_input = gr.Textbox(label="YouTube 連結", placeholder="https://www.youtube.com/watch?v=...")
                     audio_input = gr.Audio(type="filepath", label="或上傳音檔（WAV / FLAC / MP3）")
+                    sep_mode_in = gr.Radio(
+                        choices=SEP_MODE_CHOICES,
+                        value=pick_default_sep_mode(MODEL_DIR),
+                        label="分軌模型方案（效能版體積小速度快／品質版分離最乾淨）",
+                    )
                     reuse_cache_in = gr.Checkbox(value=True, label="同一首歌沿用上次的分離結果")
                     run_all_btn = gr.Button("開始處理", variant="primary")
 
@@ -398,7 +413,7 @@ with gr.Blocks(title="EasyCover") as app:
     # 兩個按鈕共用同一個排隊名額：同一時間只會跑一條流程，避免搶 GPU 與互相干擾裝置設定
     run_all_btn.click(
         fn=run_full_pipeline,
-        inputs=[url_input, audio_input, reuse_cache_in, *midi_settings],
+        inputs=[url_input, audio_input, sep_mode_in, reuse_cache_in, *midi_settings],
         outputs=[result_md, pack_download, cached_song_dd],
         concurrency_id="pipeline",
         concurrency_limit=1,
