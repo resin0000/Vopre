@@ -47,7 +47,7 @@ from config import (
 from midi_transcribe import transcribe_backing_vocal, transcribe_main_vocal
 from music_key import estimate_key
 from pack_export import resolve_midi_tempo, write_info_and_pack_zip
-from progress_messages import PlayfulProgress, report_stage
+from progress_messages import PlayfulProgress, play_done_chime, report_stage
 from song_cache import (
     SongPaths,
     list_cached_songs,
@@ -233,6 +233,7 @@ def run_full_pipeline(
                     mode_badge="沿用分離快取" if stems_ready else "製備完成",
                 )
             prog(1.0, desc="全部處理完成！")
+        play_done_chime()
         return (
             summary_md,
             gr.update(value=zip_path, interactive=True),
@@ -267,6 +268,7 @@ def run_midi_only_pipeline(
             with compute_device_context(use_gpu), gpu_throttle(gpu_limit_pct if use_gpu else 100):
                 summary_md, zip_path = _produce_outputs(paths, settings, use_gpu, temp_dir, prog, mode_badge="只重做 MIDI")
             prog(1.0, desc="MIDI 重做完成！")
+        play_done_chime()
         return summary_md, gr.update(value=zip_path, interactive=True)
     except Exception:
         return _report_error("重做 MIDI "), gr.update(value=None, interactive=False)
