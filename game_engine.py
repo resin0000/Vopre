@@ -98,11 +98,22 @@ def ensure_game_model(model_root, model_size=DEFAULT_GAME_MODEL_SIZE):
         print(f"[EasyCover] 正在自動下載主唱轉譜模型 {info['folder']}...")
         req = urllib.request.Request(info["url"], headers={"User-Agent": "EasyCover"})
         with urllib.request.urlopen(req, timeout=60) as resp, open(zip_path, "wb") as out:
+            total = int(resp.headers.get("Content-Length") or 0)
+            downloaded = 0
+            last_pct = -1
             while True:
                 chunk = resp.read(1 << 20)
                 if not chunk:
                     break
                 out.write(chunk)
+                downloaded += len(chunk)
+                if total > 0:
+                    pct = int(downloaded * 100 / total)
+                    if pct >= last_pct + 10 or pct == 100:
+                        last_pct = pct
+                        print(f"\r  下載進度：{pct:3d}% ({downloaded / 1048576:.1f} / {total / 1048576:.1f} MB)", end="", flush=True)
+            if total > 0:
+                print()
 
         os.makedirs(extract_dir, exist_ok=True)
         _safe_extract_zip(zip_path, extract_dir)

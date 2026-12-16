@@ -8,9 +8,16 @@
 
 ---
 
-## 快速開始（環境安裝與模型下載）
+## 快速開始（一鍵安裝精靈，推薦）
 
-為了縮小專案體積，本專案不含 `venv\`、`models\` 大型權重與 `outputs\`，請依以下步驟建置：
+為了縮小專案體積，本專案不含 `venv\`、`models\` 大型權重與 `outputs\`。直接雙擊 **`安裝EasyCover.bat`** 即可自動完成所有環境與模型建置：
+1. 自動檢查並透過 `winget` 安裝 **Python 3.11** 與 **FFmpeg**。
+2. 自動偵測是否有 NVIDIA 顯示卡，建立 `venv\` 並安裝對應版本的 PyTorch、ONNX Runtime 與全部相依套件。
+3. 啟動互動式模型下載精靈（`setup_wizard.py`），可自由勾選要預先下載的 **GAME 主唱模型體量（Small / Medium / Large）** 與核心分離／拍點模型。
+4. 完成後雙擊 **`啟動EasyCover.bat`**，瀏覽器會自動開啟 `http://127.0.0.1:7860`。
+
+<details>
+<summary>手動安裝步驟（進階使用者）</summary>
 
 ### 1. 安裝基礎軟體
 - **Python 3.11 (64-bit)**：https://www.python.org/downloads/release/python-3119/
@@ -41,6 +48,8 @@ pip install -r requirements.txt
 # 分軌與轉譜核心（加 --no-deps 避免 Windows 編譯 diffq 與拉入 tensorflow）
 pip install --no-deps audio-separator basic-pitch
 ```
+
+</details>
 
 ### 3. 模型（全自動下載，也支援離線手動放置）
 
@@ -105,7 +114,9 @@ EasyCover\
 ├── lyrics_harmony.py     # 歌詞搜尋與和聲擺位導覽頁 (06_Harmony_Guide.html)
 ├── templates\            # 導覽頁 HTML 模板
 ├── launcher.py           # 桌面獨立版入口（pywebview）
+├── setup_wizard.py       # 互動式模型下載精靈（GAME 大中小與核心模型）
 ├── requirements.txt
+├── 安裝EasyCover.bat     # Windows 一鍵安裝精靈
 ├── 啟動EasyCover.bat
 ├── models\               # AI 模型權重
 └── outputs\              # 處理結果與快取（每首歌的 .cache\ 存原始分軌與分析結果）

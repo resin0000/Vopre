@@ -4,9 +4,12 @@
 
 ---
 
-## [v1.0.2] - 2026-12-16｜主唱轉譜模型大／中／小體量可選＋自動下載
+## [v1.0.2] - 2026-12-16｜一鍵安裝精靈與主唱轉譜模型大／中／小體量可選
 
 ### ✨ 功能升級
+- **一鍵安裝精靈與互動式模型下載器（`安裝EasyCover.bat`、`setup_wizard.py`）**
+  - 雙擊 `安裝EasyCover.bat` 即可自動透過 `winget` 補裝 Python 3.11 與 FFmpeg、偵測 NVIDIA 顯卡、建立 `venv` 並裝好全部套件。
+  - 內建跨平台 `setup_wizard.py`，引導使用者選擇預先下載 GAME Small／Medium／Large 以及核心分離／去混響／拍點模型，開箱即用。
 - **GAME ONNX 大／中／小體量選擇與自動下載（`game_engine.py`、`midi_transcribe.py`、`app.py`）**
   - 介面「MIDI 與匯出設定」新增 **Small（約 44 MB）／Medium（約 171 MB）／Large（約 345 MB）** 單選切換，方便發行包內附輕量 `Small` 模型或零預載分享。
   - 若選擇的體量尚未下載，首次推論時自動從 OpenVPI 官方 GitHub Releases 串流下載並安全解壓至 `models/`；啟動時若本機已有任一版本則優先沿用，否則預設 `Small`。
