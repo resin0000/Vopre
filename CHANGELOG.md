@@ -1,0 +1,89 @@
+# EasyCover 開發與更新日誌（Changelog）
+
+本文件記錄 EasyCover（原開發代號 CoverStudio）從初代原型到正式開源上 Git 的完整演進歷程、模型選型實驗與架構調整。
+
+---
+
+## [v1.0.0] - 2026-12-16｜架構精簡、BPM 格線重寫、轉譜升級、進度輪播與 GitHub 上線
+
+### ✨ 核心演算法與功能升級
+- **拍點與固定 BPM 格線重寫（`beat_grid.py`）**
+  - 導入 `beat_this` 模型（`beat_this-final0.ckpt`）取代舊版 `librosa` 整數 BPM 偵測，並移除容易誤查不同版本的網路查 BPM 功能；優先順序改為「手動輸入（支援小數）＞本機偵測」。
+  - 修正半速／倍速段落混算導致 BPM 失真的問題，改採全域候選 BPM 格線掃描（精確至小數點後兩位）。
+  - 實測 5 首歌曲拍點對齊率由 15–31% 提升至 **64–96%**（例：《A Song Of Romance》235.99 BPM、《The Whole Blue World》200.00 BPM、《Paranatellon》174.00 BPM）。
+  - 新增「第一小節前置對齊空白」：所有輸出 WAV 與 MIDI 前端補齊相同長度靜音（原始分軌保留於 `.cache\` 避免重複累加），拖入任何 DAW 從 0 秒對齊即可貼合小節線。
+  - 新增格線吻合度檢查，遇變速曲（如《Bohemian Rhapsody》、《Odd Dice》）自動標註「速度不固定，格線只能大致對齊」。
+- **主唱轉 MIDI 後處理與調性輔助升級（`vocal_postproc.py`、`music_key.py`、`audio_sep.py`）**
+  - 新增 **1～4 半音雙 F0 共識修正**：`SwiftF0` 與 `TorchFCPE` 高度一致時，自動拉回 GAME 的非八度偏移。
+  - 加入 `librosa.estimate_tuning()` 音準基準校正；轉主唱 MIDI 時在 `.5` 半音邊界優先吸附伴奏調內音，完成後再結合主唱音符二次確認調性。
+  - 新增短音有聲率過濾與氣息頭尾修剪（剔除 Rap 爆破音／無聲子音碎片並縮短尾音拖尾）。
+  - 改良同音連唱 RMS 谷底切分（限制最小切分間距 100ms、過短碎片併回相鄰音符不留空洞），並新增選用「主唱節奏對齊強度」滑桿（預設 0 關閉）。
+- **和聲轉 MIDI 與聲部拆分升級（`midi_transcribe.py`）**
+  - 回歸並升級「**自動偵測和聲聲部數**」（預設開啟，取消可手動指定 0～4 軌）：整合時間排序泛音假音過濾、忽略 `< 60ms` 換字重疊、分段估計聲部數，並改以去混響和聲軌相對主唱軌量測左右聲道寬度。
+  - 重寫聲部追蹤與分配演算法（固定 `Voice_1` 為最高聲部、不截斷前音、濾除主唱漏音），聲部一致性從 51–54% 提升至 **97–98%**。
+  - 人聲前處理改為 **99.5 百分位穩健正規化＋tanh 柔性壓限**（上限 0.95，取代硬削峰，避免降取樣至 16 kHz 時破音與產生假泛音）。
+  - 實作**立體聲 L/R 分開辨識＋重疊去重合併**（僅於 `Side/Mid >= 0.15` 時觸發，單聲道不重複計算），並將 Basic Pitch 門檻調校為 `onset=0.38 / frame=0.25`：
+    - 合成和聲基準抓到率：**52.5% → 64.4%**（F1：**65.6 → 70.4**）。
+    - 真實歌曲和聲有聲覆蓋率：《A Song Of Romance》**91.8% → 99.9%**、《Bohemian Rhapsody》**64.8% → 88.0%**。
+- **MusicXML 樂譜匯出升級（`musicxml_export.py`）**
+  - 整合 `music21`，支援 1/16 拍量化、跨小節自動連結線、調號與對應升降記號。
+- **快取、系統穩定性與介面體驗（`song_cache.py`、`config.py`、`progress_messages.py`、`app.py`）**
+  - 集中管理每首歌的 `.cache\` 與 `meta.json`，加入 `TEMPO_ANALYSIS_VERSION` 與 `SEP_QUALITY_NAME` 檢核，演算法或分離模型改版時自動重算。
+  - 支援依 YouTube 影片 ID／檔案內容雜湊辨識來源，同名不同歌自動流水編號（`歌名_2`、`歌名_3`），命中快取時不再重抓 YouTube 音檔。
+  - 修正 GPU 限速改為推論當下動態讀取滑桿上限（快取中的 GAME／FCPE 皆即時生效），「開始處理」與「只重做 MIDI」共用單一排隊名額避免搶顯卡。
+  - 確保 `runtime_env.py` 於最先載入使 CPU 執行緒上限生效；完整錯誤堆疊自動寫入 `outputs/error_log.txt`。
+  - **新增進度條俏皮文案與定時輪播（`progress_messages.py`）**：為 11 個處理階段各設計 5 句俏皮台詞，進入階段時隨機顯示，單一階段停留超過 5 秒自動於背景不重複輪播（繼承 Gradio 事件 context 確保介面即時刷新）。
+
+### 🔬 模型選型實驗與取捨紀錄
+- **第二階段 Karaoke 分離模型融合實驗（放棄融合，維持單一 `aufr33`）**
+  - 測試將 `aufr33`、`gabox_v2`、`becruily` 三模型平均融合。
+  - 以已知正確答案的同節奏合成和聲測試（SDR 越高越好）：`gabox_v2` 與 `becruily` 會將同節奏和聲留在主唱軌（和聲 SDR 約 0 dB），導致三模型融合反而比單一 `aufr33` 低 3–6 dB，且每首歌多耗時約 1.5 分鐘。確認維持單一 `aufr33`。
+- **和聲多音轉譜模型調研與實測（保留並調校 Basic Pitch）**
+  - **YourMT3+**：定位偏「未分離整曲多樂器轉譜」（權重約 536 MB、自迴歸較慢、程式碼採 GPL-3.0 授權），不適合本專案純和聲流程，未採用。
+  - **M0TET**（19M 參數，專攻多聲部合唱）：實際安裝於 GPU 跑分測試，在「流行歌同歌手疊錄＋AI 分離」情境下受音色重疊影響，F1（59.7–60.8）與真實歌曲覆蓋率皆低於調校版 Basic Pitch（F1 70.4–71.3），且權重為 CC BY-NC 4.0 非商用授權，故不採用。
+
+### 🧹 重構、清理與開源整備
+- **專案模組化與模板分離**
+  - 將原本 1,800+ 行的 `app.py` 拆分為職責明確的獨立模組，移除內嵌 CSS／JS／HTML 自訂外觀程式碼、回歸預設 Gradio 介面，並將和聲導覽頁抽離為獨立的 `templates/harmony_guide.html`。
+- **徹底移除變速表、自動換拍號與輕量化模式**
+  - 舊版自動換拍號容易產生逐小節速度抖動與假速度，刪除 `tempo_map.py` 與 `tempo_export_formats.py`。
+  - 拆分為精簡的固定 4/4 拍匯出模組：`dawproject_export.py`、`reaper_export.py`、`musicxml_export.py`、`pack_export.py`。
+  - 移除輕量化分離模式與冗餘的「MIDI 速度跟隨歌曲 BPM」選項，統一走高音質 RoFormer 流程。
+- **清理冗餘模型與舊產出**
+  - 移除未用模型：`gabox_v2`、`becruily`、`Kim_Vocal_2.onnx`、`UVR_MDXNET_KARA_2.onnx` 與測試用 `m0tet` 套件（`models\` 精簡為 5 個核心模型）。
+  - 清除舊版產出 `07_Tempo_Map.mid` 與 `.midi_cache\`。
+- **專案整併與 GitHub 上線**
+  - 定名為 `EasyCover`，推送至 GitHub（`resin0000/EasyCover`），建立完整 `.gitignore`（排除 `venv/`、`models/`、`outputs/` 與權重檔）並更新 `README.md` 與 `requirements.txt`。
+  - 將本機 `models\`、`outputs\`、`venv\` 整合回 `D:\EasyCover` 單一開發目錄，便於多人分支協作。
+
+---
+
+## [v0.3.0] - 2026-12-15｜第二階段分離升級與系統控管
+
+- **第二階段主唱／和聲分離升級**：由舊版 MDX（`UVR_MDXNET_KARA_2.onnx`）升級為 **Mel-RoFormer Karaoke (`aufr33_viperx`, SDR 10.19)**，顯著減少主唱與和聲互相殘留。
+- **硬體資源與執行體驗最佳化**：
+  - 實作 GPU 佔空比限速機制（`config.py` `gpu_throttle`，透過 PyTorch forward hook 與 ONNX session 包裝動態控制）。
+  - 加入 `runtime_env.py` 限制 CPU 執行緒上限，避免背景運算卡死系統。
+  - 透過 `launcher.py` 支援 `pywebview` 桌面獨立視窗啟動。
+
+---
+
+## [v0.2.0] - 2026-12-13｜核心 AI 模型全面升級（RoFormer + GAME + 雙 F0 校準）
+
+- **第一階段分離升級**：由舊版 MDX（`Kim_Vocal_2.onnx`）升級為 **BS-RoFormer (`ep_317`, SDR 12.97)**，大幅提升全人聲與伴奏分離品質。
+- **加入去混響前處理**：導入 **UVR-DeEcho-DeReverb**，獨立產出乾聲版本供轉 MIDI 引擎使用，同時保留原分軌自然空間感。
+- **主唱轉 MIDI 升級**：
+  - 導入 OpenVPI **GAME-1.0.3-large (ONNX)**（`game_engine.py`）負責歌聲節點切分與音高估計。
+  - 建立 `vocal_postproc.py` 後處理管線：整合 **TorchFCPE + SwiftF0** 雙 F0 交叉驗證、漢恩窗加權中位數與八度誤判防誤殺。
+- **匯出與輔助功能擴充**：
+  - 加入調性偵測（`music_key.py`）、歌詞搜尋與逐句和聲擺位導覽頁（`lyrics_harmony.py`、`06_Harmony_Guide.html`）。
+  - 支援 `.dawproject`、`.rpp`、`.musicxml` 多格式匯出與 `_CoverPack.zip` 一鍵打包。
+  - （早期實驗）嘗試 `librosa` 拍點與變速／自動換拍號匯出（已於 v1.0.0 重寫移除）。
+
+---
+
+## [v0.1.0] - 2026-12-04｜初代原型建立（CoverStudio）
+
+- 建立專案基礎架構與 Gradio Web 操作介面（`app.py`），支援 YouTube 連結（`yt-dlp`）與本機音檔輸入。
+- 建立初代兩階段離線人聲分離流程（MDX `Kim_Vocal_2.onnx` + `UVR_MDXNET_KARA_2.onnx`），輸出伴奏、主唱、和聲三軌 WAV。
+- 整合 Spotify **Basic Pitch** 進行人聲轉 MIDI，完成「音訊輸入 → 分軌 → MIDI 輸出」端到端流程。

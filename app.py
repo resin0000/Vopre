@@ -47,6 +47,7 @@ from config import (
 from midi_transcribe import transcribe_backing_vocal, transcribe_main_vocal
 from music_key import estimate_key
 from pack_export import resolve_midi_tempo, write_info_and_pack_zip
+from progress_messages import PlayfulProgress, report_stage
 from song_cache import (
     SongPaths,
     list_cached_songs,
@@ -96,7 +97,7 @@ def _separate_new_stems(paths, source_id, url, uploaded_audio, use_gpu, device_l
         if os.path.exists(stale):
             os.remove(stale)
 
-    progress(0.05, desc="正在下載／轉換音訊...")
+    report_stage(progress, 0.05, "prepare_audio")
     source_wav = prepare_source_wav(url, uploaded_audio, temp_dir)
     separate_three_stems(source_wav, temp_dir, paths, use_gpu=use_gpu, device_label=device_label, progress=progress)
 
@@ -122,17 +123,17 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, mode_badge):
         if meta.get("inst_chroma") is None:
             chroma_job = pool.submit(analyze_harmonic_chroma, paths.raw_inst)  # 純 CPU，和去混響同時跑
         if not paths.has_dry_stems():
-            progress(0.60, desc="正在清理人聲殘響（供轉 MIDI 用）...")
+            report_stage(progress, 0.60, "dereverb")
             _make_dry_stems(paths, temp_dir)
         if meta.get("tempo_analysis_version") != TEMPO_ANALYSIS_VERSION:
-            progress(0.66, desc="正在偵測拍點與小節位置...")
+            report_stage(progress, 0.66, "beat_grid")
             grid = detect_tempo_grid([paths.raw_inst, paths.raw_main, paths.raw_backing], use_gpu=use_gpu)
             meta["bpm_detected"] = grid.bpm
             meta["first_downbeat_sec"] = grid.first_downbeat_sec
             meta["tempo_confidence"] = grid.confidence
             meta["tempo_analysis_version"] = TEMPO_ANALYSIS_VERSION
         if chroma_job is not None:
-            progress(0.70, desc="正在分析伴奏調性...")
+            report_stage(progress, 0.70, "analyze_key")
             meta["inst_chroma"] = chroma_job.result()
 
     # 2. 決定 BPM 與前置空白，輸出補好空白的分軌
@@ -141,7 +142,7 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, mode_badge):
     meta["bar_padding_sec"] = pad_sec
     save_meta(paths, meta)
 
-    progress(0.72, desc="正在輸出對齊格線的分軌...")
+    report_stage(progress, 0.72, "pad_stems")
     for raw, out in ((paths.raw_inst, paths.out_inst), (paths.raw_main, paths.out_main), (paths.raw_backing, paths.out_backing)):
         write_padded_wav(raw, out, pad_sec)
     dry_main = os.path.join(temp_dir, "dry_main_padded.wav")
@@ -150,7 +151,7 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, mode_badge):
     write_padded_wav(paths.dry_backing, dry_backing, pad_sec)
 
     # 3. 主唱 MIDI（先用伴奏估調性，讓轉譜在兩個半音間猶豫時優先選調內音）
-    progress(0.76, desc="正在轉換主唱 MIDI...")
+    report_stage(progress, 0.76, "main_midi")
     prelim_key = estimate_key(meta["inst_chroma"])
     overlap_warnings = transcribe_main_vocal(
         dry_main,
@@ -166,7 +167,7 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, mode_badge):
     save_meta(paths, meta)
 
     # 4. 和聲 MIDI
-    progress(0.86, desc="正在進行和聲轉 MIDI 與聲部拆分...")
+    report_stage(progress, 0.86, "backing_midi")
     used_voices = transcribe_backing_vocal(
         dry_backing,
         paths.backing_mid,
@@ -178,7 +179,7 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, mode_badge):
     )
 
     # 5. 匯出與打包
-    progress(0.95, desc="正在打包素材包 (.zip)...")
+    report_stage(progress, 0.95, "pack_zip")
     return write_info_and_pack_zip(
         paths,
         paths.song_name,
@@ -208,29 +209,30 @@ def run_full_pipeline(
     temp_dir = tempfile.mkdtemp()
     try:
         use_gpu, device_label = resolve_compute_device(compute_device)
-        with compute_device_context(use_gpu), gpu_throttle(gpu_limit_pct if use_gpu else 100):
-            progress(0.02, desc="正在讀取來源資訊...")
-            title, source_id = probe_source(url, uploaded_audio)
-            paths = resolve_song_paths(title, source_id)  # 同名不同來源會自動加流水編號
-            os.makedirs(paths.song_dir, exist_ok=True)
-            migrate_legacy_layout(paths)
-            if not load_meta(paths):
-                save_meta(paths, {"source_id": source_id})
+        with PlayfulProgress(progress) as prog:
+            with compute_device_context(use_gpu), gpu_throttle(gpu_limit_pct if use_gpu else 100):
+                report_stage(prog, 0.02, "probe_source")
+                title, source_id = probe_source(url, uploaded_audio)
+                paths = resolve_song_paths(title, source_id)  # 同名不同來源會自動加流水編號
+                os.makedirs(paths.song_dir, exist_ok=True)
+                migrate_legacy_layout(paths)
+                if not load_meta(paths):
+                    save_meta(paths, {"source_id": source_id})
 
-            meta = load_meta(paths)
-            stems_ready = (
-                reuse_stem_cache
-                and meta.get("sep_quality") == SEP_QUALITY_NAME
-                and paths.has_raw_stems()
-            )
-            if not stems_ready:
-                _separate_new_stems(paths, source_id, url, uploaded_audio, use_gpu, device_label, temp_dir, progress)
+                meta = load_meta(paths)
+                stems_ready = (
+                    reuse_stem_cache
+                    and meta.get("sep_quality") == SEP_QUALITY_NAME
+                    and paths.has_raw_stems()
+                )
+                if not stems_ready:
+                    _separate_new_stems(paths, source_id, url, uploaded_audio, use_gpu, device_label, temp_dir, prog)
 
-            summary_md, zip_path = _produce_outputs(
-                paths, settings, use_gpu, temp_dir, progress,
-                mode_badge="沿用分離快取" if stems_ready else "製備完成",
-            )
-        progress(1.0, desc="全部處理完成！")
+                summary_md, zip_path = _produce_outputs(
+                    paths, settings, use_gpu, temp_dir, prog,
+                    mode_badge="沿用分離快取" if stems_ready else "製備完成",
+                )
+            prog(1.0, desc="全部處理完成！")
         return (
             summary_md,
             gr.update(value=zip_path, interactive=True),
@@ -261,9 +263,10 @@ def run_midi_only_pipeline(
             return "### 找不到該曲目的分軌音檔，請重新執行完整流程", gr.update(value=None, interactive=False)
 
         use_gpu, _ = resolve_compute_device(compute_device)
-        with compute_device_context(use_gpu), gpu_throttle(gpu_limit_pct if use_gpu else 100):
-            summary_md, zip_path = _produce_outputs(paths, settings, use_gpu, temp_dir, progress, mode_badge="只重做 MIDI")
-        progress(1.0, desc="MIDI 重做完成！")
+        with PlayfulProgress(progress) as prog:
+            with compute_device_context(use_gpu), gpu_throttle(gpu_limit_pct if use_gpu else 100):
+                summary_md, zip_path = _produce_outputs(paths, settings, use_gpu, temp_dir, prog, mode_badge="只重做 MIDI")
+            prog(1.0, desc="MIDI 重做完成！")
         return summary_md, gr.update(value=zip_path, interactive=True)
     except Exception:
         return _report_error("重做 MIDI "), gr.update(value=None, interactive=False)

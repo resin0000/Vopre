@@ -86,6 +86,7 @@ pip install --no-deps audio-separator basic-pitch
 ```text
 EasyCover\
 ├── app.py                # 主程式：Gradio 介面與處理流程協調
+├── progress_messages.py  # 進度條俏皮文案與背景定時輪播
 ├── runtime_env.py        # CPU 執行緒上限（必須最先載入）
 ├── config.py             # 路徑、模型常數、運算裝置選擇與 GPU 限速
 ├── song_cache.py         # 每首歌的資料夾配置、meta.json 快取、流水編號、舊版資料夾相容

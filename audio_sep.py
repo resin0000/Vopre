@@ -26,6 +26,7 @@ from config import (
     ROFORMER_VOCAL_MODEL,
     clear_memory,
 )
+from progress_messages import report_stage
 
 if HAS_TORCH:
     import torch
@@ -134,8 +135,7 @@ def separate_three_stems(source_wav, temp_dir, paths, use_gpu=True, device_label
     use_fp16 = bool(use_gpu and HAS_TORCH and torch.cuda.is_available())
     os.makedirs(paths.raw_stems_dir, exist_ok=True)
 
-    if progress:
-        progress(0.15, desc=f"階段 1/2：BS-RoFormer 分離人聲與伴奏 [{dev_txt}]...")
+    report_stage(progress, 0.15, "sep_vocals", suffix=f" [{dev_txt}]")
     sep1 = Separator(output_dir=temp_dir, model_file_dir=MODEL_DIR, output_format="WAV", use_native_fp16=use_fp16)
     sep1.load_model(model_filename=ROFORMER_VOCAL_MODEL)
     stage1_files = sep1.separate(source_wav)
@@ -145,8 +145,7 @@ def separate_three_stems(source_wav, temp_dir, paths, use_gpu=True, device_label
     del sep1
     clear_memory()
 
-    if progress:
-        progress(0.40, desc=f"階段 2/2：Mel-RoFormer Karaoke 分離主唱與和聲 [{dev_txt}]...")
+    report_stage(progress, 0.40, "sep_karaoke", suffix=f" [{dev_txt}]")
     sep2 = Separator(output_dir=temp_dir, model_file_dir=MODEL_DIR, output_format="WAV", use_native_fp16=use_fp16)
     sep2.load_model(model_filename=KARAOKE_MODEL_NAME)
     stage2_files = sep2.separate(total_vocal_path)
