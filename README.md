@@ -2,9 +2,19 @@
 
 # EasyCover
 
-簡易 Vocal 分軌與 MIDI 輔助工具。協助音樂創作者與翻唱愛好者離線將歌曲拆分為**伴奏、主唱、和聲**，並將主唱與和聲轉換為 MIDI 及多種 DAW 專案格式（`.dawproject`、`.rpp`、`.musicxml`）。
+簡易 Vocal 分軌與 MIDI 輔助工具（獨立桌面應用程式）。協助音樂創作者與翻唱愛好者離線將歌曲拆分為**伴奏、主唱、和聲**，並將主唱與和聲轉換為 MIDI 及多種 DAW 專案格式（`.dawproject`、`.rpp`、`.musicxml`）。
 
 > ※ 本工具所有 AI 分軌與轉譜產出皆**僅供參考**，實際音高、節拍與和聲編排仍建議依個人聽感手動微調。
+
+---
+
+## 介面功能
+
+- **桌面視窗**：雙擊即開，不需要瀏覽器；左欄放來源與匯出格式、中欄放 MIDI 與硬體參數、右欄看進度與結果。
+- **兩種流程**：「新歌曲」（YouTube 連結或本機 WAV／FLAC／MP3）與「已處理的歌曲」（只重做 MIDI）。
+- **三軌試聽**：處理完直接試聽伴奏、主唱、和聲（一次只播一軌），再下載 `.zip`。
+- **安全取消**：按「取消處理」後，目前步驟做完就停止；已完成的分軌快取會保留。
+- **淺色／深色主題**：右上角切換，下次啟動沿用（存在 `ui_settings.json`）。
 
 ---
 
@@ -14,7 +24,10 @@
 1. 自動檢查並透過 `winget` 安裝 **Python 3.11** 與 **FFmpeg**。
 2. 自動偵測是否有 NVIDIA 顯示卡，建立 `venv\` 並安裝對應版本的 PyTorch、ONNX Runtime 與全部相依套件。
 3. 啟動互動式模型下載精靈（`setup_wizard.py`），一鍵選擇 **效能版（MDX + GAME Small，全套約 450 MB）** 或 **品質版（RoFormer + GAME Large，全套約 2.1 GB）**，也可自訂個別模型。
-4. 完成後雙擊 **`啟動EasyCover.bat`**，瀏覽器會自動開啟 `http://127.0.0.1:7860`。
+4. 完成後雙擊 **`啟動EasyCover.bat`**，會開啟 EasyCover 桌面視窗。
+
+> **從舊版（Gradio 介面）更新**：重新執行一次 `安裝EasyCover.bat` 補裝新介面套件即可，歌曲快取與已下載的模型不受影響。
+> 視窗使用系統的 Microsoft Edge WebView2（Windows 11 內建）。
 
 <details>
 <summary>手動安裝步驟（進階使用者）</summary>
@@ -68,7 +81,7 @@ pip install --no-deps audio-separator basic-pitch
 | 拍點與小節偵測 | `beat_this-final0.ckpt` (~77 MB) | 同左 |
 
 ### 4. 啟動
-雙擊 `啟動EasyCover.bat`，或執行 `.\venv\Scripts\python.exe app.py`，瀏覽器會自動開啟 `http://127.0.0.1:7860`。
+雙擊 `啟動EasyCover.bat`，或執行 `.\venv\Scripts\python.exe launcher.py` 開啟桌面視窗；改執行 `app.py` 則用瀏覽器開啟（除錯用）。
 
 ---
 
@@ -96,7 +109,7 @@ pip install --no-deps audio-separator basic-pitch
 ### 目錄與模組職責
 ```text
 EasyCover\
-├── app.py                # 主程式：Gradio 介面與處理流程協調
+├── app.py                # 主程式：NiceGUI 介面與處理流程協調
 ├── progress_messages.py  # 進度條俏皮文案與背景定時輪播
 ├── runtime_env.py        # CPU 執行緒上限（必須最先載入）
 ├── config.py             # 路徑、模型常數、運算裝置選擇與 GPU 限速
@@ -112,8 +125,9 @@ EasyCover\
 ├── reaper_export.py      # REAPER .rpp 匯出
 ├── musicxml_export.py    # MusicXML 主旋律樂譜匯出（music21）
 ├── lyrics_harmony.py     # 歌詞搜尋與和聲擺位導覽頁 (06_Harmony_Guide.html)
-├── templates\            # 導覽頁 HTML 模板
-├── launcher.py           # 桌面獨立版入口（pywebview）
+├── templates\            # 導覽頁與介面標頭 HTML 模板
+├── assets\               # 圖示、橫幅與介面樣式 (ui_theme.css)
+├── launcher.py           # 桌面視窗入口（啟動腳本執行的就是它）
 ├── setup_wizard.py       # 互動式模型下載精靈（GAME 大中小與核心模型）
 ├── requirements.txt
 ├── 安裝EasyCover.bat     # Windows 一鍵安裝精靈入口（呼叫 install_windows.ps1）

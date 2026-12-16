@@ -6,7 +6,7 @@
 #      （加 --no-deps 避免 Windows 上編譯 diffq、以及拉入 tensorflow）
 
 # 介面
-gradio>=6.0.0
+nicegui>=3.0.0
 pywebview>=6.0.0
 
 # 音訊下載與處理

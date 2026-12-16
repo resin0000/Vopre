@@ -10,5 +10,9 @@ if not exist "venv\Scripts\python.exe" (
 )
 
 echo Starting EasyCover...
-venv\Scripts\python.exe app.py
-pause
+venv\Scripts\python.exe launcher.py
+if errorlevel 1 (
+  echo.
+  echo [Error] EasyCover exited unexpectedly. If a package is missing, run the installer bat again.
+  pause
+)

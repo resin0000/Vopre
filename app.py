@@ -1,5 +1,5 @@
 """
-EasyCover 主程式：Gradio 介面與處理流程協調。
+EasyCover 主程式：NiceGUI 介面與處理流程協調。
 
 兩個入口共用同一段「產出」流程（_produce_outputs）：
 - 新歌曲：讀取來源 → 三軌分離 → 產出
@@ -7,18 +7,24 @@ EasyCover 主程式：Gradio 介面與處理流程協調。
 
 產出流程：去混響 → 拍點／調性分析 → 決定 BPM 與前置空白 → 輸出補好空白的分軌
           → 主唱 MIDI → 和聲 MIDI → 各格式匯出與打包
+
+取消處理只在步驟之間生效（_checkpoint），不中斷進行中的運算。
 """
 import runtime_env  # noqa: F401  # 必須最先載入：設定 CPU 執行緒上限
 
+import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
+import json
 import os
 import shutil
 import tempfile
+import threading
 import traceback
 
-import gradio as gr
+from nicegui import app, run, ui
+from nicegui.native import find_open_port
 
 from audio_sep import (
     analyze_harmonic_chroma,
@@ -35,6 +41,7 @@ from beat_grid import (
     write_padded_wav,
 )
 from config import (
+    APP_HOME,
     DEFAULT_EXPORT_FORMATS,
     DEVICE_STATUS_TEXT,
     ERROR_LOG_PATH,
@@ -50,7 +57,7 @@ from config import (
 from game_engine import GAME_MODEL_CHOICES, pick_default_game_size
 from midi_transcribe import transcribe_backing_vocal, transcribe_main_vocal
 from music_key import estimate_key
-from pack_export import resolve_midi_tempo, write_info_and_pack_zip
+from pack_export import fmt_bpm, resolve_midi_tempo, write_info_and_pack_zip
 from progress_messages import PlayfulProgress, play_done_chime, report_stage
 from song_cache import (
     SongPaths,
@@ -75,6 +82,15 @@ class MidiSettings:
     compute_device: str
 
 
+class PipelineCancelled(Exception):
+    """使用者按了取消；參數是剛完成的步驟名稱。"""
+
+
+def _checkpoint(cancel_event, finished_step):
+    if cancel_event.is_set():
+        raise PipelineCancelled(finished_step)
+
+
 # ---------------------------------------------------------------------------
 # 錯誤處理
 # ---------------------------------------------------------------------------
@@ -88,13 +104,14 @@ def _report_error(task_name):
     except OSError:
         pass
     last_line = detail.strip().splitlines()[-1]
-    return f"### {task_name}發生錯誤\n`{last_line}`\n\n完整錯誤紀錄：`{ERROR_LOG_PATH}`"
+    return f"**{task_name}發生錯誤**\n\n`{last_line}`\n\n完整錯誤紀錄：`{ERROR_LOG_PATH}`"
 
 
 # ---------------------------------------------------------------------------
 # 處理步驟
 # ---------------------------------------------------------------------------
-def _separate_new_stems(paths, source_id, url, uploaded_audio, use_gpu, device_label, temp_dir, progress, sep_mode):
+def _separate_new_stems(paths, source_id, url, uploaded_audio, use_gpu, device_label, temp_dir, progress, sep_mode,
+                        cancel_event):
     """下載／轉檔並重新分離三軌；舊的去混響與分析結果一併作廢。"""
     mode_info = get_sep_mode_info(sep_mode)
     meta = {"source_id": source_id, "sep_quality": None}  # 分離到一半失敗時，下次會重新分離
@@ -105,6 +122,7 @@ def _separate_new_stems(paths, source_id, url, uploaded_audio, use_gpu, device_l
 
     report_stage(progress, 0.05, "prepare_audio")
     source_wav = prepare_source_wav(url, uploaded_audio, temp_dir)
+    _checkpoint(cancel_event, "讀取來源")
     separate_three_stems(
         source_wav, temp_dir, paths,
         use_gpu=use_gpu, device_label=device_label, progress=progress, sep_mode=sep_mode,
@@ -112,6 +130,7 @@ def _separate_new_stems(paths, source_id, url, uploaded_audio, use_gpu, device_l
 
     meta["sep_quality"] = mode_info["quality_name"]
     save_meta(paths, meta)
+    _checkpoint(cancel_event, "三軌分離")
 
 
 def _make_dry_stems(paths, temp_dir):
@@ -122,8 +141,8 @@ def _make_dry_stems(paths, temp_dir):
     shutil.copy2(dry_backing, paths.dry_backing)
 
 
-def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, mode_badge):
-    """從快取裡的原始分軌產出所有成品，回傳 (介面摘要, zip 路徑)。"""
+def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, mode_badge, cancel_event):
+    """從快取裡的原始分軌產出所有成品，回傳結果 dict（介面摘要、zip 路徑與重點數值）。"""
     meta = load_meta(paths)
 
     # 1. 只跟原始分軌有關的分析：算過就記在 meta.json，下次重做 MIDI 直接沿用
@@ -134,6 +153,7 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, mode_badge):
         if not paths.has_dry_stems():
             report_stage(progress, 0.60, "dereverb")
             _make_dry_stems(paths, temp_dir)
+            _checkpoint(cancel_event, "人聲去混響")
         if meta.get("tempo_analysis_version") != TEMPO_ANALYSIS_VERSION:
             report_stage(progress, 0.66, "beat_grid")
             grid = detect_tempo_grid([paths.raw_inst, paths.raw_main, paths.raw_backing], use_gpu=use_gpu)
@@ -150,6 +170,7 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, mode_badge):
     pad_sec = compute_bar_padding(meta["first_downbeat_sec"], bpm)
     meta["bar_padding_sec"] = pad_sec
     save_meta(paths, meta)
+    _checkpoint(cancel_event, "拍點與調性")
 
     report_stage(progress, 0.72, "pad_stems")
     for raw, out in ((paths.raw_inst, paths.out_inst), (paths.raw_main, paths.out_main), (paths.raw_backing, paths.out_backing)):
@@ -158,6 +179,7 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, mode_badge):
     dry_backing = os.path.join(temp_dir, "dry_backing_padded.wav")
     write_padded_wav(paths.dry_main, dry_main, pad_sec)
     write_padded_wav(paths.dry_backing, dry_backing, pad_sec)
+    _checkpoint(cancel_event, "分軌對齊")
 
     # 3. 主唱 MIDI（先用伴奏估調性，讓轉譜在兩個半音間猶豫時優先選調內音）
     report_stage(progress, 0.76, "main_midi")
@@ -175,6 +197,7 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, mode_badge):
     key_info = estimate_key(meta["inst_chroma"], paths.main_mid)  # 再結合主唱音符確認一次
     meta["key"] = key_info.label
     save_meta(paths, meta)
+    _checkpoint(cancel_event, "主唱轉譜")
 
     # 4. 和聲 MIDI
     report_stage(progress, 0.86, "backing_midi")
@@ -188,10 +211,11 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, mode_badge):
         main_mid_path=paths.main_mid,
         scale_pitch_classes=key_info.scale_pitch_classes,
     )
+    _checkpoint(cancel_event, "和聲轉譜")
 
     # 5. 匯出與打包
     report_stage(progress, 0.95, "pack_zip")
-    return write_info_and_pack_zip(
+    summary_md, zip_path = write_info_and_pack_zip(
         paths,
         paths.song_name,
         bpm=bpm,
@@ -204,229 +228,515 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, mode_badge):
         export_formats=settings.export_formats,
         backing_voices_used=used_voices,
     )
+    if cancel_event.is_set():  # 打包途中按了取消：不交付素材包
+        os.remove(zip_path)
+        raise PipelineCancelled("DAW 打包")
+    return {
+        "song": paths.song_name,
+        "badge": mode_badge,
+        "summary": summary_md,
+        "zip": zip_path,
+        "bpm": fmt_bpm(bpm),
+        "key": key_info.label,
+        "pad_sec": pad_sec,
+        "voices": used_voices,
+        "stems": [paths.out_inst, paths.out_main, paths.out_backing],
+    }
 
 
 # ---------------------------------------------------------------------------
-# 介面入口
+# 兩條流程（在背景執行緒執行）
 # ---------------------------------------------------------------------------
-def run_full_pipeline(
-    url, uploaded_audio, sep_mode, reuse_stem_cache,
-    game_model_size, auto_backing_voices, backing_voices, manual_bpm, quantize_strength,
-    gpu_limit_pct, export_formats, compute_device,
-    progress=gr.Progress(),
-):
-    settings = MidiSettings(game_model_size, auto_backing_voices, backing_voices, manual_bpm, quantize_strength,
-                            gpu_limit_pct, export_formats, compute_device)
-    temp_dir = tempfile.mkdtemp()
-    try:
-        use_gpu, device_label = resolve_compute_device(compute_device)
-        mode_info = get_sep_mode_info(sep_mode)
-        with PlayfulProgress(progress) as prog:
-            with compute_device_context(use_gpu), gpu_throttle(gpu_limit_pct if use_gpu else 100):
-                report_stage(prog, 0.02, "probe_source")
-                title, source_id = probe_source(url, uploaded_audio)
-                paths = resolve_song_paths(title, source_id)  # 同名不同來源會自動加流水編號
-                os.makedirs(paths.song_dir, exist_ok=True)
-                migrate_legacy_layout(paths)
-                if not load_meta(paths):
-                    save_meta(paths, {"source_id": source_id})
-
-                meta = load_meta(paths)
-                stems_ready = (
-                    reuse_stem_cache
-                    and meta.get("sep_quality") == mode_info["quality_name"]
-                    and paths.has_raw_stems()
-                )
-                if not stems_ready:
-                    _separate_new_stems(
-                        paths, source_id, url, uploaded_audio, use_gpu, device_label, temp_dir, prog, sep_mode=sep_mode,
-                    )
-
-                summary_md, zip_path = _produce_outputs(
-                    paths, settings, use_gpu, temp_dir, prog,
-                    mode_badge="沿用分離快取" if stems_ready else "製備完成",
-                )
-            prog(1.0, desc="全部處理完成！")
-        play_done_chime()
-        return (
-            summary_md,
-            gr.update(value=zip_path, interactive=True),
-            gr.update(choices=list_cached_songs(), value=paths.song_name),
-        )
-    except Exception:
-        return _report_error("處理"), gr.update(value=None, interactive=False), gr.update()
-    finally:
-        shutil.rmtree(temp_dir, ignore_errors=True)
-
-
-def run_midi_only_pipeline(
-    song_name,
-    game_model_size, auto_backing_voices, backing_voices, manual_bpm, quantize_strength,
-    gpu_limit_pct, export_formats, compute_device,
-    progress=gr.Progress(),
-):
-    if not song_name:
-        return "### 請先從下拉選單選擇一首已處理的歌曲", gr.update(value=None, interactive=False)
-
-    settings = MidiSettings(game_model_size, auto_backing_voices, backing_voices, manual_bpm, quantize_strength,
-                            gpu_limit_pct, export_formats, compute_device)
-    temp_dir = tempfile.mkdtemp()
-    try:
-        paths = SongPaths(song_name)
+def run_full_pipeline(url, uploaded_audio, sep_mode, reuse_stem_cache, settings, temp_dir, progress, cancel_event):
+    use_gpu, device_label = resolve_compute_device(settings.compute_device)
+    mode_info = get_sep_mode_info(sep_mode)
+    with compute_device_context(use_gpu), gpu_throttle(settings.gpu_limit_pct if use_gpu else 100):
+        report_stage(progress, 0.02, "probe_source")
+        title, source_id = probe_source(url, uploaded_audio)
+        _checkpoint(cancel_event, "讀取來源")
+        paths = resolve_song_paths(title, source_id)  # 同名不同來源會自動加流水編號
+        os.makedirs(paths.song_dir, exist_ok=True)
         migrate_legacy_layout(paths)
-        if not paths.has_raw_stems():
-            return "### 找不到該曲目的分軌音檔，請重新執行完整流程", gr.update(value=None, interactive=False)
+        if not load_meta(paths):
+            save_meta(paths, {"source_id": source_id})
 
-        use_gpu, _ = resolve_compute_device(compute_device)
-        with PlayfulProgress(progress) as prog:
-            with compute_device_context(use_gpu), gpu_throttle(gpu_limit_pct if use_gpu else 100):
-                summary_md, zip_path = _produce_outputs(paths, settings, use_gpu, temp_dir, prog, mode_badge="只重做 MIDI")
-            prog(1.0, desc="MIDI 重做完成！")
-        play_done_chime()
-        return summary_md, gr.update(value=zip_path, interactive=True)
-    except Exception:
-        return _report_error("重做 MIDI "), gr.update(value=None, interactive=False)
-    finally:
-        shutil.rmtree(temp_dir, ignore_errors=True)
+        meta = load_meta(paths)
+        stems_ready = (
+            reuse_stem_cache
+            and meta.get("sep_quality") == mode_info["quality_name"]
+            and paths.has_raw_stems()
+        )
+        if not stems_ready:
+            _separate_new_stems(
+                paths, source_id, url, uploaded_audio, use_gpu, device_label, temp_dir, progress,
+                sep_mode=sep_mode, cancel_event=cancel_event,
+            )
+
+        return _produce_outputs(
+            paths, settings, use_gpu, temp_dir, progress,
+            mode_badge="沿用分離快取" if stems_ready else "製備完成", cancel_event=cancel_event,
+        )
 
 
-def refresh_cached_song_choices():
-    choices = list_cached_songs()
-    return gr.update(choices=choices, value=choices[0] if choices else None)
+def run_midi_only_pipeline(song_name, settings, temp_dir, progress, cancel_event):
+    paths = SongPaths(song_name)
+    migrate_legacy_layout(paths)
+    if not paths.has_raw_stems():
+        raise FileNotFoundError("找不到該曲目的分軌音檔，請重新執行完整流程")
+
+    use_gpu, _ = resolve_compute_device(settings.compute_device)
+    with compute_device_context(use_gpu), gpu_throttle(settings.gpu_limit_pct if use_gpu else 100):
+        return _produce_outputs(
+            paths, settings, use_gpu, temp_dir, progress, mode_badge="只重做 MIDI", cancel_event=cancel_event,
+        )
+
+
+# ---------------------------------------------------------------------------
+# 處理任務狀態（全應用唯一；介面用計時器讀取，重新整理頁面也不會遺失）
+# ---------------------------------------------------------------------------
+class Job:
+    def __init__(self):
+        self.lock = asyncio.Lock()  # 單一排隊名額：兩條流程共用，避免搶 GPU
+        self.cancel_event = threading.Event()
+        self.run_id = 0
+        self.phase = "idle"  # idle | running | done | cancelled | error
+        self.progress = 0.0
+        self.desc = ""
+        self.result = None
+        self.message = ""  # 取消說明或錯誤摘要
+        self.stem_urls = []
+        self.temp_dir = None
+
+    def update(self, value, desc):
+        self.progress = value
+        self.desc = desc or ""
+
+
+job = Job()
+
+
+async def start_job(task_name, pipeline, *args):
+    """執行一條流程。已有流程在跑時回傳 False。"""
+    if job.lock.locked():
+        return False
+    async with job.lock:
+        job.cancel_event.clear()
+        job.run_id += 1
+        job.phase, job.progress, job.desc = "running", 0.0, "正在準備..."
+        job.result, job.message, job.stem_urls = None, "", []
+        job.temp_dir = tempfile.mkdtemp()
+
+        def work():
+            with PlayfulProgress(job.update) as progress:
+                return pipeline(*args, job.temp_dir, progress, job.cancel_event)
+
+        try:
+            result = await run.io_bound(work)
+            if result is None:  # 程式正在關閉
+                return True
+            job.stem_urls = [
+                app.add_media_file(local_file=path, url_path=f"/stems/{os.getpid()}-{job.run_id}/{i}.wav")
+                for i, path in enumerate(result["stems"])
+            ]
+            job.result, job.progress, job.phase = result, 1.0, "done"
+            play_done_chime()
+        except PipelineCancelled as exc:
+            job.message = f"已於「{exc}」步驟完成後停止；未產生素材包，已完成的分軌快取會保留。"
+            job.phase = "cancelled"
+        except Exception:
+            job.message = _report_error(task_name)
+            job.phase = "error"
+        finally:
+            shutil.rmtree(job.temp_dir, ignore_errors=True)
+    return True
 
 
 # ---------------------------------------------------------------------------
 # 介面
 # ---------------------------------------------------------------------------
-ASSETS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
-FAVICON_PATH = os.path.join(ASSETS_DIR, "favicon.ico")
+CODE_DIR = os.path.dirname(os.path.abspath(__file__))
+FAVICON_PATH = os.path.join(CODE_DIR, "assets", "favicon.ico")
+UI_SETTINGS_PATH = os.path.join(APP_HOME, "ui_settings.json")
+UPLOAD_ROOT = tempfile.mkdtemp(prefix="easycover_upload_")
+
+# (晶片名稱, 進度低於此值時屬於這一步)
+STEPS = [("三軌分離", 0.60), ("人聲去混響", 0.66), ("拍點與調性", 0.76),
+         ("主唱轉譜", 0.86), ("和聲轉譜", 0.95), ("DAW 打包", 1.01)]
+STEM_NAMES = ("伴奏軌 Instrumental", "主唱軌 Main Vocal", "和聲軌 Harmony")
 
 
-def _build_header_html(device_status: str) -> str:
-    """建立含 EasyCover 品牌圖示、三軌儀表與硬體狀態的頂部視覺橫條。"""
-    return f"""
-    <div style="width:100%;background:#F4F3EE;color:#141413;border-radius:14px;overflow:hidden;
-                border:1px solid #D6D4CC;display:grid;grid-template-columns:1.1fr 0.9fr;margin-bottom:6px;">
-      <div style="padding:18px 26px;border-right:1.5px solid #141413;display:flex;flex-direction:column;justify-content:space-between;gap:12px;">
-        <div style="display:flex;align-items:center;gap:14px;">
-          <svg viewBox="0 0 256 256" width="52" height="52" style="flex-shrink:0;">
-            <path fill-rule="evenodd" fill="#0B0B0C" d="M 44 0 H 212 A 44 44 0 0 1 256 44 V 54 C 122 26, 48 68, 48 128 C 48 188, 122 230, 256 202 V 212 A 44 44 0 0 1 212 256 H 44 A 44 44 0 0 1 0 212 V 44 A 44 44 0 0 1 44 0 Z"/>
-            <rect x="118" y="115" width="114" height="26" rx="13" fill="#0B0B0C"/>
-          </svg>
-          <div>
-            <div style="font-size:32px;font-weight:900;letter-spacing:-0.04em;line-height:1;color:#141413;">EasyCover</div>
-            <div style="font-size:13px;color:#5C5B57;margin-top:4px;">簡易取得 Vocal 分軌與 MIDI（產出僅供參考）</div>
-          </div>
-        </div>
-        <div style="display:inline-flex;align-items:center;gap:8px;font-size:12px;color:#141413;
-                    font-family:Consolas,monospace;border-top:1px solid #D6D4CC;padding-top:10px;">
-          <span style="width:8px;height:8px;border-radius:50%;background:#FF4D00;display:inline-block;"></span>
-          <span>硬體狀態：{device_status}</span>
-        </div>
-      </div>
-      <div style="display:grid;grid-template-rows:1fr 1fr 1fr;">
-        <div style="padding:0 22px;border-bottom:1px solid #141413;display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:700;color:#141413;">
-          <div><span style="font-family:Consolas,monospace;font-size:11px;color:#FF4D00;margin-right:10px;">01</span>伴奏軌 Instrumental</div>
-          <svg viewBox="0 0 180 28" width="180" height="28"><path d="M0 14 L8 6 L16 22 L24 4 L32 24 L40 8 L48 20 L56 6 L64 22 L72 8 L80 20 L88 6 L96 22 L104 8 L112 20 L120 6 L128 22 L136 8 L144 20 L152 8 L160 20 L168 10 L176 18" fill="none" stroke="#141413" stroke-width="2"/></svg>
-        </div>
-        <div style="padding:0 22px;border-bottom:1px solid #141413;background:#141413;color:#F4F3EE;display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:700;">
-          <div><span style="font-family:Consolas,monospace;font-size:11px;color:#FF4D00;margin-right:10px;">02</span>主唱 + MIDI</div>
-          <svg viewBox="0 0 180 28" width="180" height="28"><rect x="0" y="9" width="32" height="8" rx="1.5" fill="#FF4D00"/><rect x="38" y="15" width="24" height="8" rx="1.5" fill="#F4F3EE"/><rect x="68" y="5" width="40" height="8" rx="1.5" fill="#FF4D00"/><rect x="114" y="12" width="28" height="8" rx="1.5" fill="#F4F3EE"/><rect x="148" y="7" width="32" height="8" rx="1.5" fill="#FF4D00"/></svg>
-        </div>
-        <div style="padding:0 22px;display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:700;color:#141413;">
-          <div><span style="font-family:Consolas,monospace;font-size:11px;color:#FF4D00;margin-right:10px;">03</span>和聲聲部 Harmony</div>
-          <svg viewBox="0 0 180 28" width="180" height="28"><rect x="0" y="5" width="38" height="6" rx="1" fill="#141413"/><rect x="0" y="16" width="38" height="6" rx="1" fill="#9C9A92"/><rect x="46" y="8" width="48" height="6" rx="1" fill="#141413"/><rect x="46" y="18" width="48" height="6" rx="1" fill="#9C9A92"/><rect x="104" y="5" width="70" height="6" rx="1" fill="#FF4D00"/><rect x="104" y="16" width="70" height="6" rx="1" fill="#9C9A92"/></svg>
-        </div>
-      </div>
-    </div>
-    """
+def _read_text(*parts):
+    with open(os.path.join(CODE_DIR, *parts), encoding="utf-8") as f:
+        return f.read()
 
 
-with gr.Blocks(title="EasyCover") as app:
-    gr.HTML(_build_header_html(DEVICE_STATUS_TEXT))
+def _load_dark_mode():
+    try:
+        with open(UI_SETTINGS_PATH, encoding="utf-8") as f:
+            return json.load(f).get("theme") == "dark"
+    except (OSError, ValueError, AttributeError):
+        return False
 
-    with gr.Row():
-        with gr.Column(scale=6):
-            with gr.Tabs():
-                with gr.Tab("新歌曲"):
-                    url_input = gr.Textbox(label="YouTube 連結", placeholder="https://www.youtube.com/watch?v=...")
-                    audio_input = gr.Audio(type="filepath", label="或上傳音檔（WAV / FLAC / MP3）")
-                    sep_mode_in = gr.Radio(
-                        choices=SEP_MODE_CHOICES,
-                        value=pick_default_sep_mode(MODEL_DIR),
-                        label="分軌模型方案（效能版體積小速度快／品質版分離最乾淨）",
-                    )
-                    reuse_cache_in = gr.Checkbox(value=True, label="同一首歌沿用上次的分離結果")
-                    run_all_btn = gr.Button("開始處理", variant="primary")
 
-                with gr.Tab("已處理的歌曲"):
-                    with gr.Row():
-                        initial_songs = list_cached_songs()
-                        cached_song_dd = gr.Dropdown(
-                            choices=initial_songs,
-                            value=initial_songs[0] if initial_songs else None,
-                            label="選擇曲目",
-                            scale=4,
-                        )
-                        refresh_cache_btn = gr.Button("重新整理", scale=1)
-                    rerun_midi_btn = gr.Button("只重做 MIDI", variant="primary")
+def _save_dark_mode(dark):
+    try:
+        with open(UI_SETTINGS_PATH, "w", encoding="utf-8") as f:
+            json.dump({"theme": "dark" if dark else "light"}, f)
+    except OSError:
+        pass
 
-            gr.Markdown("### MIDI 與匯出設定")
-            game_model_in = gr.Radio(
-                choices=GAME_MODEL_CHOICES,
-                value=pick_default_game_size(MODEL_DIR),
-                label="主唱轉譜模型體量（本機尚未下載時會自動下載）",
-            )
-            with gr.Row():
-                auto_backing_in = gr.Checkbox(value=True, label="自動偵測和聲聲部數")
-                backing_voices_in = gr.Slider(
-                    minimum=0, maximum=4, step=1, value=1, label="手動指定和聲聲部（取消自動時生效，0 = 關閉）"
+
+def _section(title):
+    ui.label(title).classes("ec-section-label")
+
+
+def _field_label(text):
+    return ui.label(text).classes("text-xs font-bold opacity-80")
+
+
+class CardRadio:
+    """卡片式單選（支援鍵盤 Tab／Enter／空白鍵）。"""
+
+    def __init__(self, options, value, columns):
+        self.value = value
+        self._cards = {}
+        with ui.grid(columns=columns).classes("w-full gap-2"):
+            for key, title, note in options:
+                card = ui.column().classes("ec-choice-card gap-0").props('tabindex="0" role="radio"')
+                with card:
+                    ui.label(title).classes("text-xs font-bold")
+                    ui.label(note).classes("text-[11px] opacity-70 leading-snug")
+                for event in ("click", "keydown.enter", "keydown.space.prevent"):
+                    card.on(event, lambda _, k=key: self.select(k))
+                self._cards[key] = card
+        self.select(value)
+
+    def select(self, value):
+        self.value = value
+        for key, card in self._cards.items():
+            selected = key == value
+            card.classes(add="is-selected" if selected else "", remove="" if selected else "is-selected")
+            card.props(f'aria-checked={"true" if selected else "false"}')
+
+
+def _split_label(label):
+    """「名稱（說明）」→ (名稱, 說明)。"""
+    name, _, note = label.partition("（")
+    return name, note.rstrip("）")
+
+
+@ui.page("/")
+def index_page():
+    ui.add_css(_read_text("assets", "ui_theme.css"))
+    ui.colors(primary="#2563EB", secondary="#0F172A", accent="#C2410C")
+    dark = ui.dark_mode(value=_load_dark_mode())
+    upload = {"path": None}
+
+    with ui.row().classes("w-full items-center justify-between px-1"):
+        ui.label("翻唱製作用分軌與 MIDI 工作站").classes("text-xs font-medium opacity-70")
+        theme_btn = ui.button(color=None).props("flat dense no-caps").classes("ec-btn-secondary px-3 py-1 text-xs")
+
+    def refresh_theme_button():
+        theme_btn.text = "淺色模式" if dark.value else "深色模式"
+        theme_btn.props(f'icon={"light_mode" if dark.value else "dark_mode"}')
+
+    def toggle_theme():
+        dark.value = not dark.value
+        refresh_theme_button()
+        _save_dark_mode(dark.value)
+
+    theme_btn.on_click(toggle_theme)
+    refresh_theme_button()
+
+    header = _read_text("templates", "header.html").replace("__DEVICE_STATUS__", DEVICE_STATUS_TEXT)
+    ui.html(header, sanitize=False).classes("w-full")
+
+    with ui.grid(columns=12).classes("w-full gap-3 items-start"):
+        # ===================== 左欄：來源 =====================
+        with ui.column().classes("col-span-12 md:col-span-4 gap-2"):
+            with ui.card().classes("ec-card w-full p-3 gap-2"):
+                with ui.tabs().classes("ec-tabs w-full").props("dense no-caps indicator-color=transparent") as tabs:
+                    tab_new = ui.tab("new", label="新歌曲", icon="library_music")
+                    tab_cached = ui.tab("cached", label="已處理的歌曲", icon="history")
+
+                with ui.tab_panels(tabs, value=tab_new).classes("w-full bg-transparent"):
+                    with ui.tab_panel(tab_new).classes("p-0 pt-2 gap-2"):
+                        _field_label("YouTube 連結")
+                        url_input = ui.input(placeholder="https://www.youtube.com/watch?v=...") \
+                            .props("outlined dense clearable").classes("w-full")
+
+                        _field_label("或上傳本機音檔（WAV / FLAC / MP3）")
+                        uploader = ui.upload(label="拖放或點擊選擇音檔", auto_upload=True, max_files=1) \
+                            .props("flat bordered accept=.wav,.flac,.mp3,.m4a color=grey-8").classes("w-full")
+                        with ui.row().classes("w-full items-center justify-between no-wrap"):
+                            upload_label = ui.label("尚未選擇本機音檔").classes("ec-mono text-xs opacity-70 truncate")
+                            clear_upload_btn = ui.button("移除").props("flat dense no-caps size=sm")
+                        clear_upload_btn.set_visibility(False)
+
+                        reuse_in = ui.checkbox("同一首歌沿用上次的分離結果", value=True).props("dense")
+                        run_all_btn = ui.button("開始處理", icon="play_arrow", color=None) \
+                            .props("unelevated no-caps").classes("ec-btn-primary w-full")
+
+                    with ui.tab_panel(tab_cached).classes("p-0 pt-2 gap-2"):
+                        songs = list_cached_songs()
+                        song_select = ui.select(songs, value=songs[0] if songs else None, label="選擇曲目") \
+                            .props("outlined dense").classes("w-full")
+                        refresh_btn = ui.button("重新整理", icon="refresh", color=None) \
+                            .props("flat no-caps").classes("ec-btn-secondary")
+                        ui.label("沿用已分離的原始分軌，只重做拍點與 MIDI 轉譜").classes("text-xs opacity-70")
+                        rerun_btn = ui.button("只重做 MIDI", icon="auto_fix_high", color=None) \
+                            .props("unelevated no-caps").classes("ec-btn-primary w-full")
+
+            with ui.card().classes("ec-card w-full p-3 gap-1"):
+                _section("專案匯出格式（可多選）")
+                format_boxes = {
+                    key: ui.checkbox(label, value=key in DEFAULT_EXPORT_FORMATS).props("dense").classes("text-xs")
+                    for label, key in EXPORT_FORMAT_CHOICES
+                }
+
+        # ===================== 中欄：參數與硬體 =====================
+        with ui.column().classes("col-span-12 md:col-span-4 gap-2"):
+            with ui.card().classes("ec-card w-full p-3 gap-2"):
+                _field_label("分軌模型方案")
+                sep_radio = CardRadio(
+                    [(key, *_split_label(label)) for label, key in SEP_MODE_CHOICES],
+                    pick_default_sep_mode(MODEL_DIR), columns=2,
                 )
-            with gr.Row():
-                manual_bpm_in = gr.Number(value=0, precision=2, label="手動指定 BPM（0 = 自動偵測，可輸入小數）")
-                quantize_in = gr.Slider(
-                    minimum=0.0, maximum=0.8, step=0.1, value=0.0,
-                    label="主唱節奏對齊強度（往 1/16 拍靠攏；0 = 關閉，建議 0.3）",
+                _section("MIDI 與匯出設定 · 兩個分頁共用")
+                _field_label("主唱轉譜模型體量（GAME，未下載時自動下載）")
+                game_radio = CardRadio(
+                    [(key, *_split_label(label)) for label, key in GAME_MODEL_CHOICES],
+                    pick_default_game_size(MODEL_DIR), columns=3,
                 )
-            export_formats_in = gr.CheckboxGroup(
-                choices=EXPORT_FORMAT_CHOICES,
-                value=DEFAULT_EXPORT_FORMATS,
-                label="專案匯出格式（可多選）",
-            )
 
-            gr.Markdown("### 硬體設定")
-            compute_device_in = gr.Radio(
-                choices=[("自動（有顯卡用 GPU）", "auto"), ("僅用 GPU", "gpu"), ("僅用 CPU", "cpu")],
-                value="auto",
-                label="運算裝置",
-            )
-            gpu_limit_in = gr.Slider(minimum=30, maximum=100, step=5, value=85, label="顯示卡使用上限（%）")
+                with ui.column().classes("ec-subcard w-full px-3 py-2 gap-1"):
+                    auto_backing_in = ui.switch("自動偵測和聲聲部數", value=True).props("dense").classes("text-xs font-bold")
+                    with ui.row().classes("w-full items-center justify-between"):
+                        _field_label("手動指定和聲聲部（0 = 關閉）")
+                        voices_label = ui.label().classes("ec-mono text-xs font-bold")
+                    backing_in = ui.slider(min=0, max=4, step=1, value=1).props("snap markers")
+                    backing_in.bind_enabled_from(auto_backing_in, "value", backward=lambda auto: not auto)
 
-        with gr.Column(scale=4):
-            result_md = gr.Markdown("### 尚未處理歌曲\n請在左側輸入連結或上傳音檔後點擊「開始處理」。")
-            pack_download = gr.DownloadButton("下載素材包 (.zip)", interactive=False)
+                    def refresh_voices_label():
+                        voices_label.text = "自動中" if auto_backing_in.value else f"{int(backing_in.value)}"
 
-    midi_settings = [
-        game_model_in, auto_backing_in, backing_voices_in, manual_bpm_in, quantize_in,
-        gpu_limit_in, export_formats_in, compute_device_in,
-    ]
-    # 兩個按鈕共用同一個排隊名額：同一時間只會跑一條流程，避免搶 GPU 與互相干擾裝置設定
-    run_all_btn.click(
-        fn=run_full_pipeline,
-        inputs=[url_input, audio_input, sep_mode_in, reuse_cache_in, *midi_settings],
-        outputs=[result_md, pack_download, cached_song_dd],
-        concurrency_id="pipeline",
-        concurrency_limit=1,
+                    auto_backing_in.on_value_change(refresh_voices_label)
+                    backing_in.on_value_change(refresh_voices_label)
+                    refresh_voices_label()
+
+                bpm_in = ui.number("手動指定 BPM（0 = 自動偵測）", value=0, min=0, max=400, precision=2, step=0.01) \
+                    .props("outlined dense").classes("w-full")
+
+                with ui.column().classes("ec-subcard w-full px-3 py-2 gap-0"):
+                    with ui.row().classes("w-full items-center justify-between"):
+                        _field_label("主唱節奏對齊強度（建議 0.3）")
+                        quant_label = ui.label().classes("ec-mono ec-accent-text text-xs font-bold")
+                    quant_in = ui.slider(min=0.0, max=0.8, step=0.1, value=0.0).props("snap")
+                    quant_label.bind_text_from(quant_in, "value", backward=lambda v: f"{v:.1f}" if v else "0 · 關閉")
+
+            with ui.card().classes("ec-card w-full p-3 gap-1"):
+                _section("硬體設定")
+                _field_label("運算裝置")
+                device_in = ui.toggle({"auto": "自動", "gpu": "僅 GPU", "cpu": "僅 CPU"}, value="auto") \
+                    .props("dense no-caps unelevated toggle-color=primary")
+                with ui.row().classes("w-full items-center justify-between"):
+                    _field_label("GPU 使用上限")
+                    gpu_label = ui.label().classes("ec-mono ec-accent-text text-xs font-bold")
+                gpu_in = ui.slider(min=30, max=100, step=5, value=85).props("snap")
+                gpu_label.bind_text_from(gpu_in, "value", backward=lambda v: f"{v:.0f}%")
+                gpu_in.bind_enabled_from(device_in, "value", backward=lambda d: d != "cpu")
+
+        # ===================== 右欄：進度與結果 =====================
+        with ui.column().classes("col-span-12 md:col-span-4 gap-2"):
+            with ui.card().classes("ec-card w-full p-3 gap-2"):
+                with ui.row().classes("w-full items-center justify-between"):
+                    _section("工作台輸出與進度")
+                    status_pill = ui.label().classes("ec-mono ec-step-chip font-bold")
+
+                with ui.column().classes("w-full py-8 items-center text-center gap-2") as idle_box:
+                    ui.icon("graphic_eq", size="42px").classes("ec-accent-text")
+                    ui.label("尚未處理歌曲").classes("text-base font-bold")
+                    ui.label("貼上 YouTube 連結或上傳音檔，再按「開始處理」。").classes("text-xs opacity-70")
+
+                with ui.column().classes("w-full gap-2") as progress_box:
+                    with ui.column().classes("ec-subcard w-full p-5 items-center text-center"):
+                        message_label = ui.label().classes("text-lg font-extrabold leading-relaxed")
+                    pct_label = ui.label().classes("ec-mono ec-accent-text text-2xl font-extrabold self-end")
+                    progress_bar = ui.linear_progress(value=0, show_value=False).props("rounded size=10px")
+                    with ui.grid(columns=3).classes("w-full gap-1.5"):
+                        chips = [ui.label(name).classes("ec-step-chip text-center") for name, _ in STEPS]
+                    cancel_notice = ui.label("正在取消，將在目前步驟完成後停止").classes("text-xs font-bold") \
+                        .style("color: var(--ec-warn)")
+                    cancel_btn = ui.button("取消處理", icon="stop_circle", color=None) \
+                        .props("outline no-caps").classes("ec-btn-danger-outline w-full")
+
+                with ui.column().classes("ec-subcard w-full p-4 gap-1") as cancelled_box:
+                    ui.label("已取消處理").classes("text-sm font-bold")
+                    cancelled_label = ui.label().classes("text-xs opacity-80")
+
+                with ui.column().classes("ec-subcard w-full p-4") as error_box:
+                    error_md = ui.markdown().classes("ec-summary w-full")
+
+                with ui.column().classes("w-full gap-2") as result_box:
+                    result_title = ui.label().classes("text-sm font-extrabold break-all")
+                    kpis = {}
+                    with ui.grid(columns=4).classes("w-full gap-1.5"):
+                        for name in ("BPM", "KEY", "PAD", "和聲"):
+                            with ui.column().classes("ec-kpi p-1.5 gap-0 min-w-0"):
+                                ui.label(name).classes("ec-kpi-label")
+                                kpis[name] = ui.label().classes("ec-kpi-val w-full")
+                    summary_md = ui.markdown().classes("ec-summary w-full")
+                    _section("三軌試聽 · 單軌切換")
+                    players = ui.column().classes("w-full gap-1")
+                    download_btn = ui.button("下載素材包 (.zip)", icon="download", color=None) \
+                        .props("unelevated no-caps").classes("ec-btn-primary w-full")
+
+    # ---------------- 事件 ----------------
+    async def on_upload(event):
+        folder = tempfile.mkdtemp(dir=UPLOAD_ROOT)
+        path = os.path.join(folder, os.path.basename(event.file.name.replace("\\", "/")))
+        await event.file.save(path)
+        upload["path"] = path
+        upload_label.text = f"已選取：{os.path.basename(path)}"
+        clear_upload_btn.set_visibility(True)
+        uploader.reset()
+
+    def clear_upload():
+        upload["path"] = None  # 檔案留到程式結束才刪，避免刪到正在處理中的來源
+        upload_label.text = "尚未選擇本機音檔"
+        clear_upload_btn.set_visibility(False)
+
+    def refresh_songs(selected=None):
+        choices = list_cached_songs()
+        value = selected if selected in choices else (choices[0] if choices else None)
+        song_select.set_options(choices, value=value)
+
+    def current_settings():
+        return MidiSettings(
+            game_model_size=game_radio.value,
+            auto_backing_voices=auto_backing_in.value,
+            backing_voices=int(backing_in.value),
+            manual_bpm=float(bpm_in.value or 0),
+            quantize_strength=round(float(quant_in.value), 1),
+            gpu_limit_pct=int(gpu_in.value),
+            export_formats=[key for key, box in format_boxes.items() if box.value],
+            compute_device=device_in.value,
+        )
+
+    async def launch(task_name, pipeline, *args):
+        if not await start_job(task_name, pipeline, *args):
+            ui.notify("目前已有處理流程執行中", type="warning")
+
+    async def run_all():
+        url = (url_input.value or "").strip()
+        await launch("處理", run_full_pipeline, url, upload["path"], sep_radio.value, reuse_in.value, current_settings())
+
+    async def rerun_midi():
+        if not song_select.value:
+            ui.notify("請先選擇一首已處理的歌曲", type="warning")
+            return
+        await launch("重做 MIDI ", run_midi_only_pipeline, song_select.value, current_settings())
+
+    uploader.on_upload(on_upload)
+    clear_upload_btn.on_click(clear_upload)
+    refresh_btn.on_click(lambda: refresh_songs(song_select.value))
+    run_all_btn.on_click(run_all)
+    rerun_btn.on_click(rerun_midi)
+    cancel_btn.on_click(lambda: job.cancel_event.set())
+    download_btn.on_click(lambda: ui.download.file(job.result["zip"]) if job.result else None)
+
+    # ---------------- 畫面同步 ----------------
+    shown = {"state": None}
+
+    def show_result():
+        result = job.result
+        result_title.text = f"{result['song']}（{result['badge']}）"
+        kpis["BPM"].text = result["bpm"]
+        kpis["KEY"].text = result["key"].split(" (")[0]
+        kpis["PAD"].text = f"+{result['pad_sec']:.2f}s"
+        kpis["和聲"].text = f"{result['voices']} 聲部"
+        summary_md.content = result["summary"]
+        with players:
+            for name, url in zip(STEM_NAMES, job.stem_urls):
+                with ui.column().classes("ec-stem-row w-full gap-0"):
+                    ui.label(name).classes("text-xs font-bold")
+                    # 開始播放某一軌時暫停其他軌
+                    ui.audio(url).on("play", js_handler="(e) => document.querySelectorAll('audio')"
+                                                        ".forEach(a => a !== e.target && a.pause())")
+
+    def sync():
+        running = job.phase == "running"
+        if running:
+            cancelling = job.cancel_event.is_set()
+            message_label.text = job.desc
+            pct_label.text = f"{int(job.progress * 100)}%"
+            progress_bar.value = job.progress
+            current = next(i for i, (_, limit) in enumerate(STEPS) if job.progress < limit)
+            for i, chip in enumerate(chips):
+                state = "is-done" if i < current else ("is-active" if i == current else "")
+                chip.classes(add=state, remove=" ".join({"is-done", "is-active"} - {state}))
+            cancel_notice.set_visibility(cancelling)
+            cancel_btn.set_enabled(not cancelling)
+
+        state = (job.run_id, job.phase)
+        if state == shown["state"]:
+            return
+        first_render = shown["state"] is None
+        shown["state"] = state
+        status_pill.text = {"idle": "READY", "running": "RUNNING", "done": "COMPLETE",
+                            "cancelled": "CANCELLED", "error": "ERROR"}[job.phase]
+        idle_box.set_visibility(job.phase == "idle")
+        progress_box.set_visibility(running)
+        cancelled_box.set_visibility(job.phase == "cancelled")
+        error_box.set_visibility(job.phase == "error")
+        result_box.set_visibility(job.phase == "done")
+        for button in (run_all_btn, rerun_btn):
+            button.set_enabled(not running)
+        players.clear()  # 重新處理時停止試聽
+        cancelled_label.text = job.message
+        error_md.content = job.message if job.phase == "error" else ""
+        if job.phase == "done":
+            show_result()
+            if not first_render:
+                refresh_songs(job.result["song"])
+
+    sync()
+    ui.timer(0.25, sync)
+
+
+# ---------------------------------------------------------------------------
+# 啟動
+# ---------------------------------------------------------------------------
+def _on_shutdown():
+    """關閉視窗：清掉暫存；若流程還在跑，直接結束程序，不等運算完成。"""
+    job.cancel_event.set()
+    shutil.rmtree(UPLOAD_ROOT, ignore_errors=True)
+    if job.lock.locked():
+        shutil.rmtree(job.temp_dir, ignore_errors=True)
+        os._exit(0)
+
+
+def run_app(native=True):
+    """native=True 開獨立桌面視窗；False 則開瀏覽器（除錯用）。"""
+    app.on_shutdown(_on_shutdown)
+    options = {}
+    if native:
+        app.native.window_args["min_size"] = (960, 640)
+        app.native.settings["ALLOW_DOWNLOADS"] = True
+        options["window_size"] = (1280, 860)
+    ui.run(
+        host="127.0.0.1",
+        port=find_open_port(7860, 7959),
+        title="EasyCover",
+        favicon=FAVICON_PATH if os.path.isfile(FAVICON_PATH) else None,
+        language="zh-TW",
+        native=native,
+        show=not native,
+        reload=False,
+        show_welcome_message=False,
+        **options,
     )
-    rerun_midi_btn.click(
-        fn=run_midi_only_pipeline,
-        inputs=[cached_song_dd, *midi_settings],
-        outputs=[result_md, pack_download],
-        concurrency_id="pipeline",
-        concurrency_limit=1,
-    )
-    refresh_cache_btn.click(fn=refresh_cached_song_choices, inputs=[], outputs=[cached_song_dd])
 
 
 if __name__ == "__main__":
-    app.launch(inbrowser=True, favicon_path=FAVICON_PATH if os.path.isfile(FAVICON_PATH) else None)
+    run_app(native=False)

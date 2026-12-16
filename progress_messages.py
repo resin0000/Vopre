@@ -2,9 +2,8 @@
 EasyCover 進度條文案與定時輪播：
 - 每個處理階段各自維護 50 句俏皮文案（共 11 階段 550 句），進入階段時先隨機挑一句顯示
 - 若單一階段耗時較長，背景執行緒會每隔 3 秒自動輪播同階段的其他文案（不連續重複）
-- 透過 contextvars.copy_context() 繼承 Gradio 的事件 context，讓背景輪播能正確更新進度條
+- 進度透過 on_update(value, desc) 回呼送出，不依賴任何介面框架
 """
-import contextvars
 import io
 import math
 import random
@@ -592,10 +591,10 @@ STAGE_MESSAGES = {
 }
 
 class PlayfulProgress:
-    """包裝 gr.Progress：各階段隨機選句，停留較久時於背景定時輪播同階段文案。"""
+    """進度回報器：各階段隨機選句，停留較久時於背景定時輪播同階段文案。"""
 
-    def __init__(self, progress, rotate_interval=DEFAULT_ROTATE_INTERVAL_SEC):
-        self._progress = progress
+    def __init__(self, on_update, rotate_interval=DEFAULT_ROTATE_INTERVAL_SEC):
+        self._on_update = on_update
         self._interval = max(0.5, float(rotate_interval))
         self._cond = threading.Condition()
         self._closed = False
@@ -608,11 +607,9 @@ class PlayfulProgress:
         self._thread = None
 
     def __enter__(self):
-        if self._progress is not None:
-            ctx = contextvars.copy_context()
+        if self._on_update is not None:
             self._thread = threading.Thread(
-                target=ctx.run,
-                args=(self._rotate_loop,),
+                target=self._rotate_loop,
                 daemon=True,
                 name="easycover-progress-rotator",
             )
@@ -666,10 +663,10 @@ class PlayfulProgress:
             self._cond.notify_all()
 
     def _emit_locked(self, value, desc):
-        if self._progress is None:
+        if self._on_update is None:
             return
         try:
-            self._progress(value, desc=desc)
+            self._on_update(value, desc)
         except Exception:
             pass
 
@@ -699,7 +696,7 @@ class PlayfulProgress:
 
 
 def report_stage(progress, value, stage_key, suffix="", fallback_desc=None):
-    """相容 PlayfulProgress 與一般 gr.Progress 的階段回報函式。"""
+    """相容 PlayfulProgress 與一般 progress(value, desc=...) 回呼的階段回報函式。"""
     if progress is None:
         return
     if hasattr(progress, "stage"):
