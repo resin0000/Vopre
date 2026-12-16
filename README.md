@@ -116,7 +116,8 @@ EasyCover\
 ├── launcher.py           # 桌面獨立版入口（pywebview）
 ├── setup_wizard.py       # 互動式模型下載精靈（GAME 大中小與核心模型）
 ├── requirements.txt
-├── 安裝EasyCover.bat     # Windows 一鍵安裝精靈
+├── 安裝EasyCover.bat     # Windows 一鍵安裝精靈入口（呼叫 install_windows.ps1）
+├── install_windows.ps1   # Windows 安裝精靈腳本
 ├── 啟動EasyCover.bat
 ├── models\               # AI 模型權重
 └── outputs\              # 處理結果與快取（每首歌的 .cache\ 存原始分軌與分析結果）
