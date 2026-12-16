@@ -4,6 +4,19 @@
 
 ---
 
+## [v1.0.1] - 2026-12-16｜品牌視覺定案：Right-Stretched Pill Icon 與 Swiss / Bauhaus 雙版 Banner
+
+### 🎨 視覺識別與介面實裝
+- **品牌 Icon 定案（`assets/icon.svg`、`assets/icon.png`、`assets/favicon.ico`）**
+  - 採用右側出血實心半橢圓搭配右移膠囊負空間（Right-Stretched Pill），並於工作區介面提供透明鏤空版，與暖米色底板自然融合；同步匯出 16/32/48px `favicon.ico` 與 512px PNG。
+- **工作區頂部橫幅實裝（`app.py`、`launcher.py`、`templates/harmony_guide.html`）**
+  - 將 `app.py` 頂部標題升級為 **Swiss Hardware** 風格橫條，整合透明鏤空 Icon、硬體加速狀態指示燈與三軌（伴奏／主唱 + MIDI／和聲）視覺儀表。
+  - `app.py` 與 `launcher.py` 啟用 `favicon_path`；`templates/harmony_guide.html` 內嵌 SVG Favicon。
+- **GitHub 主視覺 Banner（`assets/banner.png`、`README.md`）**
+  - 採用 **Bauhaus Split-Poster** 四宮格幾何風格（`1600×720`），結合定案 Icon 與 `BS-RoFormer × GAME MIDI` 技術標示，置頂於 `README.md`。
+
+---
+
 ## [v1.0.0] - 2026-12-16｜架構精簡、BPM 格線重寫、轉譜升級、進度輪播與 GitHub 上線
 
 ### ✨ 核心演算法與功能升級

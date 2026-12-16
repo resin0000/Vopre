@@ -1,3 +1,5 @@
+![EasyCover Banner](assets/banner.png)
+
 # EasyCover
 
 簡易 Vocal 分軌與 MIDI 輔助工具。協助音樂創作者與翻唱愛好者離線將歌曲拆分為**伴奏、主唱、和聲**，並將主唱與和聲轉換為 MIDI 及多種 DAW 專案格式（`.dawproject`、`.rpp`、`.musicxml`）。

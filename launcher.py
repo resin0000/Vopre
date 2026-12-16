@@ -20,7 +20,8 @@ if __name__ == "__main__":
     server_url = "http://127.0.0.1:7860"
 
     def _run_gradio():
-        cs.app.launch(server_name="127.0.0.1", server_port=7860, inbrowser=False)
+        favicon = cs.FAVICON_PATH if os.path.isfile(cs.FAVICON_PATH) else None
+        cs.app.launch(server_name="127.0.0.1", server_port=7860, inbrowser=False, favicon_path=favicon)
 
     t = threading.Thread(target=_run_gradio, daemon=True)
     t.start()

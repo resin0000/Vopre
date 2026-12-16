@@ -284,8 +284,52 @@ def refresh_cached_song_choices():
 # ---------------------------------------------------------------------------
 # 介面
 # ---------------------------------------------------------------------------
+ASSETS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
+FAVICON_PATH = os.path.join(ASSETS_DIR, "favicon.ico")
+
+
+def _build_header_html(device_status: str) -> str:
+    """建立含 EasyCover 品牌圖示、三軌儀表與硬體狀態的頂部視覺橫條。"""
+    return f"""
+    <div style="width:100%;background:#F4F3EE;color:#141413;border-radius:14px;overflow:hidden;
+                border:1px solid #D6D4CC;display:grid;grid-template-columns:1.1fr 0.9fr;margin-bottom:6px;">
+      <div style="padding:18px 26px;border-right:1.5px solid #141413;display:flex;flex-direction:column;justify-content:space-between;gap:12px;">
+        <div style="display:flex;align-items:center;gap:14px;">
+          <svg viewBox="0 0 256 256" width="52" height="52" style="flex-shrink:0;">
+            <path fill-rule="evenodd" fill="#0B0B0C" d="M 44 0 H 212 A 44 44 0 0 1 256 44 V 54 C 122 26, 48 68, 48 128 C 48 188, 122 230, 256 202 V 212 A 44 44 0 0 1 212 256 H 44 A 44 44 0 0 1 0 212 V 44 A 44 44 0 0 1 44 0 Z"/>
+            <rect x="118" y="115" width="114" height="26" rx="13" fill="#0B0B0C"/>
+          </svg>
+          <div>
+            <div style="font-size:32px;font-weight:900;letter-spacing:-0.04em;line-height:1;color:#141413;">EasyCover</div>
+            <div style="font-size:13px;color:#5C5B57;margin-top:4px;">簡易取得 Vocal 分軌與 MIDI（產出僅供參考）</div>
+          </div>
+        </div>
+        <div style="display:inline-flex;align-items:center;gap:8px;font-size:12px;color:#141413;
+                    font-family:Consolas,monospace;border-top:1px solid #D6D4CC;padding-top:10px;">
+          <span style="width:8px;height:8px;border-radius:50%;background:#FF4D00;display:inline-block;"></span>
+          <span>硬體狀態：{device_status}</span>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-rows:1fr 1fr 1fr;">
+        <div style="padding:0 22px;border-bottom:1px solid #141413;display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:700;color:#141413;">
+          <div><span style="font-family:Consolas,monospace;font-size:11px;color:#FF4D00;margin-right:10px;">01</span>伴奏軌 Instrumental</div>
+          <svg viewBox="0 0 180 28" width="180" height="28"><path d="M0 14 L8 6 L16 22 L24 4 L32 24 L40 8 L48 20 L56 6 L64 22 L72 8 L80 20 L88 6 L96 22 L104 8 L112 20 L120 6 L128 22 L136 8 L144 20 L152 8 L160 20 L168 10 L176 18" fill="none" stroke="#141413" stroke-width="2"/></svg>
+        </div>
+        <div style="padding:0 22px;border-bottom:1px solid #141413;background:#141413;color:#F4F3EE;display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:700;">
+          <div><span style="font-family:Consolas,monospace;font-size:11px;color:#FF4D00;margin-right:10px;">02</span>主唱 + MIDI</div>
+          <svg viewBox="0 0 180 28" width="180" height="28"><rect x="0" y="9" width="32" height="8" rx="1.5" fill="#FF4D00"/><rect x="38" y="15" width="24" height="8" rx="1.5" fill="#F4F3EE"/><rect x="68" y="5" width="40" height="8" rx="1.5" fill="#FF4D00"/><rect x="114" y="12" width="28" height="8" rx="1.5" fill="#F4F3EE"/><rect x="148" y="7" width="32" height="8" rx="1.5" fill="#FF4D00"/></svg>
+        </div>
+        <div style="padding:0 22px;display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:700;color:#141413;">
+          <div><span style="font-family:Consolas,monospace;font-size:11px;color:#FF4D00;margin-right:10px;">03</span>和聲聲部 Harmony</div>
+          <svg viewBox="0 0 180 28" width="180" height="28"><rect x="0" y="5" width="38" height="6" rx="1" fill="#141413"/><rect x="0" y="16" width="38" height="6" rx="1" fill="#9C9A92"/><rect x="46" y="8" width="48" height="6" rx="1" fill="#141413"/><rect x="46" y="18" width="48" height="6" rx="1" fill="#9C9A92"/><rect x="104" y="5" width="70" height="6" rx="1" fill="#FF4D00"/><rect x="104" y="16" width="70" height="6" rx="1" fill="#9C9A92"/></svg>
+        </div>
+      </div>
+    </div>
+    """
+
+
 with gr.Blocks(title="EasyCover") as app:
-    gr.Markdown(f"# EasyCover\n簡易取得 Vocal 分軌與 MIDI（產出僅供參考）｜硬體狀態：`{DEVICE_STATUS_TEXT}`")
+    gr.HTML(_build_header_html(DEVICE_STATUS_TEXT))
 
     with gr.Row():
         with gr.Column(scale=6):
@@ -361,4 +405,4 @@ with gr.Blocks(title="EasyCover") as app:
 
 
 if __name__ == "__main__":
-    app.launch(inbrowser=True)
+    app.launch(inbrowser=True, favicon_path=FAVICON_PATH if os.path.isfile(FAVICON_PATH) else None)
