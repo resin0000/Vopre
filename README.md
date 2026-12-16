@@ -24,7 +24,7 @@
 1. 自動檢查並透過 `winget` 安裝 **Python 3.11** 與 **FFmpeg**。
 2. 自動偵測是否有 NVIDIA 顯示卡，建立 `venv\` 並安裝對應版本的 PyTorch、ONNX Runtime 與全部相依套件。
 3. 啟動互動式模型下載精靈（`setup_wizard.py`），一鍵選擇 **效能版（MDX + GAME Small，全套約 450 MB）** 或 **品質版（RoFormer + GAME Large，全套約 2.1 GB）**，也可自訂個別模型。
-4. 完成後雙擊 **`啟動EasyCover.bat`**，會開啟 EasyCover 桌面視窗。
+4. 完成後雙擊桌面的 **EasyCover** 捷徑（或 `啟動EasyCover.bat`），就像一般軟體一樣開啟視窗，不會出現終端機。啟動失敗時的訊息記在 `easycover.log`。
 
 > **從舊版（Gradio 介面）更新**：重新執行一次 `安裝EasyCover.bat` 補裝新介面套件即可，歌曲快取與已下載的模型不受影響。
 > 視窗使用系統的 Microsoft Edge WebView2（Windows 11 內建）。

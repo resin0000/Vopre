@@ -201,10 +201,28 @@ try {
         & $venvPy (Join-Path $RootDir "setup_wizard.py")
     }
 
+    # 6. 建立桌面捷徑（直接用 pythonw 啟動，不會出現終端機視窗）
+    if ($DryRun) {
+        Write-Host "  [DryRun] 建立桌面捷徑 EasyCover.lnk" -ForegroundColor DarkGray
+    } else {
+        try {
+            $shortcutPath = Join-Path ([Environment]::GetFolderPath("Desktop")) "EasyCover.lnk"
+            $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcutPath)
+            $shortcut.TargetPath = Join-Path $RootDir "venv\Scripts\pythonw.exe"
+            $shortcut.Arguments = "launcher.py"
+            $shortcut.WorkingDirectory = $RootDir
+            $shortcut.IconLocation = Join-Path $RootDir "assets\favicon.ico"
+            $shortcut.Save()
+            Write-Host "[OK] 已建立桌面捷徑 EasyCover" -ForegroundColor Green
+        } catch {
+            Write-Host "[警告] 桌面捷徑建立失敗：$($_.Exception.Message)" -ForegroundColor Yellow
+        }
+    }
+
     Write-Host ""
     Write-Host "==============================================" -ForegroundColor Green
     Write-Host "  安裝精靈執行完成！" -ForegroundColor Green
-    Write-Host "  雙擊「啟動EasyCover.bat」即可開始使用。" -ForegroundColor Green
+    Write-Host "  雙擊桌面的「EasyCover」捷徑即可開始使用。" -ForegroundColor Green
     Write-Host "==============================================" -ForegroundColor Green
 } catch {
     Write-Host ""
