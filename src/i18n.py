@@ -65,8 +65,8 @@ def tr(text, **values):
 # 原文: (English, 日本語)
 _TEXT = {
     # 標頭與版面
-    "翻唱製作用分軌與 MIDI 工作站": ("Stem and MIDI workstation for cover songs", "カバー制作向けステム分離＆MIDIワークステーション"),
-    "簡易取得 Vocal 分軌與 MIDI（產出僅供參考）": ("Vocal stems and MIDI, made easy (results are for reference only)", "ボーカルのステムとMIDIを手軽に（結果は参考用です）"),
+    "翻唱製作用人聲分軌與人聲 MIDI 工作站": ("Vocal stem and vocal MIDI workstation for cover songs", "カバー制作向けボーカル分離＆ボーカルMIDIワークステーション"),
+    "人聲分軌與人聲 MIDI（不含樂器分軌；產出僅供參考）": ("Vocal stems and vocal MIDI; no per-instrument stems (for reference only)", "ボーカル分離とボーカルMIDI（楽器別の分離はなし・結果は参考用）"),
     "硬體狀態：": ("Hardware: ", "ハードウェア："),
     "GPU 加速中 ({name})": ("GPU acceleration ({name})", "GPU 使用中（{name}）"),
     "CPU 版（3 分鐘的歌約需 6 分鐘以上）": ("CPU version (a 3-minute song takes 6+ min)", "CPU 版（3分の曲で6分以上）"),
@@ -113,7 +113,9 @@ _TEXT = {
     "快速": ("Fast", "高速"),
     "高品質": ("High quality", "高品質"),
     "需下載": ("Download", "要ダウンロード"),
-    "MIDI 設定": ("MIDI settings", "MIDI 設定"),
+    "人聲 MIDI 設定": ("Vocal MIDI settings", "ボーカル MIDI 設定"),
+    "速度快。只要伴奏的話很夠用。": ("Fast. Plenty if you only need the instrumental.", "高速。伴奏だけならこれで十分です。"),
+    "和聲分得比較乾淨，時間約 2 倍多。": ("Cleaner harmony separation. Takes over twice as long.", "ハモリがよりきれいに分かれます。時間は 2 倍強です。"),
     "主唱辨識": ("Lead vocal transcription", "メインボーカルの認識"),
     "標準": ("Standard", "標準"),
     "精細": ("Precise", "精密"),

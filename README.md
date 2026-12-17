@@ -4,7 +4,9 @@
 
 # EasyCover
 
-A desktop tool for cover songs. It splits a song into **instrumental, lead vocal and harmony** on your own computer, turns the vocals into MIDI, and exports DAW project files (`.dawproject`, `.rpp`, `.musicxml`).
+A desktop tool for cover songs. It splits a song into **instrumental, lead vocal and harmony** on your own computer, turns the **vocals** into MIDI, and exports DAW project files (`.dawproject`, `.rpp`, `.musicxml`).
+
+**MIDI is for vocals only** (lead and harmony). The instrumental stays as one audio track: it is not split into drums, bass or other instruments, and no instrument MIDI is made.
 
 > All separation and transcription results are **for reference only**. Check pitch, timing and harmony by ear.
 
@@ -34,7 +36,7 @@ A desktop tool for cover songs. It splits a song into **instrumental, lead vocal
 | Graphics card (NVIDIA, recent driver) | about 8 GB | 14 GB | about 50 seconds |
 | CPU (any PC) | about 3 GB | 5 GB | about 6 minutes |
 
-Measured on an RTX 4070 Ti PC with the Fast models; other computers will differ. RTX 50 series cards are untested.
+Measured on an RTX 4070 Ti PC with the Fast models (High quality takes over twice as long); other computers will differ. RTX 50 series cards are untested.
 
 ### Setup wizard
 
@@ -91,6 +93,21 @@ A macOS version is **planned**. It is not available yet.
 
 ---
 
+## Which separation quality?
+
+| | Fast | High quality |
+|---|---|---|
+| A 3-minute song (GPU) | about 1 minute | about 2.5 minutes |
+| Model size | about 120 MB (installed with the app) | about 1.5 GB (downloaded when first chosen) |
+| Instrumental | Good | About the same |
+| Lead vocal | Sometimes picks up harmony or noise | Cleaner |
+| Harmony | Often quiet or missing parts | Clearly more complete |
+| Best for | Instrumentals, quick previews | Picking out harmonies, arranging with MIDI |
+
+Times measured on an RTX 4070 Ti. The sound comparison is from one song; other songs will differ. High quality has not been timed on the CPU version and is much slower there.
+
+---
+
 ## Output
 
 Each song is saved in `outputs\<song name>\`:
@@ -98,7 +115,7 @@ Each song is saved in `outputs\<song name>\`:
 | File | Content |
 |---|---|
 | `01_Instrumental.wav`, `02_Main_Vocal.wav`, `03_Backing_Vocal.wav` | Stems |
-| `04_Main_Vocal.mid` | Lead vocal MIDI |
+| `04_Main_Vocal.mid` | Lead vocal MIDI (vocals only, no instruments) |
 | `05_Backing_Vocal.mid` | Harmony MIDI, one track per part (`Backing_Voice_1` is the highest) |
 | `06_Song_Info.txt` | BPM, key and other details |
 | `<song>.dawproject` / `.rpp` / `07_Score_Melody.musicxml` | The export formats you ticked |

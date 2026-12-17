@@ -412,6 +412,7 @@ class CardRadio:
     def __init__(self, options, value, columns, on_select=None):
         self.value = value
         self._on_select = on_select
+        self.on_change = None  # 選取改變時更新說明文字
         self._cards = {}
         self._tags = {}
         with ui.grid(columns=columns).classes("w-full gap-2"):
@@ -441,6 +442,8 @@ class CardRadio:
             selected = key == value
             card.classes(add="is-selected" if selected else "", remove="" if selected else "is-selected")
             card.props(f'aria-checked={"true" if selected else "false"}')
+        if self.on_change:
+            self.on_change(value)
 
 
 @ui.page("/")
@@ -451,7 +454,7 @@ def index_page():
     upload = {"path": None}
 
     with ui.row().classes("w-full items-center justify-between px-1"):
-        ui.label(tr("翻唱製作用分軌與 MIDI 工作站")).classes("text-xs font-medium opacity-70")
+        ui.label(tr("翻唱製作用人聲分軌與人聲 MIDI 工作站")).classes("text-xs font-medium opacity-70")
         with ui.row().classes("items-center gap-2 no-wrap"):
             update_btn = ui.button(color=None, on_click=lambda: webbrowser.open(DOWNLOAD_PAGE)).props("flat dense no-caps").classes("ec-update-btn px-3 py-1 text-xs")
             update_btn.set_visibility(False)
@@ -497,7 +500,7 @@ def index_page():
     refresh_theme_button()
 
     header = _read_text(CODE_DIR, "templates", "header.html")
-    for text in ("簡易取得 Vocal 分軌與 MIDI（產出僅供參考）", "硬體狀態：", "伴奏軌 Instrumental", "主唱 + MIDI", "和聲聲部 Harmony"):
+    for text in ("人聲分軌與人聲 MIDI（不含樂器分軌；產出僅供參考）", "硬體狀態：", "伴奏軌 Instrumental", "主唱 + MIDI", "和聲聲部 Harmony"):
         header = header.replace(text, tr(text))
     header = header.replace("__DEVICE_STATUS__", tr(DEVICE_STATUS_TEXT, name=GPU_NAME))
     ui.html(header, sanitize=False).classes("w-full")
@@ -563,7 +566,11 @@ def index_page():
                 _field_label(tr("分軌品質"))
                 sep_radio = CardRadio([("fast", tr("快速")), ("quality", tr("高品質"))], pick_default_sep_mode(MODEL_DIR), columns=2,
                                       on_select=lambda radio, previous: on_model_pick(radio, previous))
-                _section(tr("MIDI 設定"))
+                sep_hint = ui.label().classes("ec-hint ec-sep-hint")
+                sep_hints = {"fast": tr("速度快。只要伴奏的話很夠用。"), "quality": tr("和聲分得比較乾淨，時間約 2 倍多。")}
+                sep_radio.on_change = lambda key: sep_hint.set_text(sep_hints[key])
+                sep_radio.on_change(sep_radio.value)
+                _section(tr("人聲 MIDI 設定"))
                 _field_label(tr("主唱辨識"))
                 game_radio = CardRadio(
                     [("small", tr("快速")), ("medium", tr("標準")), ("large", tr("精細"))],
