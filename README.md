@@ -85,7 +85,7 @@ python src\launcher.py
 
 ### macOS
 
-The macOS version lives on the [`macos`](../../tree/macos) branch.
+A macOS version is **planned**. It is not available yet.
 
 ---
 
@@ -119,9 +119,15 @@ Lead vocal transcription uses [GAME](https://github.com/openvpi/GAME) in three s
 
 ---
 
+## Licence and credits
+
+EasyCover is open source under [GPL-3.0](LICENSE). Copyright (C) 2026 resin0000. If you share it or a modified version, you must keep it open source under the same licence, keep the [NOTICE](NOTICE), and credit resin0000 with a link to this repository.
+
+The AI models and libraries keep their own terms, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Note that the GAME model weights are non-commercial (CC BY-NC-SA 4.0), and several separation models state no licence. Thanks to Ultimate Vocal Remover and its developers, and to all model authors.
+
 ## Terms of use and disclaimer
 
-1. **Scope**: for personal study, practice, cover reference, arrangement help and non-commercial research only. Unauthorised commercial release or infringement is not allowed.
+1. **Your responsibility**: use it only with songs you have the right to use. Downloading from YouTube must follow YouTube's terms. Unauthorised release of other people's music is infringement.
 2. **Accuracy**: AI results are for reference and are not guaranteed to be correct.
 3. **Copyright**: this tool only processes audio on your computer. It provides and stores no copyrighted music. Make sure your sources are lawful; you are responsible for any dispute or loss arising from your use.
 4. **As is**: the software comes without any warranty. Third-party components (FFmpeg, PyTorch and others) belong to their authors under their own licences.

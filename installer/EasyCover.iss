@@ -87,6 +87,9 @@ Source: "build\EasyCover.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\src\*"; DestDir: "{app}\src"; Flags: ignoreversion recursesubdirs; Excludes: "__pycache__"
 Source: "..\assets\*"; DestDir: "{app}\assets"; Flags: ignoreversion
 Source: "..\requirements.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\NOTICE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "setup_env.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "torch_variant.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "gpu_check.py"; DestDir: "{app}"; Flags: ignoreversion
