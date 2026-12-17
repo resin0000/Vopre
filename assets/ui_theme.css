@@ -571,3 +571,12 @@ body.body--dark { --ec-muted: #94A3B8; --ec-accent-text: #FB923C; }
 /* 上傳後會立即重置，不需要檔案清單區 */
 .q-uploader__list { display: none; }
 .q-uploader { min-height: 0; }
+
+/* 新版本提示 */
+.ec-update-btn {
+  background: var(--ec-accent) !important;
+  color: #fff !important;
+  border-radius: 999px !important;
+  font-weight: 800;
+}
+body.body--dark .ec-update-btn { background: #EA580C !important; }

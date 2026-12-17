@@ -46,6 +46,10 @@ powershell -ExecutionPolicy Bypass -File installer\build.ps1
 
 The file appears in `installer\build\`. It is not code-signed, so Windows may show a blue SmartScreen warning: choose **More info → Run anyway**.
 
+### Updates
+
+When it starts, the app asks GitHub whether a newer version exists. If so, a button appears at the top right and opens the download page. Nothing is downloaded or installed automatically. To update, run the new setup file: your language, version choice and folder are remembered.
+
 ### From the source folder
 
 Double-click **`scripts\安裝EasyCover.bat`** (the script messages are in Chinese). It installs Python 3.11 and FFmpeg through `winget`, creates `venv\`, and lets you pick which models to download. Then open **EasyCover** from the desktop shortcut.

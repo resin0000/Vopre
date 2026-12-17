@@ -39,6 +39,10 @@
 
 要自己建置安裝檔，請先安裝 [Inno Setup](https://jrsoftware.org/isinfo.php) 6.4 以上，再執行 `powershell -ExecutionPolicy Bypass -File installer\build.ps1`，成品在 `installer\build\`。安裝檔沒有數位簽章，Windows 可能跳出藍色警告，按「其他資訊」→「仍要執行」。
 
+### 更新
+
+程式啟動時會向 GitHub 查詢有沒有新版本。有的話右上角會出現按鈕，按下去打開下載頁。程式不會自動下載或安裝任何東西。更新時執行新的安裝檔即可，語言、顯卡版或 CPU 版、安裝位置都會沿用。
+
 ### 從原始碼資料夾安裝
 
 為了縮小專案體積，本專案不含 `venv\`、`models\` 大型權重與 `outputs\`。直接雙擊 **`scripts\安裝EasyCover.bat`** 即可自動完成所有環境與模型建置：

@@ -19,6 +19,7 @@ from datetime import datetime
 import json
 import os
 import shutil
+import webbrowser
 import tempfile
 import threading
 import traceback
@@ -56,6 +57,8 @@ from config import (
 )
 from game_engine import pick_default_game_size
 from i18n import LANGUAGES, language, set_language, tr
+from update_check import DOWNLOAD_PAGE, check_for_update
+from version import __version__
 import model_download
 from midi_transcribe import transcribe_backing_vocal, transcribe_main_vocal
 from music_key import estimate_key
@@ -446,6 +449,9 @@ def index_page():
     with ui.row().classes("w-full items-center justify-between px-1"):
         ui.label(tr("翻唱製作用分軌與 MIDI 工作站")).classes("text-xs font-medium opacity-70")
         with ui.row().classes("items-center gap-2 no-wrap"):
+            update_btn = ui.button(color=None, on_click=lambda: webbrowser.open(DOWNLOAD_PAGE)).props("flat dense no-caps").classes("ec-update-btn px-3 py-1 text-xs")
+            update_btn.set_visibility(False)
+            ui.label(f"v{__version__}").classes("text-xs font-bold opacity-60")
             language_select = ui.select(LANGUAGES, value=language()).props("dense borderless options-dense").classes("text-xs")
             theme_btn = ui.button(color=None).props("flat dense no-caps").classes("ec-btn-secondary px-3 py-1 text-xs")
 
@@ -456,6 +462,14 @@ def index_page():
         ui.navigate.reload()
 
     language_select.on_value_change(change_language)
+
+    async def show_update():
+        latest = await run.io_bound(check_for_update, __version__)
+        if latest:
+            update_btn.text = tr("有新版本 v{version}", version=latest)
+            update_btn.set_visibility(True)
+
+    ui.timer(0.5, show_update, once=True)
 
     def refresh_theme_button():
         theme_btn.text = tr("淺色模式" if dark.value else "深色模式")

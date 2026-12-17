@@ -70,6 +70,7 @@ _TEXT = {
     "硬體狀態：": ("Hardware: ", "ハードウェア："),
     "GPU 加速中 ({name})": ("GPU acceleration ({name})", "GPU 使用中（{name}）"),
     "CPU 模式運行（未偵測到可用 CUDA 環境）": ("Running on CPU (no CUDA device found)", "CPU で実行中（CUDA が見つかりません）"),
+    "有新版本 v{version}": ("New version v{version}", "新しいバージョン v{version}"),
     "深色模式": ("Dark mode", "ダークモード"),
     "淺色模式": ("Light mode", "ライトモード"),
     "伴奏軌 Instrumental": ("Instrumental", "伴奏 Instrumental"),

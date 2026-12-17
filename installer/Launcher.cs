@@ -7,7 +7,6 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("EasyCover")]
 [assembly: AssemblyProduct("EasyCover")]
-[assembly: AssemblyVersion("1.1.0.0")]
 
 internal static class Launcher
 {

@@ -1,5 +1,7 @@
 ﻿; EasyCover 安裝精靈。用 installer\build.ps1 建置。
-#define AppVersion "1.1.0"
+#ifndef AppVersion
+  #error 請用 installer\build.ps1 建置（版本號讀自 src\version.py）
+#endif
 ; 裝完大約占用的空間（GB，顯示用）與安裝時需要的可用空間（含下載暫存）
 #define GpuSize "8"
 #define CpuSize "3"
@@ -25,7 +27,7 @@ UninstallDisplayIcon={app}\EasyCover.exe
 WizardStyle=modern
 ; 每次都先讓使用者選語言
 ShowLanguageDialog=yes
-UsePreviousLanguage=no
+UsePreviousLanguage=yes
 Compression=lzma2
 SolidCompression=yes
 ; 實際占用主要是安裝時下載的套件與模型
@@ -145,6 +147,35 @@ begin
   end;
 end;
 
+// 上次裝的版本：有紀錄就用紀錄，沒有就看已裝的 PyTorch；第一次安裝回傳 -1（不預選）
+function PreviousDeviceIndex: Integer;
+var
+  Saved, Packages: String;
+  Found: TFindRec;
+begin
+  Result := -1;
+  Saved := GetPreviousData('Device', '');
+  Packages := WizardDirValue + '\venv\Lib\site-packages\';
+  if (Saved = '') and FindFirst(Packages + 'torch-*.dist-info', Found) then
+  begin
+    if Pos('+cu', Found.Name) > 0 then
+      Saved := 'gpu'
+    else
+      Saved := 'cpu';
+    FindClose(Found);
+  end;
+  if (Saved = 'gpu') and HasNvidia then
+    Result := 0
+  else if Saved = 'cpu' then
+    Result := 1;
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if (CurPageID = DevicePage.ID) and (DevicePage.SelectedValueIndex < 0) then
+    DevicePage.SelectedValueIndex := PreviousDeviceIndex;
+end;
+
 function NextButtonClick(CurPageID: Integer): Boolean;
 var
   Free, Total: Int64;
@@ -183,6 +214,11 @@ begin
     Result := 'gpu'
   else
     Result := 'cpu';
+end;
+
+procedure RegisterPreviousData(PreviousDataKey: Integer);
+begin
+  SetPreviousData(PreviousDataKey, 'Device', DeviceName);
 end;
 
 procedure OnOutput(const S: String; const Error, FirstLine: Boolean);
