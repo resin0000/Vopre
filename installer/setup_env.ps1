@@ -39,7 +39,7 @@ function Write-Step([int]$Number) {
 # 訊息：繁中、英文、日文
 $Messages = @{
     running = @("EasyCover 正在執行中，請關閉後按「重試」。", "EasyCover is running. Close it, then press Retry.", "EasyCover が起動中です。終了してから「再試行」を押してください。")
-    gpu     = @("顯示卡加速沒有成功啟用，程式仍可用 CPU 執行（速度較慢）。請更新 NVIDIA 驅動程式後重新執行安裝檔。", "GPU acceleration could not be enabled. The app still works on the CPU (slower). Update your NVIDIA driver and run the setup again.", "GPU アクセラレーションを有効にできませんでした。CPU でも動作します（低速）。NVIDIA ドライバーを更新してセットアップを再実行してください。")
+    gpu     = @("顯示卡加速沒有成功啟用，程式仍可用 CPU 執行（速度較慢）。請把 NVIDIA 驅動程式更新到最新版後重新執行安裝檔。", "GPU acceleration could not be enabled. The app still works on the CPU (slower). Update your NVIDIA driver and run the setup again.", "GPU アクセラレーションを有効にできませんでした。CPU でも動作します（低速）。NVIDIA ドライバーを更新してセットアップを再実行してください。")
 }
 
 function Invoke-Checked([string]$Exe, [string[]]$Arguments) {

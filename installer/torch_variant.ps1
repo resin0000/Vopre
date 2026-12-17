@@ -11,15 +11,11 @@ function Get-NvidiaGpuName {
 }
 
 function Get-TorchVariant([string]$Device, [string[]]$GpuNames) {
-    # RTX 50 系列與 Blackwell 專業卡要 CUDA 12.8；名稱要精確，避免把舊的 Quadro RTX 5000 算進來
-    $newGpu = "GeForce RTX\s*50[5-9]0|RTX PRO .*Blackwell"
+    # 顯卡版一律 CUDA 12.8：支援舊版能跑的所有顯卡，再加上 RTX 50 系列，只需維護一種
     if ($Device -ne "gpu" -or -not $GpuNames) {
         return @{ Tag = "cpu"; Torch = "2.6.0"; Audio = "2.6.0"; Vision = "0.21.0"; Onnx = "onnxruntime" }
     }
-    if ($GpuNames -match $newGpu) {
-        return @{ Tag = "cu128"; Torch = "2.7.1"; Audio = "2.7.1"; Vision = "0.22.1"; Onnx = "onnxruntime-gpu==1.24.4" }
-    }
-    return @{ Tag = "cu124"; Torch = "2.6.0"; Audio = "2.6.0"; Vision = "0.21.0"; Onnx = "onnxruntime-gpu==1.24.4" }
+    return @{ Tag = "cu128"; Torch = "2.7.1"; Audio = "2.7.1"; Vision = "0.22.1"; Onnx = "onnxruntime-gpu==1.24.4" }
 }
 
 function Get-InstalledTorch([string]$VenvPython) {

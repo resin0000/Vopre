@@ -61,7 +61,7 @@ python -m pip install --upgrade pip
 
 # PyTorch 與 ONNX Runtime（依顯卡二選一）
 # 【A. 有 NVIDIA GPU（推薦）】
-pip install torch torchaudio torchvision --index-url https://download.pytorch.org/whl/cu124
+pip install torch==2.7.1 torchaudio==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu128
 pip install onnxruntime-gpu==1.24.4
 # 【B. 純 CPU（非常慢，分離一首歌可能要數十分鐘）】
 pip install torch torchaudio torchvision --index-url https://download.pytorch.org/whl/cpu

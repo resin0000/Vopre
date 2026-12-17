@@ -54,7 +54,7 @@ python -m venv venv
 python -m pip install --upgrade pip
 
 # With an NVIDIA GPU (recommended)
-pip install torch torchaudio torchvision --index-url https://download.pytorch.org/whl/cu124
+pip install torch==2.7.1 torchaudio==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu128
 pip install onnxruntime-gpu==1.24.4
 # CPU only (much slower)
 # pip install torch torchaudio torchvision --index-url https://download.pytorch.org/whl/cpu
