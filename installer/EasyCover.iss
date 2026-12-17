@@ -1,9 +1,9 @@
 ﻿; EasyCover 安裝精靈。用 installer\build.ps1 建置。
 #define AppVersion "1.1.0"
 ; 裝完大約占用的空間（GB，顯示用）與安裝時需要的可用空間（含下載暫存）
-#define GpuSize "7"
+#define GpuSize "8"
 #define CpuSize "3"
-#define GpuFree "12"
+#define GpuFree "14"
 #define CpuFree "5"
 
 [Setup]
@@ -45,8 +45,8 @@ zhtw.DetailText=詳細訊息：%1
 zhtw.DeviceTitle=選擇版本
 zhtw.DeviceSub=AI 模型是在你自己的電腦上執行的：歌曲不用上傳，但需要下載數 GB，安裝可能超過一小時。
 zhtw.DeviceHelp=之後想換版本，重新執行這個安裝檔即可。
-zhtw.DeviceGpu=顯卡版（需要 NVIDIA 顯示卡與新版驅動）：約 {#GpuSize} GB，處理快。RTX 50 系列尚未實測。
-zhtw.DeviceCpu=CPU 版（任何電腦都能用）：約 {#CpuSize} GB，處理慢很多。
+zhtw.DeviceGpu=顯卡版（需要 NVIDIA 顯示卡與新版驅動）：約 {#GpuSize} GB；3 分鐘的歌約 1 分鐘處理完（依電腦而異）。RTX 50 系列尚未實測。
+zhtw.DeviceCpu=CPU 版（任何電腦都能用）：約 {#CpuSize} GB；3 分鐘的歌約需 6 分鐘以上。
 zhtw.NoNvidia=（這台電腦沒有偵測到 NVIDIA 顯示卡）
 zhtw.PickDevice=請先選擇一個版本。
 zhtw.LowSpace=硬碟空間不足：安裝這個版本需要約 %1 GB 可用空間，目前剩 %2 GB。
@@ -58,8 +58,8 @@ en.DetailText=Details: %1
 en.DeviceTitle=Choose a version
 en.DeviceSub=The AI models run on your own computer: songs are never uploaded, but several GB must be downloaded and setup may take over an hour.
 en.DeviceHelp=To switch later, run this setup again.
-en.DeviceGpu=Graphics card version (NVIDIA with a recent driver): about {#GpuSize} GB, fast. RTX 50 series is untested.
-en.DeviceCpu=CPU version (works on any PC): about {#CpuSize} GB, much slower.
+en.DeviceGpu=Graphics card version (NVIDIA with a recent driver): about {#GpuSize} GB; a 3-minute song takes about 1 minute (varies by PC). RTX 50 series is untested.
+en.DeviceCpu=CPU version (works on any PC): about {#CpuSize} GB; a 3-minute song takes 6 minutes or more.
 en.NoNvidia=(no NVIDIA graphics card found on this PC)
 en.PickDevice=Please choose a version first.
 en.LowSpace=Not enough disk space: this version needs about %1 GB free, but only %2 GB is available.
@@ -71,8 +71,8 @@ ja.DetailText=詳細：%1
 ja.DeviceTitle=バージョンを選択
 ja.DeviceSub=AI モデルはお使いの PC で動作します。曲はアップロードされませんが、数 GB のダウンロードが必要で、1 時間以上かかることがあります。
 ja.DeviceHelp=後で変更するには、このセットアップをもう一度実行してください。
-ja.DeviceGpu=GPU 版（NVIDIA グラフィックカードと新しいドライバーが必要）：約 {#GpuSize} GB、高速。RTX 50 シリーズは未検証です。
-ja.DeviceCpu=CPU 版（どの PC でも動作）：約 {#CpuSize} GB、かなり低速です。
+ja.DeviceGpu=GPU 版（NVIDIA グラフィックカードと新しいドライバーが必要）：約 {#GpuSize} GB。3 分の曲で約 1 分（PC により異なります）。RTX 50 シリーズは未検証です。
+ja.DeviceCpu=CPU 版（どの PC でも動作）：約 {#CpuSize} GB。3 分の曲で 6 分以上かかります。
 ja.NoNvidia=（この PC では NVIDIA グラフィックカードが見つかりません）
 ja.PickDevice=先にバージョンを選んでください。
 ja.LowSpace=空き容量が足りません。このバージョンには約 %1 GB が必要ですが、空きは %2 GB です。

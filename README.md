@@ -25,7 +25,14 @@ A desktop tool for cover songs. It splits a song into **instrumental, lead vocal
 
 ## Getting started (Windows)
 
-An internet connection and several GB of free disk space are needed for the first setup.
+**The AI models run on your own computer.** Your songs are never uploaded and there is no usage limit, but the setup is large and can take over an hour on a slow connection.
+
+| Version | Disk space | Free space needed | A 3-minute song takes |
+|---|---|---|---|
+| Graphics card (NVIDIA, recent driver) | about 8 GB | 14 GB | about 50 seconds |
+| CPU (any PC) | about 3 GB | 5 GB | about 6 minutes |
+
+Measured on an RTX 4070 Ti PC with the Fast models; other computers will differ. RTX 50 series cards are untested.
 
 ### Setup wizard
 
