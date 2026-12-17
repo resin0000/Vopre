@@ -155,7 +155,7 @@ try {
 
     Write-Host ""
     Write-Host "請選擇 PyTorch 與 ONNX Runtime 安裝版本："
-    Write-Host "  [1] NVIDIA GPU 加速版（CUDA 12.4，有獨立 N 卡強烈推薦）"
+    Write-Host "  [1] NVIDIA GPU 加速版（有獨立 N 卡強烈推薦；RTX 50 系列尚未實測）"
     Write-Host "  [2] 純 CPU 版（無 NVIDIA 顯示卡時使用）"
     if ($DryRun) {
         $accelChoice = $defaultAccel
@@ -176,28 +176,23 @@ try {
 
     Run-Checked -Exe $venvPy -ArgList @("-m", "pip", "install", "--upgrade", "pip") -StepName "更新 pip"
 
-    if ($accelChoice -eq "1") {
-        Run-Checked -Exe $venvPy -ArgList @(
-            "-m", "pip", "install", "torch", "torchaudio", "torchvision",
-            "--index-url", "https://download.pytorch.org/whl/cu124"
-        ) -StepName "安裝 PyTorch (CUDA 12.4)"
-        Run-Checked -Exe $venvPy -ArgList @("-m", "pip", "install", "onnxruntime-gpu==1.24.4") -StepName "安裝 onnxruntime-gpu"
-    } else {
-        Run-Checked -Exe $venvPy -ArgList @(
-            "-m", "pip", "install", "torch", "torchaudio", "torchvision",
-            "--index-url", "https://download.pytorch.org/whl/cpu"
-        ) -StepName "安裝 PyTorch (CPU)"
-        Run-Checked -Exe $venvPy -ArgList @("-m", "pip", "install", "onnxruntime") -StepName "安裝 onnxruntime"
+    . (Join-Path $RootDir "installer\torch_variant.ps1")
+    $device = if ($accelChoice -eq "1") { "gpu" } else { "cpu" }
+    $variant = Get-TorchVariant $device (Get-NvidiaGpuName)
+    $installed = if ($DryRun) { "" } else { Get-InstalledTorch $venvPy }
+    if ($installed -and $installed -ne "$($variant.Torch)+$($variant.Tag)") {
+        Run-Checked -Exe $venvPy -ArgList @("-m", "pip", "uninstall", "-y", "torch", "torchaudio", "torchvision", "onnxruntime", "onnxruntime-gpu") -StepName "移除舊版本的 PyTorch 與 ONNX Runtime"
     }
+    Run-Checked -Exe $venvPy -ArgList (@("-m", "pip", "install") + (Get-TorchPackages $variant)) -StepName "安裝 PyTorch ($($variant.Tag))"
+    Run-Checked -Exe $venvPy -ArgList @("-m", "pip", "install", $variant.Onnx) -StepName "安裝 ONNX Runtime"
 
     Run-Checked -Exe $venvPy -ArgList @("-m", "pip", "install", "-r", "requirements.txt") -StepName "安裝 EasyCover 相依套件 (requirements.txt)"
     Run-Checked -Exe $venvPy -ArgList @("-m", "pip", "install", "--no-deps", "audio-separator", "basic-pitch") -StepName "安裝分軌與轉譜核心 (audio-separator / basic-pitch)"
 
     # swift-f0 會連帶裝上 CPU 版 onnxruntime 蓋掉 GPU 版：移除後重裝 GPU 版
-    & $venvPy -c "import sys, importlib.metadata as m; sys.exit(0 if any(d.metadata['Name'] == 'onnxruntime-gpu' for d in m.distributions()) else 1)"
-    if ($LASTEXITCODE -eq 0) {
+    if ($variant.Tag -ne "cpu") {
         Run-Checked -Exe $venvPy -ArgList @("-m", "pip", "uninstall", "-y", "onnxruntime") -StepName "移除 CPU 版 onnxruntime"
-        Run-Checked -Exe $venvPy -ArgList @("-m", "pip", "install", "--force-reinstall", "--no-deps", "onnxruntime-gpu==1.24.4") -StepName "重裝 onnxruntime-gpu"
+        Run-Checked -Exe $venvPy -ArgList @("-m", "pip", "install", "--force-reinstall", "--no-deps", $variant.Onnx) -StepName "重裝 onnxruntime-gpu"
     }
 
     # 5. 啟動互動式模型下載精靈

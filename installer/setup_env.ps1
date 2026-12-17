@@ -2,7 +2,8 @@
 # 以「##STEP|第幾步|總步數|說明」回報進度給安裝畫面。
 param(
     [Parameter(Mandatory = $true)][string]$AppDir,
-    [ValidateSet("zhtw", "en", "ja")][string]$Language = "zhtw"
+    [ValidateSet("zhtw", "en", "ja")][string]$Language = "zhtw",
+    [ValidateSet("gpu", "cpu")][string]$Device = "cpu"
 )
 
 $ErrorActionPreference = "Stop"
@@ -11,6 +12,7 @@ $ProgressPreference = "SilentlyContinue"
 $env:PYTHONUTF8 = "1"
 $env:PIP_DISABLE_PIP_VERSION_CHECK = "1"
 Set-Location $AppDir
+. (Join-Path $PSScriptRoot "torch_variant.ps1")
 
 $PythonUrl    = "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.11.18%2B20261215-x86_64-pc-windows-msvc-install_only.tar.gz"
 $PythonSha256 = "5a58e2f6b1dae96d8c6494b9d6452ef428498a6513a6097a157a6569f7aeb489"
@@ -34,6 +36,12 @@ function Write-Step([int]$Number) {
     [Console]::Out.WriteLine("##STEP|$Number|$Total|$($Steps[$Number - 1][$column])")
 }
 
+# 訊息：繁中、英文、日文
+$Messages = @{
+    running = @("EasyCover 正在執行中，請關閉後按「重試」。", "EasyCover is running. Close it, then press Retry.", "EasyCover が起動中です。終了してから「再試行」を押してください。")
+    gpu     = @("顯示卡加速沒有成功啟用，程式仍可用 CPU 執行（速度較慢）。請更新 NVIDIA 驅動程式後重新執行安裝檔。", "GPU acceleration could not be enabled. The app still works on the CPU (slower). Update your NVIDIA driver and run the setup again.", "GPU アクセラレーションを有効にできませんでした。CPU でも動作します（低速）。NVIDIA ドライバーを更新してセットアップを再実行してください。")
+}
+
 function Invoke-Checked([string]$Exe, [string[]]$Arguments) {
     & $Exe @Arguments
     if ($LASTEXITCODE -ne 0) { throw "$Exe 執行失敗（exit code $LASTEXITCODE）" }
@@ -55,6 +63,10 @@ try {
     Remove-Item -Force -ErrorAction SilentlyContinue ".installed"
     $work = Join-Path $AppDir "_download"
     New-Item -ItemType Directory -Force $work | Out-Null
+    # 下載暫存放在安裝資料夾：中途失敗可沿用，成功後一併刪除，不占系統的 pip 暫存
+    $env:PIP_CACHE_DIR = Join-Path $work "pip"
+    $busy = Get-Process python, pythonw -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$AppDir\*" }
+    if ($busy) { throw $Messages.running[$column] }
 
     Write-Step 1
     if (-not (Test-Path "python\python.exe")) {
@@ -69,27 +81,28 @@ try {
     }
     $pip = @("-m", "pip", "install", "--retries", "10", "--timeout", "60")
 
-    $hasNvidia = $false
-    if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) {
-        try { & nvidia-smi *> $null; if ($LASTEXITCODE -eq 0) { $hasNvidia = $true } } catch {}
-    }
-    $index = if ($hasNvidia) { "cu124" } else { "cpu" }
-    # 固定版本：太新的 GPU 版和上面的 CUDA 12.4 不一定相容
-    $onnx  = if ($hasNvidia) { "onnxruntime-gpu==1.24.4" } else { "onnxruntime" }
+    $variant = Get-TorchVariant $Device (Get-NvidiaGpuName)
+    $target = "$($variant.Torch)+$($variant.Tag)"
+    $installed = Get-InstalledTorch $venvPy
+    [Console]::Out.WriteLine("torch: installed=$installed target=$target")
 
     Write-Step 2
-    Invoke-Checked $venvPy ($pip + @("torch", "torchaudio", "torchvision", "--index-url", "https://download.pytorch.org/whl/$index"))
+    if ($installed -and $installed -ne $target) {
+        # 換版本（CPU↔顯卡版）：舊的先移除乾淨
+        Invoke-Checked $venvPy @("-m", "pip", "uninstall", "-y", "torch", "torchaudio", "torchvision", "onnxruntime", "onnxruntime-gpu")
+    }
+    Invoke-Checked $venvPy ($pip + (Get-TorchPackages $variant))
 
     Write-Step 3
-    Invoke-Checked $venvPy ($pip + @($onnx))
+    Invoke-Checked $venvPy ($pip + @($variant.Onnx))
 
     Write-Step 4
     Invoke-Checked $venvPy ($pip + @("-r", "requirements.txt"))
     Invoke-Checked $venvPy ($pip + @("--no-deps", "audio-separator", "basic-pitch"))
-    if ($hasNvidia) {
+    if ($variant.Tag -ne "cpu") {
         # swift-f0 會連帶裝上 CPU 版 onnxruntime 蓋掉 GPU 版：移除後重裝 GPU 版
         Invoke-Checked $venvPy @("-m", "pip", "uninstall", "-y", "onnxruntime")
-        Invoke-Checked $venvPy ($pip + @("--force-reinstall", "--no-deps", $onnx))
+        Invoke-Checked $venvPy ($pip + @("--force-reinstall", "--no-deps", $variant.Onnx))
     }
 
     Write-Step 5
@@ -109,6 +122,11 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "模型下載失敗（exit code $LASTEXITCODE），詳見 models.log" }
 
     Write-Step 7
+    if ($variant.Tag -ne "cpu") {
+        # 實際在顯卡上算一次；失敗只提醒，不中止安裝
+        & $venvPy (Join-Path $PSScriptRoot "gpu_check.py")
+        if ($LASTEXITCODE -ne 0) { [Console]::Out.WriteLine("##WARN|$($Messages.gpu[$column])") }
+    }
     $clientKey = "Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
     $hasWebView = (Test-Path "HKLM:\SOFTWARE\WOW6432Node\$clientKey") -or (Test-Path "HKCU:\Software\$clientKey")
     if (-not $hasWebView) {

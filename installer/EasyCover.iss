@@ -1,5 +1,10 @@
 ﻿; EasyCover 安裝精靈。用 installer\build.ps1 建置。
 #define AppVersion "1.1.0"
+; 裝完大約占用的空間（GB，顯示用）與安裝時需要的可用空間（含下載暫存）
+#define GpuSize "7"
+#define CpuSize "3"
+#define GpuFree "12"
+#define CpuFree "5"
 
 [Setup]
 AppId={{8E0B7C52-3B0E-4E55-9E0B-6B6A1D7E4C11}
@@ -24,7 +29,7 @@ UsePreviousLanguage=no
 Compression=lzma2
 SolidCompression=yes
 ; 實際占用主要是安裝時下載的套件與模型
-ExtraDiskSpaceRequired=8589934592
+ExtraDiskSpaceRequired=4294967296
 
 [Languages]
 Name: "zhtw"; MessagesFile: "ChineseTraditional.isl"
@@ -37,16 +42,40 @@ zhtw.PrepareText=需要下載數 GB 的套件與模型，請保持網路連線�
 zhtw.StepText=步驟 %1 / %2：%3
 zhtw.FailText=安裝沒有完成。請確認網路連線與硬碟空間後按「重試」，已下載的部分會保留。
 zhtw.DetailText=詳細訊息：%1
+zhtw.DeviceTitle=選擇版本
+zhtw.DeviceSub=AI 模型是在你自己的電腦上執行的：歌曲不用上傳，但需要下載數 GB，安裝可能超過一小時。
+zhtw.DeviceHelp=之後想換版本，重新執行這個安裝檔即可。
+zhtw.DeviceGpu=顯卡版（需要 NVIDIA 顯示卡）：約 {#GpuSize} GB，處理快。RTX 50 系列尚未實測。
+zhtw.DeviceCpu=CPU 版（任何電腦都能用）：約 {#CpuSize} GB，處理慢很多。
+zhtw.NoNvidia=（這台電腦沒有偵測到 NVIDIA 顯示卡）
+zhtw.PickDevice=請先選擇一個版本。
+zhtw.LowSpace=硬碟空間不足：安裝這個版本需要約 %1 GB 可用空間，目前剩 %2 GB。
 en.PrepareTitle=Preparing EasyCover
 en.PrepareText=Several GB of packages and models will be downloaded. Please stay online.
 en.StepText=Step %1 of %2: %3
 en.FailText=Setup did not finish. Check your internet connection and disk space, then press Retry. Downloaded parts are kept.
 en.DetailText=Details: %1
+en.DeviceTitle=Choose a version
+en.DeviceSub=The AI models run on your own computer: songs are never uploaded, but several GB must be downloaded and setup may take over an hour.
+en.DeviceHelp=To switch later, run this setup again.
+en.DeviceGpu=Graphics card version (NVIDIA required): about {#GpuSize} GB, fast. RTX 50 series is untested.
+en.DeviceCpu=CPU version (works on any PC): about {#CpuSize} GB, much slower.
+en.NoNvidia=(no NVIDIA graphics card found on this PC)
+en.PickDevice=Please choose a version first.
+en.LowSpace=Not enough disk space: this version needs about %1 GB free, but only %2 GB is available.
 ja.PrepareTitle=EasyCover を準備しています
 ja.PrepareText=数 GB のパッケージとモデルをダウンロードします。ネット接続を保ってください。
 ja.StepText=ステップ %1 / %2：%3
 ja.FailText=セットアップが完了しませんでした。ネット接続と空き容量を確認して「再試行」を押してください。ダウンロード済みの分は残ります。
 ja.DetailText=詳細：%1
+ja.DeviceTitle=バージョンを選択
+ja.DeviceSub=AI モデルはお使いの PC で動作します。曲はアップロードされませんが、数 GB のダウンロードが必要で、1 時間以上かかることがあります。
+ja.DeviceHelp=後で変更するには、このセットアップをもう一度実行してください。
+ja.DeviceGpu=GPU 版（NVIDIA グラフィックカードが必要）：約 {#GpuSize} GB、高速。RTX 50 シリーズは未検証です。
+ja.DeviceCpu=CPU 版（どの PC でも動作）：約 {#CpuSize} GB、かなり低速です。
+ja.NoNvidia=（この PC では NVIDIA グラフィックカードが見つかりません）
+ja.PickDevice=先にバージョンを選んでください。
+ja.LowSpace=空き容量が足りません。このバージョンには約 %1 GB が必要ですが、空きは %2 GB です。
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
@@ -57,6 +86,8 @@ Source: "..\src\*"; DestDir: "{app}\src"; Flags: ignoreversion recursesubdirs; E
 Source: "..\assets\*"; DestDir: "{app}\assets"; Flags: ignoreversion
 Source: "..\requirements.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "setup_env.ps1"; DestDir: "{app}"; Flags: ignoreversion
+Source: "torch_variant.ps1"; DestDir: "{app}"; Flags: ignoreversion
+Source: "gpu_check.py"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\EasyCover"; Filename: "{app}\EasyCover.exe"
@@ -81,6 +112,78 @@ Type: files; Name: "{app}\ui_settings.json"
 [Code]
 var
   Page: TOutputProgressWizardPage;
+  DevicePage: TInputOptionWizardPage;
+  HasNvidia: Boolean;
+  Warning: String;
+
+function DetectNvidia: Boolean;
+var
+  Code: Integer;
+begin
+  Result := Exec(ExpandConstant('{sys}\cmd.exe'), '/c nvidia-smi', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
+end;
+
+procedure InitializeWizard;
+begin
+  HasNvidia := DetectNvidia;
+  DevicePage := CreateInputOptionPage(wpSelectDir, CustomMessage('DeviceTitle'), CustomMessage('DeviceSub'),
+    CustomMessage('DeviceHelp'), True, False);
+  if HasNvidia then
+    DevicePage.Add(CustomMessage('DeviceGpu'))
+  else
+    DevicePage.Add(CustomMessage('DeviceGpu') + ' ' + CustomMessage('NoNvidia'));
+  DevicePage.Add(CustomMessage('DeviceCpu'));
+  DevicePage.CheckListBox.ItemEnabled[0] := HasNvidia;
+  // 不預選。靜默安裝沒有畫面可選，改看 /DEVICE=（預設 cpu）
+  DevicePage.SelectedValueIndex := -1;
+  if WizardSilent then
+  begin
+    if HasNvidia and (CompareText(ExpandConstant('{param:DEVICE|cpu}'), 'gpu') = 0) then
+      DevicePage.SelectedValueIndex := 0
+    else
+      DevicePage.SelectedValueIndex := 1;
+  end;
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  Free, Total: Int64;
+  Need, Available: Integer;
+begin
+  Result := True;
+  if CurPageID <> DevicePage.ID then
+    Exit;
+  if DevicePage.SelectedValueIndex < 0 then
+  begin
+    MsgBox(CustomMessage('PickDevice'), mbInformation, MB_OK);
+    Result := False;
+    Exit;
+  end;
+  if DevicePage.SelectedValueIndex = 0 then
+    Need := {#GpuFree}
+  else
+    Need := {#CpuFree};
+  // 已經裝過（換版本）時，大部分空間早就占用了，不再檢查
+  if DirExists(WizardDirValue + '\venv') then
+    Exit;
+  if GetSpaceOnDisk64(ExtractFileDrive(WizardDirValue) + '\', Free, Total) then
+  begin
+    Available := Free div 1073741824;
+    if Available < Need then
+    begin
+      SuppressibleMsgBox(FmtMessage(CustomMessage('LowSpace'), [IntToStr(Need), IntToStr(Available)]), mbError, MB_OK, IDOK);
+      Result := False;
+    end;
+  end;
+end;
+
+function DeviceName: String;
+begin
+  if DevicePage.SelectedValueIndex = 0 then
+    Result := 'gpu'
+  else
+    Result := 'cpu';
+end;
 
 procedure OnOutput(const S: String; const Error, FirstLine: Boolean);
 var
@@ -88,7 +191,9 @@ var
   P: Integer;
 begin
   SaveStringToFile(ExpandConstant('{app}\install.log'), Utf8Encode(S) + #13#10, True);
-  if Pos('##STEP|', S) = 1 then
+  if Pos('##WARN|', S) = 1 then
+    Warning := Copy(S, 8, Length(S))
+  else if Pos('##STEP|', S) = 1 then
   begin
     Rest := Copy(S, 8, Length(S));
     P := Pos('|', Rest);
@@ -121,10 +226,14 @@ begin
       DeleteFile(ExpandConstant('{app}\install.log'));
       Ok := ExecAndLogOutput(
         ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-        ExpandConstant('-NoProfile -ExecutionPolicy Bypass -File "{app}\setup_env.ps1" -AppDir "{app}" -Language {language}'),
+        ExpandConstant('-NoProfile -ExecutionPolicy Bypass -File "{app}\setup_env.ps1" -AppDir "{app}" -Language {language} -Device ') + DeviceName,
         '', SW_HIDE, ewWaitUntilTerminated, Code, @OnOutput) and (Code = 0);
       if Ok then
+      begin
+        if Warning <> '' then
+          SuppressibleMsgBox(Warning, mbInformation, MB_OK, IDOK);
         Break;
+      end;
     until SuppressibleMsgBox(
       CustomMessage('FailText') + #13#10 +
       FmtMessage(CustomMessage('DetailText'), [ExpandConstant('{app}\install.log')]),
