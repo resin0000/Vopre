@@ -50,7 +50,7 @@ function Invoke-Checked([string]$Exe, [string[]]$Arguments) {
 }
 
 function Save-Download([string]$Url, [string]$Path) {
-    Invoke-Checked "curl.exe" @("-L", "--fail", "--silent", "--show-error", "--retry", "5", "-o", $Path, $Url)
+    Invoke-Checked "curl.exe" @("-L", "--fail", "--silent", "--show-error", "--retry", "5", "--connect-timeout", "30", "--speed-limit", "1024", "--speed-time", "60", "-o", $Path, $Url)
 }
 
 function Assert-Sha256([string]$Path, [string]$Expected) {
