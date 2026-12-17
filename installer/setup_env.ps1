@@ -16,7 +16,9 @@ Set-Location $AppDir
 
 $PythonUrl    = "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.11.18%2B20261215-x86_64-pc-windows-msvc-install_only.tar.gz"
 $PythonSha256 = "5a58e2f6b1dae96d8c6494b9d6452ef428498a6513a6097a157a6569f7aeb489"
-$FfmpegUrl    = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
+# gyan.dev 本站常回 503，改用作者在 GitHub 的官方鏡像，固定版本並核對雜湊
+$FfmpegUrl    = "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip"
+$FfmpegSha256 = "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd"
 $WebView2Url  = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
 # 每一步的說明：繁中、英文、日文
 $Steps = @(
@@ -109,8 +111,7 @@ try {
     if (-not (Test-Path "ffmpeg\ffmpeg.exe")) {
         $zip = Join-Path $work "ffmpeg.zip"
         Save-Download $FfmpegUrl $zip
-        Save-Download "$FfmpegUrl.sha256" "$zip.sha256"
-        Assert-Sha256 $zip (Get-Content "$zip.sha256" -Raw)
+        Assert-Sha256 $zip $FfmpegSha256
         Expand-Archive -Force -Path $zip -DestinationPath (Join-Path $work "ffmpeg")
         New-Item -ItemType Directory -Force "ffmpeg" | Out-Null
         Get-ChildItem -Recurse (Join-Path $work "ffmpeg") -Include ffmpeg.exe, ffprobe.exe | Copy-Item -Destination "ffmpeg"
