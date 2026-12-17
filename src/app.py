@@ -22,6 +22,7 @@ import shutil
 import webbrowser
 import tempfile
 import threading
+import time
 import traceback
 
 from nicegui import app, run, ui
@@ -308,6 +309,7 @@ class Job:
         self.run_id = 0
         self.phase = "idle"  # idle | running | done | cancelled | error
         self.progress = 0.0
+        self.started = 0.0
         self.desc = ""
         self.result = None
         self.message = ""  # 取消說明或錯誤摘要
@@ -329,6 +331,7 @@ async def start_job(task_name, pipeline, *args):
     async with job.lock:
         job.cancel_event.clear()
         job.run_id += 1
+        job.started = time.monotonic()
         job.phase, job.progress, job.desc = "running", 0.0, tr("正在準備...")
         job.result, job.message, job.stem_urls = None, "", []
         job.temp_dir = tempfile.mkdtemp()
@@ -467,8 +470,7 @@ def index_page():
             theme_btn = ui.button(color=None).props("flat dense no-caps").classes("ec-btn-secondary px-3 py-1 text-xs")
 
     def change_language(event):
-        if job.lock.locked():
-            return
+        # 處理中也能換：任務在背景跑，重新載入的頁面會接回進度
         set_language(event.value)
         ui.navigate.reload()
 
@@ -607,9 +609,11 @@ def index_page():
                     ui.label(tr("貼上連結或上傳音檔即可開始")).classes("ec-hint")
 
                 with ui.column().classes("w-full gap-2") as progress_box:
-                    with ui.column().classes("ec-subcard w-full p-5 items-center text-center"):
-                        message_label = ui.label().classes("text-lg font-extrabold leading-relaxed")
-                    pct_label = ui.label().classes("ec-mono ec-accent-text text-2xl font-extrabold self-end")
+                    with ui.column().classes("ec-subcard ec-quip w-full items-center justify-center text-center"):
+                        message_label = ui.label().classes("ec-quip-text")
+                    with ui.row().classes("w-full items-end justify-between mt-3 no-wrap"):
+                        elapsed_label = ui.label().classes("text-xs font-bold opacity-70")
+                        pct_label = ui.label().classes("ec-mono ec-accent-text text-2xl font-extrabold leading-none")
                     progress_bar = ui.linear_progress(value=0, show_value=False).props("rounded size=10px")
                     with ui.grid(columns=3).classes("w-full gap-1.5"):
                         chips = [ui.label(tr(name)).classes("ec-step-chip text-center") for name, _ in STEPS]
@@ -821,6 +825,8 @@ def index_page():
         if running:
             cancelling = job.cancel_event.is_set()
             message_label.text = job.desc
+            minutes, seconds = divmod(int(time.monotonic() - job.started), 60)
+            elapsed_label.text = tr("已經過 {time}", time=f"{minutes}:{seconds:02d}")
             pct_label.text = f"{int(job.progress * 100)}%"
             progress_bar.value = job.progress
             current = next(i for i, (_, limit) in enumerate(STEPS) if job.progress < limit)

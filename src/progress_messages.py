@@ -612,6 +612,8 @@ class PlayfulProgress:
         self._pool = []
         self._idx = 0
         self._suffix = ""
+        self._stage_key = None
+        self._language = None
         self._thread = None
 
     def __enter__(self):
@@ -653,6 +655,7 @@ class PlayfulProgress:
             self._generation += 1
             self._value = value
             self._pool = pool
+            self._stage_key, self._language = stage_key, language()
             self._idx = 0
             self._suffix = suffix
             self._active = len(pool) > 1
@@ -691,6 +694,12 @@ class PlayfulProgress:
                 self._cond.wait(timeout=self._interval)
                 if self._closed or not self._active or self._generation != gen:
                     continue
+
+                if self._language != language():
+                    self._language = language()
+                    self._pool = list(stage_messages(self._stage_key))
+                    random.shuffle(self._pool)
+                    self._idx = -1
 
                 self._idx += 1
                 if self._idx >= len(self._pool):

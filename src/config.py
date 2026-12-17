@@ -183,7 +183,9 @@ def detect_compute_device():
         return True, "GPU 加速中 ({name})"
     if "CUDAExecutionProvider" in ort.get_available_providers():
         return True, "GPU 加速中 ({name})"
-    return False, "CPU 模式運行（未偵測到可用 CUDA 環境）"
+    if HAS_TORCH and torch.version.cuda is None:  # 安裝時選的是 CPU 版，不是故障
+        return False, "CPU 版（3 分鐘的歌約需 6 分鐘以上）"
+    return False, "偵測不到顯示卡，改用 CPU（請更新 NVIDIA 驅動程式）"
 
 
 USE_GPU, DEVICE_STATUS_TEXT = detect_compute_device()
