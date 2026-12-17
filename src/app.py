@@ -57,7 +57,7 @@ from config import (
 )
 from game_engine import pick_default_game_size
 from i18n import LANGUAGES, language, set_language, tr
-from update_check import DOWNLOAD_PAGE, check_for_update
+from update_check import DOWNLOAD_PAGE, REPO, check_for_update
 from version import __version__
 import model_download
 from midi_transcribe import transcribe_backing_vocal, transcribe_main_vocal
@@ -370,6 +370,7 @@ UPLOAD_ROOT = tempfile.mkdtemp(prefix="easycover_upload_")
 # (晶片名稱, 進度低於此值時屬於這一步)
 STEPS = [("三軌分離", 0.60), ("人聲去混響", 0.66), ("拍點與調性", 0.76),
          ("主唱轉譜", 0.86), ("和聲轉譜", 0.95), ("DAW 打包", 1.01)]
+REPO_URL = f"https://github.com/{REPO}"
 STEM_NAMES = ("伴奏軌 Instrumental", "主唱軌 Main Vocal", "和聲軌 Harmony")
 
 
@@ -451,7 +452,17 @@ def index_page():
         with ui.row().classes("items-center gap-2 no-wrap"):
             update_btn = ui.button(color=None, on_click=lambda: webbrowser.open(DOWNLOAD_PAGE)).props("flat dense no-caps").classes("ec-update-btn px-3 py-1 text-xs")
             update_btn.set_visibility(False)
-            ui.label(f"v{__version__}").classes("text-xs font-bold opacity-60")
+            with ui.dialog() as about, ui.card().classes("ec-card w-96 p-4 gap-2"):
+                ui.label(f"EasyCover v{__version__}").classes("text-base font-bold")
+                ui.label(tr("作者：resin0000")).classes("text-sm")
+                ui.label(tr("開源軟體，採用 GPL-3.0 授權。")).classes("text-sm")
+                ui.label(tr("AI 模型與第三方元件依各自作者的條款。")).classes("text-sm opacity-70")
+                for label, url in ((tr("原始碼"), REPO_URL), (tr("模型與第三方元件"), f"{REPO_URL}/blob/main/THIRD_PARTY_NOTICES.md")):
+                    ui.button(label, icon="open_in_new", color=None, on_click=lambda u=url: webbrowser.open(u)).props("flat no-caps").classes("ec-btn-secondary w-full")
+                with ui.row().classes("w-full justify-end"):
+                    ui.button(tr("關閉"), color=None, on_click=about.close).props("unelevated no-caps").classes("ec-btn-primary ec-dialog-btn")
+            version_btn = ui.button(f"v{__version__}", icon="info", color=None, on_click=about.open).props("flat dense no-caps").classes("text-xs font-bold opacity-70")
+            version_btn.tooltip(tr("關於 EasyCover"))
             language_select = ui.select(LANGUAGES, value=language()).props("dense borderless options-dense").classes("text-xs")
             theme_btn = ui.button(color=None).props("flat dense no-caps").classes("ec-btn-secondary px-3 py-1 text-xs")
 

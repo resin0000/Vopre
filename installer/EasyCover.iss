@@ -8,8 +8,19 @@
 #define GpuFree "14"
 #define CpuFree "5"
 
+; /DTestBuild：開發時驗證安裝流程用，不會動到正式版的登記與捷徑
+#ifdef TestBuild
+  #define IconName "EasyCover Test"
+#else
+  #define IconName "EasyCover"
+#endif
+
 [Setup]
+#ifdef TestBuild
+AppId=EasyCoverTest
+#else
 AppId={{8E0B7C52-3B0E-4E55-9E0B-6B6A1D7E4C11}
+#endif
 AppName=EasyCover
 AppVersion={#AppVersion}
 AppPublisher=resin0000
@@ -50,6 +61,8 @@ zhtw.DeviceHelp=之後想換版本，重新執行這個安裝檔即可。
 zhtw.DeviceGpu=顯卡版（需要 NVIDIA 顯示卡與新版驅動）：約 {#GpuSize} GB；3 分鐘的歌約 1 分鐘處理完（依電腦而異）。RTX 50 系列尚未實測。
 zhtw.DeviceCpu=CPU 版（任何電腦都能用）：約 {#CpuSize} GB；3 分鐘的歌約需 6 分鐘以上。
 zhtw.NoNvidia=（這台電腦沒有偵測到 NVIDIA 顯示卡）
+zhtw.CancelAsk=要取消安裝嗎？已下載的部分會保留，重新執行安裝檔可以接著裝。
+zhtw.Cancelled=已取消。重新執行安裝檔可以接著裝。
 zhtw.PickDevice=請先選擇一個版本。
 zhtw.LowSpace=硬碟空間不足：安裝這個版本需要約 %1 GB 可用空間，目前剩 %2 GB。
 en.PrepareTitle=Preparing EasyCover
@@ -63,6 +76,8 @@ en.DeviceHelp=To switch later, run this setup again.
 en.DeviceGpu=Graphics card version (NVIDIA with a recent driver): about {#GpuSize} GB; a 3-minute song takes about 1 minute (varies by PC). RTX 50 series is untested.
 en.DeviceCpu=CPU version (works on any PC): about {#CpuSize} GB; a 3-minute song takes 6 minutes or more.
 en.NoNvidia=(no NVIDIA graphics card found on this PC)
+en.CancelAsk=Cancel setup? Downloaded parts are kept; run the setup again to continue.
+en.Cancelled=Cancelled. Run the setup again to continue.
 en.PickDevice=Please choose a version first.
 en.LowSpace=Not enough disk space: this version needs about %1 GB free, but only %2 GB is available.
 ja.PrepareTitle=EasyCover を準備しています
@@ -76,6 +91,8 @@ ja.DeviceHelp=後で変更するには、このセットアップをもう一度
 ja.DeviceGpu=GPU 版（NVIDIA グラフィックカードと新しいドライバーが必要）：約 {#GpuSize} GB。3 分の曲で約 1 分（PC により異なります）。RTX 50 シリーズは未検証です。
 ja.DeviceCpu=CPU 版（どの PC でも動作）：約 {#CpuSize} GB。3 分の曲で 6 分以上かかります。
 ja.NoNvidia=（この PC では NVIDIA グラフィックカードが見つかりません）
+ja.CancelAsk=セットアップを中止しますか？ダウンロード済みの分は残り、もう一度実行すると続きから進みます。
+ja.Cancelled=中止しました。もう一度実行すると続きから進みます。
 ja.PickDevice=先にバージョンを選んでください。
 ja.LowSpace=空き容量が足りません。このバージョンには約 %1 GB が必要ですが、空きは %2 GB です。
 
@@ -95,8 +112,8 @@ Source: "torch_variant.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "gpu_check.py"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\EasyCover"; Filename: "{app}\EasyCover.exe"
-Name: "{autodesktop}\EasyCover"; Filename: "{app}\EasyCover.exe"; Tasks: desktopicon
+Name: "{autoprograms}\{#IconName}"; Filename: "{app}\EasyCover.exe"
+Name: "{autodesktop}\{#IconName}"; Filename: "{app}\EasyCover.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\EasyCover.exe"; Description: "{cm:LaunchProgram,EasyCover}"; Flags: nowait postinstall skipifsilent; Check: IsReady
@@ -120,6 +137,7 @@ var
   DevicePage: TInputOptionWizardPage;
   HasNvidia: Boolean;
   Warning: String;
+  Canceled: Boolean;
 
 function DetectNvidia: Boolean;
 var
@@ -224,12 +242,11 @@ begin
   SetPreviousData(PreviousDataKey, 'Device', DeviceName);
 end;
 
-procedure OnOutput(const S: String; const Error, FirstLine: Boolean);
+procedure OnOutput(const S: String);
 var
   Rest, Number, Total: String;
   P: Integer;
 begin
-  SaveStringToFile(ExpandConstant('{app}\install.log'), Utf8Encode(S) + #13#10, True);
   if Pos('##WARN|', S) = 1 then
     Warning := Copy(S, 8, Length(S))
   else if Pos('##STEP|', S) = 1 then
@@ -253,20 +270,82 @@ begin
   Result := FileExists(ExpandConstant('{app}\.installed'));
 end;
 
+// 安裝中的取消：結束本次安裝的腳本與它開的下載程式（只認這個安裝資料夾的腳本）
+procedure CancelClick(Sender: TObject);
+var
+  Script: String;
+  Code: Integer;
+begin
+  if MsgBox(CustomMessage('CancelAsk'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) <> IDYES then
+    Exit;
+  Canceled := True;
+  Script := ExpandConstant('{app}\setup_env.ps1');
+  StringChangeEx(Script, '''', '''''', True);
+  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    '-NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.Name -eq ''powershell.exe'' -and $_.CommandLine -and $_.CommandLine.Contains(''' +
+    Script + ''') } | ForEach-Object { taskkill /T /F /PID $_.ProcessId }"',
+    '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
+// 腳本在背景執行、這裡輪詢紀錄檔：用 Exec 等待的話整個視窗會被停用，取消鈕點不到
+function RunSetup: Boolean;
+var
+  Log, Done, Command: String;
+  Lines: TArrayOfString;
+  Code, Seen, I: Integer;
+begin
+  Result := False;
+  Log := ExpandConstant('{app}\install.log');
+  Done := ExpandConstant('{app}\install.done');
+  DeleteFile(Log);
+  DeleteFile(Done);
+  Command := '"' + ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe') + '"' +
+    ExpandConstant(' -NoProfile -ExecutionPolicy Bypass -File "{app}\setup_env.ps1" -AppDir "{app}" -Language {language} -Device ') + DeviceName +
+    ' > "' + Log + '" 2>&1 && (echo ok> "' + Done + '") || (echo fail> "' + Done + '")';
+  if not Exec(ExpandConstant('{cmd}'), '/S /C "' + Command + '"', '', SW_HIDE, ewNoWait, Code) then
+    Exit;
+  Seen := 0;
+  repeat
+    Sleep(200);
+    if LoadStringsFromLockedFile(Log, Lines) then
+    begin
+      // 最後一行可能還沒寫完，留到下一輪
+      for I := Seen to GetArrayLength(Lines) - 2 do
+        OnOutput(Lines[I]);
+      if GetArrayLength(Lines) > 1 then
+        Seen := GetArrayLength(Lines) - 1;
+    end;
+    // 更新畫面時才會處理滑鼠點擊
+    Page.SetProgress(Page.ProgressBar.Position, Page.ProgressBar.Max);
+  until FileExists(Done) or Canceled;
+  if not Canceled and LoadStringsFromLockedFile(Log, Lines) then
+    for I := Seen to GetArrayLength(Lines) - 1 do
+      OnOutput(Lines[I]);
+  Result := not Canceled and LoadStringsFromLockedFile(Done, Lines) and (GetArrayLength(Lines) > 0) and (Trim(Lines[0]) = 'ok');
+  DeleteFile(Done);
+end;
+
 procedure SetUpEnvironment;
 var
   Code: Integer;
   Ok: Boolean;
+  Button: TNewButton;
 begin
   Page := CreateOutputProgressPage(CustomMessage('PrepareTitle'), CustomMessage('PrepareText'));
+  Button := TNewButton.Create(Page);
+  Button.Parent := Page.Surface;
+  Button.Caption := SetupMessage(msgButtonCancel);
+  Button.SetBounds(Page.SurfaceWidth - ScaleX(90), Page.SurfaceHeight - ScaleY(30), ScaleX(90), ScaleY(26));
+  Button.OnClick := @CancelClick;
   Page.Show;
   try
     repeat
-      DeleteFile(ExpandConstant('{app}\install.log'));
-      Ok := ExecAndLogOutput(
-        ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-        ExpandConstant('-NoProfile -ExecutionPolicy Bypass -File "{app}\setup_env.ps1" -AppDir "{app}" -Language {language} -Device ') + DeviceName,
-        '', SW_HIDE, ewWaitUntilTerminated, Code, @OnOutput) and (Code = 0);
+      Ok := RunSetup;
+      if Canceled then
+      begin
+        SuppressibleMsgBox(CustomMessage('Cancelled'), mbInformation, MB_OK, IDOK);
+        Break;
+      end;
       if Ok then
       begin
         if Warning <> '' then

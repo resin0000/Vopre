@@ -40,13 +40,17 @@ function Write-Step([int]$Number) {
 
 # 訊息：繁中、英文、日文
 $Messages = @{
+    error   = @("[錯誤] {0}", "[Error] {0}", "[エラー] {0}")
+    exit    = @("{0} 執行失敗（代碼 {1}）", "{0} failed (exit code {1})", "{0} が失敗しました（コード {1}）")
+    corrupt = @("下載的檔案不完整或遭到竄改：{0}", "The downloaded file is incomplete or was altered: {0}", "ダウンロードしたファイルが不完全か改変されています：{0}")
+    models  = @("模型下載失敗（代碼 {0}），詳見 models.log", "Model download failed (exit code {0}). See models.log", "モデルのダウンロードに失敗しました（コード {0}）。models.log を確認してください")
     running = @("EasyCover 正在執行中，請關閉後按「重試」。", "EasyCover is running. Close it, then press Retry.", "EasyCover が起動中です。終了してから「再試行」を押してください。")
     gpu     = @("顯示卡加速沒有成功啟用，程式仍可用 CPU 執行（速度較慢）。請把 NVIDIA 驅動程式更新到最新版後重新執行安裝檔。", "GPU acceleration could not be enabled. The app still works on the CPU (slower). Update your NVIDIA driver and run the setup again.", "GPU アクセラレーションを有効にできませんでした。CPU でも動作します（低速）。NVIDIA ドライバーを更新してセットアップを再実行してください。")
 }
 
 function Invoke-Checked([string]$Exe, [string[]]$Arguments) {
     & $Exe @Arguments
-    if ($LASTEXITCODE -ne 0) { throw "$Exe 執行失敗（exit code $LASTEXITCODE）" }
+    if ($LASTEXITCODE -ne 0) { throw ($Messages.exit[$column] -f $Exe, $LASTEXITCODE) }
 }
 
 function Save-Download([string]$Url, [string]$Path) {
@@ -57,7 +61,7 @@ function Assert-Sha256([string]$Path, [string]$Expected) {
     $actual = (Get-FileHash -Algorithm SHA256 -Path $Path).Hash
     if ($actual -ne $Expected.Trim()) {
         Remove-Item -Force $Path
-        throw "下載的檔案不完整或遭到竄改：$Path"
+        throw ($Messages.corrupt[$column] -f $Path)
     }
 }
 
@@ -120,7 +124,7 @@ try {
     Write-Step 6
     $env:PATH = (Join-Path $AppDir "ffmpeg") + ";" + $env:PATH
     & $venvPy "src\setup_wizard.py" "--preset" "fast" | Out-File -Encoding utf8 "models.log"
-    if ($LASTEXITCODE -ne 0) { throw "模型下載失敗（exit code $LASTEXITCODE），詳見 models.log" }
+    if ($LASTEXITCODE -ne 0) { throw ($Messages.models[$column] -f $LASTEXITCODE) }
 
     Write-Step 7
     if ($variant.Tag -ne "cpu") {
@@ -141,6 +145,6 @@ try {
     Set-Content -Path ".installed" -Value (Get-Date -Format s) -Encoding ascii
     exit 0
 } catch {
-    [Console]::Out.WriteLine("[錯誤] $($_.Exception.Message)")
+    [Console]::Out.WriteLine(($Messages.error[$column] -f $_.Exception.Message))
     exit 1
 }
