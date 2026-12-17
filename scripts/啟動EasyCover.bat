@@ -1,6 +1,6 @@
 @echo off
-cd /d "%~dp0"
-set "PATH=%~dp0ffmpeg;%LocalAppData%\Microsoft\WinGet\Links;%PATH%"
+cd /d "%~dp0.."
+set "PATH=%CD%\ffmpeg;%LocalAppData%\Microsoft\WinGet\Links;%PATH%"
 set "PYTHONUTF8=1"
 
 if not exist "venv\Scripts\pythonw.exe" (

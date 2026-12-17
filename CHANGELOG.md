@@ -30,6 +30,7 @@
 ### 🌐 三種語言與安裝精靈
 - 介面支援繁體中文、English、日本語，右上角切換（`src/i18n.py`，選擇存在 `language.txt`）；處理摘要與 `06_Song_Info.txt` 跟著目前語言。
 - Windows 安裝精靈（`installer/`，Inno Setup）：安裝時選語言，自動下載執行環境、套件與基本模型，附解除安裝。
+- 從原始碼安裝用的腳本移到 `scripts/`。
 - README 改為英文版，另附 `README.zh-TW.md`，移除流程圖。
 
 ### 🔧 調整

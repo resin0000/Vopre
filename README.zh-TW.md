@@ -35,19 +35,19 @@
 
 ### 安裝精靈
 
-執行 `EasyCover_Setup.exe`，選擇語言後照畫面操作。它會把 Python、AI 套件、FFmpeg 與基本模型下載到自己的資料夾並建立捷徑，不需要系統管理員權限（需要網路與數 GB 硬碟空間）。
+到 [Releases](https://github.com/resin0000/EasyCover/releases/latest) 下載 `EasyCover_Setup.exe`，執行後選擇語言，照畫面操作。它會把 Python、AI 套件、FFmpeg 與基本模型下載到自己的資料夾並建立捷徑，不需要系統管理員權限（需要網路與數 GB 硬碟空間）。
 
-安裝檔尚未發佈到 Releases。要自己建置，請先安裝 [Inno Setup](https://jrsoftware.org/isinfo.php) 6.4 以上，再執行 `powershell -ExecutionPolicy Bypass -File installer\build.ps1`，成品在 `installer\build\`。安裝檔沒有數位簽章，Windows 可能跳出藍色警告，按「其他資訊」→「仍要執行」。
+要自己建置安裝檔，請先安裝 [Inno Setup](https://jrsoftware.org/isinfo.php) 6.4 以上，再執行 `powershell -ExecutionPolicy Bypass -File installer\build.ps1`，成品在 `installer\build\`。安裝檔沒有數位簽章，Windows 可能跳出藍色警告，按「其他資訊」→「仍要執行」。
 
 ### 從原始碼資料夾安裝
 
-為了縮小專案體積，本專案不含 `venv\`、`models\` 大型權重與 `outputs\`。直接雙擊 **`安裝EasyCover.bat`** 即可自動完成所有環境與模型建置：
+為了縮小專案體積，本專案不含 `venv\`、`models\` 大型權重與 `outputs\`。直接雙擊 **`scripts\安裝EasyCover.bat`** 即可自動完成所有環境與模型建置：
 1. 自動檢查並透過 `winget` 安裝 **Python 3.11** 與 **FFmpeg**。
 2. 自動偵測是否有 NVIDIA 顯示卡，建立 `venv\` 並安裝對應版本的 PyTorch、ONNX Runtime 與全部相依套件。
 3. 啟動互動式模型下載精靈（`setup_wizard.py`），一鍵選擇 **效能版（MDX + GAME Small，全套約 450 MB）** 或 **品質版（RoFormer + GAME Large，全套約 2.1 GB）**，也可自訂個別模型。
-4. 完成後雙擊桌面的 **EasyCover** 捷徑（或 `啟動EasyCover.bat`），就像一般軟體一樣開啟視窗，不會出現終端機。啟動失敗時的訊息記在 `easycover.log`。
+4. 完成後雙擊桌面的 **EasyCover** 捷徑（或 `scripts\啟動EasyCover.bat`），就像一般軟體一樣開啟視窗，不會出現終端機。啟動失敗時的訊息記在 `easycover.log`。
 
-> **從舊版（Gradio 介面）更新**：重新執行一次 `安裝EasyCover.bat` 補裝新介面套件即可，歌曲快取與已下載的模型不受影響。
+> **從舊版（Gradio 介面）更新**：重新執行一次 `scripts\安裝EasyCover.bat` 補裝新介面套件即可，歌曲快取與已下載的模型不受影響。
 > 視窗使用系統的 Microsoft Edge WebView2（Windows 11 內建）。
 
 <details>
@@ -106,7 +106,7 @@ pip install --force-reinstall --no-deps onnxruntime-gpu==1.24.4
 | 拍點與小節偵測 | `beat_this-final0.ckpt` (~77 MB) | 同左 |
 
 ### 4. 啟動
-雙擊 `啟動EasyCover.bat`，或執行 `.\venv\Scripts\python.exe src\launcher.py` 開啟桌面視窗；改執行 `src/app.py` 則用瀏覽器開啟（除錯用）。
+雙擊 `scripts\啟動EasyCover.bat`，或執行 `.\venv\Scripts\python.exe src\launcher.py` 開啟桌面視窗；改執行 `src/app.py` 則用瀏覽器開啟（除錯用）。
 
 ---
 
@@ -155,9 +155,10 @@ EasyCover\
 │   ├── launcher.py           # 桌面視窗入口（啟動腳本執行的就是它）
 │   └── setup_wizard.py       # 互動式模型下載精靈（GAME 大中小與核心模型）
 ├── requirements.txt
-├── 安裝EasyCover.bat     # Windows 一鍵安裝精靈入口（呼叫 install_windows.ps1）
-├── install_windows.ps1   # Windows 安裝精靈腳本
-├── 啟動EasyCover.bat
+├── scripts\             # 從原始碼安裝與啟動用
+│   ├── 安裝EasyCover.bat     # Windows 一鍵安裝精靈入口（呼叫 install_windows.ps1）
+│   ├── install_windows.ps1   # Windows 安裝精靈腳本
+│   └── 啟動EasyCover.bat
 ├── models\               # AI 模型權重
 └── outputs\              # 處理結果與快取（每首歌的 .cache\ 存原始分軌與分析結果）
 ```

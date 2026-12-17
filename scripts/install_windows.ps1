@@ -9,7 +9,7 @@ $OutputEncoding           = [System.Text.Encoding]::UTF8
 $env:PYTHONUTF8           = "1"
 $env:PYTHONIOENCODING     = "utf-8"
 
-$RootDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$RootDir = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)  # 本腳本在 scripts\ 裡
 Set-Location $RootDir
 
 function Refresh-SessionPath {

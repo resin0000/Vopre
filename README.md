@@ -36,9 +36,9 @@ Measured on an RTX 4070 Ti PC with the Fast models; other computers will differ.
 
 ### Setup wizard
 
-Run `EasyCover_Setup.exe`, pick a language, and follow the steps. It downloads Python, the AI packages, FFmpeg and the basic models into its own folder, then creates a shortcut. No administrator rights are needed.
+Download `EasyCover_Setup.exe` from [Releases](https://github.com/resin0000/EasyCover/releases/latest), run it, pick a language, and follow the steps. It downloads Python, the AI packages, FFmpeg and the basic models into its own folder, then creates a shortcut. No administrator rights are needed.
 
-The installer is not published as a release yet. To build it yourself, install [Inno Setup](https://jrsoftware.org/isinfo.php) 6.4 or later and run:
+To build the installer yourself, install [Inno Setup](https://jrsoftware.org/isinfo.php) 6.4 or later and run:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File installer\build.ps1
@@ -48,7 +48,7 @@ The file appears in `installer\build\`. It is not code-signed, so Windows may sh
 
 ### From the source folder
 
-Double-click **`安裝EasyCover.bat`** (the script messages are in Chinese). It installs Python 3.11 and FFmpeg through `winget`, creates `venv\`, and lets you pick which models to download. Then open **EasyCover** from the desktop shortcut.
+Double-click **`scripts\安裝EasyCover.bat`** (the script messages are in Chinese). It installs Python 3.11 and FFmpeg through `winget`, creates `venv\`, and lets you pick which models to download. Then open **EasyCover** from the desktop shortcut.
 
 <details>
 <summary>Manual installation</summary>
