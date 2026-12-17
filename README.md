@@ -8,7 +8,7 @@ A desktop tool for cover songs. It splits a song into **instrumental, lead vocal
 
 > All separation and transcription results are **for reference only**. Check pitch, timing and harmony by ear.
 
-![EasyCover showing a finished song](docs/screenshot.en.png)
+![EasyCover main window](docs/screenshot.en.png)
 
 ---
 
