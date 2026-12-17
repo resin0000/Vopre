@@ -27,17 +27,73 @@ if NO_CONSOLE:
 
     subprocess.Popen.__init__ = _popen_hidden
 
+# 啟動畫面在另一個行程畫，只用標準庫才能馬上跳出來。
+# 玻璃質感是預先畫好的底圖（assets/splash_*.png），文字與進度條在上面即時畫。
+# 參數：專案資料夾、提示文字
 SPLASH_CODE = """
-import sys
+import ctypes, json, os, sys, time
 import tkinter as tk
+
+home, message = sys.argv[1], sys.argv[2]
+try:
+    ctypes.windll.shcore.SetProcessDpiAwareness(1)  # 高縮放下不模糊
+except Exception:
+    pass
+try:
+    with open(os.path.join(home, 'ui_settings.json'), encoding='utf-8') as f:
+        dark = json.load(f).get('theme') == 'dark'
+except Exception:
+    dark = False
+
 root = tk.Tk()
+root.withdraw()
+dpi = root.winfo_fpixels('1i') / 96 * 100
+scale = min((100, 125, 150, 200), key=lambda s: abs(s - dpi))
+k = scale / 100
+px = lambda v: round(v * k)
+w, h = px(420), px(180)
 root.overrideredirect(True)
 root.attributes('-topmost', True)
-w, h = 360, 130
 root.geometry(f'{w}x{h}+{(root.winfo_screenwidth() - w) // 2}+{(root.winfo_screenheight() - h) // 2}')
-root.configure(bg='#F4F3EE', highlightthickness=2, highlightbackground='#C2410C')
-tk.Label(root, text='EasyCover', font=('Segoe UI', 22, 'bold'), bg='#F4F3EE', fg='#141413').pack(pady=(24, 4))
-tk.Label(root, text=sys.argv[1], font=('Microsoft JhengHei UI', 11), bg='#F4F3EE', fg='#4A4944').pack()
+canvas = tk.Canvas(root, width=w, height=h, highlightthickness=0, bg='#0B1120' if dark else '#F1F4F9')
+canvas.pack()
+try:
+    image = tk.PhotoImage(file=os.path.join(home, 'assets', f"splash_{'dark' if dark else 'light'}_{scale}.png"))
+    canvas.create_image(0, 0, image=image, anchor='nw')
+except Exception:
+    pass  # 底圖遺失時仍顯示文字
+ink, sub, track = ('#F1F5F9', '#94A3B8', '#334155') if dark else ('#0F172A', '#475569', '#CBD3E1')
+canvas.create_text(px(112), px(53), text='EasyCover', anchor='w', fill=ink, font=('Segoe UI', -px(28), 'bold'))
+canvas.create_text(px(113), px(84), text=message, anchor='w', fill=sub, font=('Microsoft JhengHei UI', -px(13)))
+
+left, right, top, thick = px(45), px(375), px(126), px(6)
+canvas.create_line(left, top, right, top, width=thick, fill=track, capstyle='round')
+segments, length = 32, (right - left) * 0.42
+blue, orange = (37, 99, 235), (194, 65, 12)
+parts = []
+for i in range(segments):
+    color = '#%02x%02x%02x' % tuple(round(a + (b - a) * i / (segments - 1)) for a, b in zip(blue, orange))
+    parts.append(canvas.create_line(0, 0, 0, 0, width=thick, fill=color))
+started = time.perf_counter()
+
+def animate():
+    head = left - length + ((time.perf_counter() - started) / 1.4 % 1) * (right - left + length)
+    step = length / segments
+    for i, part in enumerate(parts):
+        x0 = max(left, min(right, head + i * step))
+        x1 = max(left, min(right, head + (i + 1) * step + 1))
+        canvas.coords(part, x0, top, x1, top)
+        canvas.itemconfigure(part, state='normal' if x1 > x0 else 'hidden')
+    root.after(16, animate)
+
+animate()
+root.deiconify()
+root.update_idletasks()
+try:  # Windows 11 圓角
+    hwnd = ctypes.windll.user32.GetParent(root.winfo_id())
+    ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(ctypes.c_int(2)), 4)
+except Exception:
+    pass
 root.after(120000, root.destroy)
 root.mainloop()
 """
@@ -69,7 +125,7 @@ def main():
     if NO_CONSOLE:
         sys.stdout.seek(0)
         sys.stdout.truncate()
-        splash = subprocess.Popen([sys.executable, "-c", SPLASH_CODE, tr("正在啟動，請稍候…")])
+        splash = subprocess.Popen([sys.executable, "-c", SPLASH_CODE, HOME, tr("正在啟動，請稍候…")])
 
     def close_splash():
         if splash is not None and splash.poll() is None:

@@ -149,7 +149,7 @@ EXPORT_FORMAT_CHOICES = [
     ("REAPER 專案檔 (.rpp)", "rpp"),
     ("MusicXML 樂譜 (.musicxml)", "musicxml"),
 ]
-DEFAULT_EXPORT_FORMATS = ["dawproject"]
+DEFAULT_EXPORT_FORMATS = []  # 預設不勾：不需要專案檔的人不用另外取消
 
 
 def get_basic_pitch_onnx_path():

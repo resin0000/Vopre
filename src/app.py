@@ -396,7 +396,7 @@ def _section(title):
 
 
 def _field_label(text):
-    return ui.label(text).classes("text-xs font-bold opacity-80")
+    return ui.label(text).classes("ec-field-label")
 
 
 class CardRadio:
@@ -411,8 +411,8 @@ class CardRadio:
             for key, title in options:
                 card = ui.column().classes("ec-choice-card items-center gap-0").props('tabindex="0" role="radio"')
                 with card:
-                    ui.label(title).classes("text-xs font-bold")
-                    self._tags[key] = ui.label(tr("需下載")).classes("ec-accent-text text-[10px]")
+                    ui.label(title).classes("ec-choice-title")
+                    self._tags[key] = ui.label(tr("需下載")).classes("ec-choice-tag ec-accent-text")
                 for event in ("click", "keydown.enter", "keydown.space.prevent"):
                     card.on(event, lambda _, k=key: self.click(k))
                 self._cards[key] = card
@@ -480,11 +480,11 @@ def index_page():
         with ui.column().classes("col-span-12 md:col-span-4 gap-2"):
             with ui.card().classes("ec-card w-full p-3 gap-2 flex-grow"):
                 with ui.tabs().classes("ec-tabs w-full").props("dense no-caps indicator-color=transparent") as tabs:
-                    tab_new = ui.tab("new", label=tr("新歌曲"), icon="library_music")
-                    tab_cached = ui.tab("cached", label=tr("已處理的歌曲"), icon="history")
+                    ui.tab("new", label=tr("新歌曲"), icon="library_music")
+                    ui.tab("cached", label=tr("已處理的歌曲"), icon="history")
 
-                with ui.tab_panels(tabs, value=tab_new).classes("w-full bg-transparent"):
-                    with ui.tab_panel(tab_new).classes("p-0 pt-2 gap-2"):
+                with ui.element("div").classes("ec-panels w-full") as panels:
+                    with ui.column().classes("ec-panel ec-panel-new w-full gap-2 pt-2"):
                         _field_label(tr("YouTube 連結"))
                         url_input = ui.input(placeholder="https://www.youtube.com/watch?v=...") \
                             .props("outlined dense clearable").classes("w-full")
@@ -499,16 +499,25 @@ def index_page():
 
                         reuse_in = ui.checkbox(tr("沿用上次的分軌"), value=True).props("dense")
 
-                    with ui.tab_panel(tab_cached).classes("p-0 pt-2 gap-2"):
+                    with ui.column().classes("ec-panel ec-panel-cached w-full gap-2 pt-2"):
                         songs = list_cached_songs()
                         song_select = ui.select(songs, value=songs[0] if songs else None, label=tr("選擇曲目")) \
                             .props("outlined dense").classes("w-full")
                         refresh_btn = ui.button(tr("重新整理"), icon="refresh", color=None) \
                             .props("flat no-caps").classes("ec-btn-secondary")
-                        ui.label(tr("不重新分軌，只重做 MIDI")).classes("text-xs opacity-70")
+                        ui.label(tr("不重新分軌，只重做 MIDI")).classes("ec-hint")
+
+                def show_panel(event):
+                    cached = event.value == "cached"
+                    for element in (tabs, panels):
+                        element.classes(add="is-cached" if cached else "", remove="" if cached else "is-cached")
+
+                tabs.on_value_change(show_panel)
+                tabs.value = "new"
 
                 with ui.column().classes("ec-subcard w-full px-3 py-2 gap-1"):
                     _section(tr("匯出格式"))
+                    ui.label(tr("不勾選也可以：仍會輸出分軌音檔與 MIDI")).classes("ec-hint")
                     format_boxes = {
                         key: ui.checkbox(tr(label), value=key in DEFAULT_EXPORT_FORMATS).props("dense").classes("text-xs")
                         for label, key in EXPORT_FORMAT_CHOICES
@@ -569,8 +578,8 @@ def index_page():
 
                 with ui.column().classes("w-full py-8 items-center text-center gap-2") as idle_box:
                     ui.icon("graphic_eq", size="42px").classes("ec-accent-text")
-                    ui.label(tr("尚未處理歌曲")).classes("text-base font-bold")
-                    ui.label(tr("貼上連結或上傳音檔即可開始")).classes("text-xs opacity-70")
+                    ui.label(tr("尚未處理歌曲")).classes("text-lg font-extrabold")
+                    ui.label(tr("貼上連結或上傳音檔即可開始")).classes("ec-hint")
 
                 with ui.column().classes("w-full gap-2") as progress_box:
                     with ui.column().classes("ec-subcard w-full p-5 items-center text-center"):
@@ -611,8 +620,8 @@ def index_page():
         dialog_text = ui.label().classes("text-sm")
         dialog_bar = ui.linear_progress(value=0, show_value=False).props("rounded size=10px")
         with ui.row().classes("w-full justify-end gap-2"):
-            dialog_cancel = ui.button(tr("取消"), color=None).props("flat no-caps").classes("ec-btn-secondary px-4")
-            dialog_ok = ui.button(tr("安裝"), color=None).props("unelevated no-caps").classes("ec-btn-primary px-6")
+            dialog_cancel = ui.button(tr("取消"), color=None).props("flat no-caps").classes("ec-btn-secondary ec-dialog-btn")
+            dialog_ok = ui.button(tr("安裝"), color=None).props("unelevated no-caps").classes("ec-btn-primary ec-dialog-btn")
     download = {"files": [], "running": False, "cancel": threading.Event(), "done": (0, 0)}
 
     def refresh_model_tags():
@@ -769,6 +778,19 @@ def index_page():
                     ui.audio(url).on("play", js_handler="(e) => document.querySelectorAll('audio')"
                                                         ".forEach(a => a !== e.target && a.pause())")
 
+    main_buttons = ((run_all_btn, "開始處理", "play_arrow"), (rerun_btn, "只重做 MIDI", "auto_fix_high"))
+
+    def show_button(button, label, icon):
+        if job.phase == "running" and label != "處理中…":
+            return  # 完成提示的計時器晚到時，不蓋掉新一輪的狀態
+        if button.text == tr(label):
+            return
+        button.text = tr(label)
+        button.props(f"icon={icon}")
+        # 兩個名稱輪流用，CSS 動畫才會重新播放
+        flip = "ec-fade-a" not in button.classes
+        button.classes(add="ec-fade-a" if flip else "ec-fade-b", remove="ec-fade-b" if flip else "ec-fade-a")
+
     def sync():
         running = job.phase == "running"
         if running:
@@ -795,8 +817,16 @@ def index_page():
         cancelled_box.set_visibility(job.phase == "cancelled")
         error_box.set_visibility(job.phase == "error")
         result_box.set_visibility(job.phase == "done")
-        for button in (run_all_btn, rerun_btn):
+        finished = job.phase == "done" and not first_render
+        for button, label, icon in main_buttons:
             button.set_enabled(not running)
+            if running:
+                show_button(button, "處理中…", "hourglass_top")
+            elif finished:
+                show_button(button, "處理完成", "check")
+                ui.timer(1.6, lambda b=button, t=label, i=icon: show_button(b, t, i), once=True)
+            else:
+                show_button(button, label, icon)
         players.clear()  # 重新處理時停止試聽
         cancelled_label.text = job.message
         error_md.content = job.message if job.phase == "error" else ""

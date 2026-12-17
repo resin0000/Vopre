@@ -92,6 +92,7 @@ html, body {
   background-attachment: fixed !important;
   color: var(--ec-ink) !important;
   font-family: var(--ec-sans) !important;
+  font-weight: 600;
   transition: background-color 220ms cubic-bezier(0.22, 1, 0.36, 1), color 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 body.body--dark {
@@ -152,14 +153,15 @@ body.body--dark {
   fill: var(--ec-logo-fill);
 }
 .ec-brand-title {
-  font-size: 22px;
+  font-size: 26px;
   font-weight: 900;
   letter-spacing: -0.04em;
   line-height: 1;
   color: var(--ec-ink);
 }
 .ec-brand-sub {
-  font-size: 11.5px;
+  font-size: 13px;
+  font-weight: 600;
   color: var(--ec-muted);
   margin-top: 2px;
 }
@@ -170,7 +172,8 @@ body.body--dark {
   gap: 10px;
   border-top: 1px solid var(--ec-border);
   padding-top: 6px;
-  font-size: 11.5px;
+  font-size: 12.5px;
+  font-weight: 700;
   font-family: var(--ec-mono);
   color: var(--ec-ink-2);
 }
@@ -192,8 +195,8 @@ body.body--dark {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 12px;
-  font-weight: 700;
+  font-size: 13.5px;
+  font-weight: 800;
   color: var(--ec-ink);
   border-bottom: 1px solid var(--ec-border-strong);
   min-height: 28px;
@@ -245,12 +248,12 @@ body.body--dark .ec-subcard {
   border: 1px solid rgba(255, 255, 255, 0.12) !important;
 }
 .ec-section-label {
-  font-family: var(--ec-mono);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
+  font-family: var(--ec-sans);
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
   text-transform: uppercase;
-  color: var(--ec-muted);
+  color: var(--ec-ink);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -270,9 +273,12 @@ body.body--dark .ec-subcard {
   border: 1.5px solid rgba(148, 163, 184, 0.30);
   border-radius: 10px;
   padding: 7px 10px;
+  position: relative;
+  min-height: 56px;
+  justify-content: center;
   cursor: pointer;
   opacity: 0.72;
-  transition: opacity 180ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms cubic-bezier(0.22, 1, 0.36, 1), background-color 180ms cubic-bezier(0.22, 1, 0.36, 1), transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 180ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms cubic-bezier(0.22, 1, 0.36, 1), background-color 180ms cubic-bezier(0.22, 1, 0.36, 1), transform 450ms var(--ec-spring);
   user-select: none;
 }
 body.body--dark .ec-choice-card {
@@ -283,6 +289,25 @@ body.body--dark .ec-choice-card {
   opacity: 0.95;
   border-color: var(--ec-ink-2);
   transform: translateY(-1px);
+}
+.ec-choice-card:active {
+  transform: scale(0.96);
+  transition-duration: 70ms;
+}
+.ec-choice-title {
+  font-size: 14.5px;
+  font-weight: 800;
+}
+/* 「需下載」貼在底部、不佔版面：每張卡的標題同一高度 */
+.ec-choice-tag {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 5px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
 }
 .ec-choice-card:focus-visible {
   opacity: 1;
@@ -300,7 +325,7 @@ body.body--dark .ec-choice-card {
   background: var(--ec-accent) !important;
   color: #FFFFFF !important;
   font-weight: 800 !important;
-  font-size: 15px !important;
+  font-size: 17px !important;
   letter-spacing: 0.04em;
   border-radius: 12px !important;
   height: 54px !important;
@@ -308,6 +333,28 @@ body.body--dark .ec-choice-card {
 }
 .ec-btn-primary:hover:not(:disabled) {
   background: var(--ec-accent-hover) !important;
+}
+/* 按鈕回饋：滑過浮起、按下下沉、放開回彈 */
+.ec-btn-primary, .ec-btn-secondary, .ec-btn-danger-outline {
+  transition: transform 450ms var(--ec-spring), box-shadow 250ms, background-color 250ms, opacity 200ms !important;
+}
+.ec-btn-primary:hover:not(.disabled), .ec-btn-secondary:hover:not(.disabled) {
+  transform: translateY(-2px);
+}
+.ec-btn-primary:active:not(.disabled), .ec-btn-secondary:active:not(.disabled), .ec-btn-danger-outline:active:not(.disabled) {
+  transform: scale(0.96);
+  transition-duration: 70ms !important;
+}
+.ec-fade-a .q-btn__content { animation: ec-fade-a 300ms ease-out; }
+.ec-fade-b .q-btn__content { animation: ec-fade-b 300ms ease-out; }
+@keyframes ec-fade-a { from { opacity: 0; transform: translateY(6px); } }
+@keyframes ec-fade-b { from { opacity: 0; transform: translateY(6px); } }
+/* 下載提示的兩顆按鈕同尺寸 */
+.ec-dialog-btn {
+  width: 112px;
+  height: 44px !important;
+  font-size: 14px !important;
+  font-weight: 800 !important;
 }
 .ec-btn-secondary {
   background: var(--ec-surface-elev) !important;
@@ -333,17 +380,35 @@ body.body--dark .ec-choice-card {
   border-radius: 10px;
   padding: 3px;
 }
+/* 選中的底塊用虛擬元素做，切換時滑過去 */
+.ec-tabs .q-tabs__content { position: relative; }
+.ec-tabs .q-tabs__content::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 50%;
+  border-radius: 7px;
+  background: var(--ec-surface-elev);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+  transition: transform 420ms var(--ec-spring);
+}
+.ec-tabs.is-cached .q-tabs__content::before { transform: translateX(100%); }
 .ec-tabs .q-tab {
   flex: 1 1 0 !important;
   border-radius: 7px;
   min-height: 28px !important;
   padding: 2px 8px !important;
-  font-size: 12.5px !important;
-  font-weight: 700;
+  font-size: 14px !important;
+  font-weight: 800;
   color: var(--ec-muted);
 }
+.ec-tabs .q-tab__label { font-size: 14px; font-weight: 800; }
 .ec-tabs .q-tab__content {
   flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  white-space: nowrap;
   gap: 5px;
 }
 .ec-tabs .q-tab__icon {
@@ -351,10 +416,19 @@ body.body--dark .ec-choice-card {
   margin-bottom: 0 !important;
 }
 .ec-tabs .q-tab--active {
-  background: var(--ec-surface-elev);
   color: var(--ec-ink) !important;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
 }
+/* 分頁內容疊在同一格：卡片高度取較高者，切換時左右淡入 */
+.ec-panels { display: grid; }
+.ec-panel {
+  grid-area: 1 / 1;
+  min-width: 0;
+  align-content: flex-start;
+  transition: opacity 220ms, transform 380ms cubic-bezier(0.2, 0.8, 0.2, 1), visibility 220ms;
+}
+.ec-panel-cached, .ec-panels.is-cached .ec-panel-new { opacity: 0; visibility: hidden; transform: translateX(22px); }
+.ec-panels.is-cached .ec-panel-new { transform: translateX(-22px); }
+.ec-panels.is-cached .ec-panel-cached { opacity: 1; visibility: visible; transform: none; }
 .ec-tabs .q-tabs__arrow { display: none; }
 
 /* KPI 格 */
@@ -362,7 +436,7 @@ body.body--dark .ec-choice-card {
   background: var(--ec-surface-elev);
   border: 1px solid var(--ec-border);
   border-radius: 9px;
-  padding: 9px 11px;
+  padding: 6px 7px;
 }
 .ec-kpi-label {
   font-family: var(--ec-mono);
@@ -461,6 +535,13 @@ body.body--dark .ec-choice-card {
   }
 }
 
+/* 窄視窗：分頁與結果數字不折行、不截字 */
+@media (max-width: 1100px) {
+  .ec-tabs .q-tab__icon { display: none; }
+  .ec-tabs .q-tab__label { font-size: 13px; }
+  .ec-kpi .ec-kpi-val { font-size: 11.5px !important; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     transition: none !important;
@@ -468,8 +549,14 @@ body.body--dark .ec-choice-card {
   }
 }
 
+/* 字重：欄位標題要有份量，次要說明只稍微加深 */
+.ec-field-label { font-size: 13.5px; font-weight: 800; }
+.ec-hint { font-size: 12.5px; font-weight: 600; opacity: 0.82; }
+.ec-card .q-checkbox__label, .ec-card .q-toggle__label { font-size: 13px; font-weight: 600; }
+.q-field__native { font-weight: 600; }
+
 /* 文字對比（WCAG AA）：淺色的次要文字加深，深色的橘色文字提亮 */
-:root { --ec-muted: #475569; --ec-accent-text: #9A3412; }
+:root { --ec-spring: cubic-bezier(0.34, 1.6, 0.5, 1); --ec-muted: #475569; --ec-accent-text: #9A3412; }
 body.body--dark { --ec-muted: #94A3B8; --ec-accent-text: #FB923C; }
 .ec-accent-text, .ec-track-num { color: var(--ec-accent-text); }
 .ec-btn-primary:disabled, .ec-btn-primary.disabled { opacity: 0.55 !important; }
