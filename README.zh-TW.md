@@ -20,7 +20,8 @@
 - **模型隨選安裝**：尚未安裝的選項會標示「需下載」，點選後確認大小即可下載，可取消、可重試。
 - **桌面視窗**：雙擊即開，不需要瀏覽器；左欄放來源與匯出格式、中欄放分軌與 MIDI 設定、右欄看進度與結果。
 - **兩種流程**：「新歌曲」（YouTube 連結或本機 WAV／FLAC／MP3）與「已處理的歌曲」（只重做 MIDI）。
-- **三軌試聽**：處理完直接試聽伴奏、主唱、和聲（一次只播一軌），再下載 `.zip`。
+- **三種品質方案**：輕量、平衡、最高精度，一對一搭配分軌模型與 GAME 主唱轉譜模型大小（Small / Medium / Large）。
+- **三軌試聽**：處理完直接試聽伴奏、主唱、和聲，再下載 `.zip`。
 - **安全取消**：按「取消處理」後，目前步驟做完就停止；已完成的分軌快取會保留。
 - **淺色／深色主題**：右上角切換，下次啟動沿用（存在 `ui_settings.json`）。
 - **智慧樂譜量化與選配歌詞對齊**：全域 DP 節拍階梯對齊、支援匯出含 10 ms 音高曲線與多聲部和聲的 `.ustx` / `.svp` / `.vsqx`，並提供輕量 ONNX 中／日文歌詞辨識與同音連唱切分。
@@ -40,22 +41,12 @@
 
 以 RTX 4070 Ti 的電腦、快速版模型實測（高品質約 2 倍多），其他電腦會不同。RTX 50 系列尚未實測。
 
-### 安裝精靈
-
-到 [Releases](https://github.com/resin0000/Vopre/releases/latest) 下載 `Vopre_Setup.exe`，執行後選擇語言，照畫面操作。它會把 Python、AI 套件、FFmpeg 與基本模型下載到自己的資料夾並建立捷徑，不需要系統管理員權限（需要網路與數 GB 硬碟空間）。
-
-要自己建置安裝檔，請先安裝 [Inno Setup](https://jrsoftware.org/isinfo.php) 6.4 以上，再執行 `powershell -ExecutionPolicy Bypass -File installer\build.ps1`，成品在 `installer\build\`。安裝檔沒有數位簽章，Windows 可能跳出藍色警告，按「其他資訊」→「仍要執行」。
-
-### 更新
-
-程式啟動時會向 GitHub 查詢有沒有新版本。有的話右上角會出現按鈕，按下去打開下載頁。程式不會自動下載或安裝任何東西。更新時執行新的安裝檔即可，語言、顯卡版或 CPU 版、安裝位置都會沿用。
-
 ### 從原始碼資料夾安裝
 
 為了縮小專案體積，本專案不含 `venv\`、`models\` 大型權重與 `outputs\`。直接雙擊 **`scripts\安裝Vopre.bat`** 即可自動完成所有環境與模型建置：
 1. 自動檢查並透過 `winget` 安裝 **Python 3.11** 與 **FFmpeg**。
-2. 自動偵測是否有 NVIDIA 顯示卡，建立 `venv\` 並安裝對應版本的 PyTorch、ONNX Runtime 與全部相依套件。
-3. 啟動互動式模型下載精靈（`setup_wizard.py`），一鍵選擇 **效能版（MDX + GAME Small，全套約 450 MB）** 或 **品質版（RoFormer + GAME Large，全套約 1.4 GB）**，也可自訂個別模型。
+2. 偵測硬體並建立 `venv\`，安裝對應版本的 PyTorch、ONNX Runtime 與全部相依套件。
+3. 啟動互動式模型下載精靈（`setup_wizard.py`），選擇 **輕量版 (`fast`)**、**平衡版 (`balanced`)** 或 **最高精度版 (`quality`)**，也可自訂個別模型。
 4. 完成後雙擊桌面的 **Vopre** 捷徑（或 `scripts\啟動Vopre.bat`），就像一般軟體一樣開啟視窗，不會出現終端機。啟動失敗時的訊息記在 `vopre.log`。
 
 > 視窗使用系統的 Microsoft Edge WebView2（Windows 11 內建）。
@@ -78,21 +69,26 @@ python -m venv venv
 .\venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 
-# PyTorch 與 ONNX Runtime（依顯卡二選一）
-# 【A. 有 NVIDIA GPU（推薦）】
+# PyTorch 與 ONNX Runtime（依硬體三選一）
+# 【A. 完整 NVIDIA GPU（支援 BS-RoFormer 最高精度）】
 pip install torch==2.7.1 torchaudio==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu128
 pip install onnxruntime-gpu==1.24.4
+
+# 【C. 輕量全顯卡 DirectML（免 CUDA，N 卡／AMD／Intel 皆可跑平衡／輕量 ONNX）】
+pip install torch==2.7.1 torchaudio==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cpu
+pip install onnxruntime-directml
+
 # 【B. 純 CPU（非常慢，分離一首歌可能要數十分鐘）】
-pip install torch torchaudio torchvision --index-url https://download.pytorch.org/whl/cpu
+pip install torch==2.7.1 torchaudio==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cpu
 pip install onnxruntime
 
 # 其餘套件
 pip install -r requirements.txt
 
 # 分軌與轉譜核心（加 --no-deps 避免 Windows 編譯 diffq 與拉入 tensorflow）
-pip install --no-deps audio-separator basic-pitch
+pip install --no-deps audio-separator==0.49.1 basic-pitch==0.4.0
 
-# 有 NVIDIA GPU 時：swift-f0 會帶入 CPU 版 onnxruntime，需換回 GPU 版
+# 使用 NVIDIA GPU [A] 時：swift-f0 會帶入 CPU 版 onnxruntime，需換回 GPU 版
 pip uninstall -y onnxruntime
 pip install --force-reinstall --no-deps onnxruntime-gpu==1.24.4
 ```
@@ -101,37 +97,36 @@ pip install --force-reinstall --no-deps onnxruntime-gpu==1.24.4
 
 ### 3. 模型（全自動下載，也支援離線手動放置）
 
-#### (1) 主唱轉 MIDI：GAME ONNX（可於介面自由切換 Small / Medium / Large）
-- 介面上可直接選擇 **Small（~44 MB，輕量快速）**、**Medium（~171 MB，均衡推薦）** 或 **Large（~345 MB，最高精度）**；發行包若未預先附帶模型，首次執行時會**自動從官方 GitHub Releases 下載並解壓**至 `models\`（預設 Small，若有本機已安裝的模型則自動沿用）。
-- 若需離線安裝，可至 https://github.com/openvpi/GAME/releases 手動下載對應壓縮檔並解壓至 `models\GAME-1.0.3-{small|medium|large}-onnx\`。
+#### (1) 三種品質方案（首次執行自動下載，也可離線手動放置）
+在介面的「處理品質」直接挑選 **輕量**、**平衡** 或 **最高精度**（一對一搭配分軌與 [GAME](https://github.com/openvpi/GAME) 主唱轉譜模型）；首次使用某個方案時會提示大小並自動下載至 `models\`：
 
-#### (2) 分離、去混響、拍點偵測（支援效能版／品質版切換，首次執行自動下載）
-可於介面或安裝精靈選擇 **效能版（約 120 MB，輕量快速）** 或 **品質版（約 0.8 GB，頂規精度）**，首次處理歌曲時會自動下載到 `models\`：
+| 用途 | 輕量版 | 平衡版（推薦 ONNX） | 最高精度版 |
+|---|---|---|---|
+| 第一階段：全人聲／伴奏 | `Kim_Vocal_2.onnx` (~67 MB) | `UVR-MDX-NET-Voc_FT.onnx` (~67 MB) | `model_bs_roformer_ep_317_sdr_12.9755.ckpt` (~610 MB) |
+| 第二階段：主唱／和聲 | `UVR_MDXNET_KARA_2.onnx` (~53 MB) | `UVR_MDXNET_KARA_2.onnx` (~53 MB) | `bs_roformer_karaoke_anvuew.ckpt` (~204 MB) |
+| 主唱轉 MIDI（GAME ONNX） | `GAME Small` (~44 MB) | `GAME Medium` (~171 MB) | `GAME Large` (~345 MB) |
+| 去混響（只給主唱轉 MIDI 用） | `UVR-DeEcho-DeReverb.pth` (~213 MB)／DirectML 用 `Reverb_HQ_By_FoxJoy.onnx` (~67 MB) | 同左 | 同左 |
+| 拍點與小節偵測 | `beat_this-final0.ckpt` (~77 MB) | 同左 | 同左 |
 
-| 用途 | 效能版（MDX，預設普及） | 品質版（RoFormer，最高精度） |
-|---|---|---|
-| 第一階段：全人聲／伴奏 | `Kim_Vocal_2.onnx` (~67 MB) | `model_bs_roformer_ep_317_sdr_12.9755.ckpt` (~610 MB) |
-| 第二階段：主唱／和聲 | `UVR_MDXNET_KARA_2.onnx` (~53 MB) | `bs_roformer_karaoke_anvuew.ckpt` (~204 MB) |
-| 去混響（只給主唱轉 MIDI 用） | `UVR-DeEcho-DeReverb.pth` (~213 MB) | 同左 |
-| 拍點與小節偵測 | `beat_this-final0.ckpt` (~77 MB) | 同左 |
+- **選配歌詞對齊**：開啟後依語言下載 `TIFA`（~144 MB），搭配中文 `PinyinASR`（~168 MB）或日文 `RomajiASR` + `kashi-g2p`（共 ~303 MB）。
+- 若需離線安裝 GAME，可至 https://github.com/openvpi/GAME/releases 手動下載對應壓縮檔並解壓至 `models\GAME-1.0.3-{small|medium|large}-onnx\`。
 
 ### 4. 啟動
 雙擊 `scripts\啟動Vopre.bat`，或執行 `.\venv\Scripts\python.exe src\launcher.py` 開啟桌面視窗；改執行 `src/app.py` 則用瀏覽器開啟（除錯用）。
 
 ---
 
-## 分軌品質怎麼選
+## 處理品質怎麼選
 
-| | 快速 | 高品質 |
-|---|---|---|
-| 3 分鐘的歌（顯卡版） | 約 1 分鐘 | 約 2 分半 |
-| 模型大小 | 約 120 MB（安裝時附上） | 約 0.8 GB（第一次選用時下載） |
-| 伴奏 | 好 | 差不多 |
-| 主唱 | 有時混進和聲或雜音 | 比較乾淨 |
-| 和聲 | 容易偏小聲、缺漏 | 明顯比較完整 |
-| 適合 | 做伴奏、先試聽 | 扒和聲、用 MIDI 編曲 |
+| | 輕量 | 平衡 | 最高精度 |
+|---|---|---|---|
+| 模型總下載 | 約 165 MB | 約 290 MB | 約 1.1 GB |
+| 顯卡加速 | 全顯卡（ONNX） | 全顯卡（ONNX） | 分軌僅限 NVIDIA CUDA；ONNX 步驟全顯卡適用 |
+| 主唱與 MIDI | 適合快速試聽 | 純 ONNX 均衡推薦 | 分軌最乾淨、和聲與轉譜精度最高 |
+| 和聲 | 容易偏小聲、缺漏 | 適中 | 明顯比較完整 |
+| 適合 | 做伴奏、先試聽、CPU | 免裝 CUDA 的日常翻唱主力 | 扒和聲、追求最高 MIDI 精度 |
 
-時間是在 RTX 4070 Ti 上實測；音質差異是用一首歌比較的結果，不同歌曲會不一樣。CPU 版跑高品質的時間沒有量過，會慢很多。
+以 RTX 4070 Ti 實測，3 分鐘歌曲用輕量約 1 分鐘、最高精度約 2 分半；純 CPU 會慢很多。
 
 ---
 

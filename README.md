@@ -20,7 +20,8 @@ A desktop tool for cover songs. It splits a song into **instrumental, lead vocal
 - **Models on demand**: options marked “Download” show their size and install after you confirm. You can cancel or retry.
 - **Desktop window**: opens like any other app, no browser or terminal needed.
 - **Two ways to work**: a new song (YouTube link or local WAV / FLAC / MP3), or a processed song (redo the MIDI only).
-- **Preview the stems**: play instrumental, lead or harmony, one at a time, then download a `.zip`.
+- **Three quality presets**: Fast, Balanced, and Best quality directly pair vocal separation with matching GAME lead-transcription model size (Small / Medium / Large).
+- **Preview the stems**: play instrumental, lead or harmony, then download a `.zip`.
 - **Safe cancel**: processing stops after the current step, and finished stems stay cached.
 - **Light and dark themes**.
 - **Uses your GPU when you have one** (NVIDIA CUDA, or AMD / Intel Arc via Windows DirectML for ONNX models), otherwise the CPU. GPU use is limited to 80% and CPU use to 60%.
@@ -40,25 +41,9 @@ A desktop tool for cover songs. It splits a song into **instrumental, lead vocal
 
 Measured on an RTX 4070 Ti PC with the Fast models (High quality takes over twice as long); other computers will differ. RTX 50 series cards are untested.
 
-### Setup wizard
-
-Download `Vopre_Setup.exe` from [Releases](https://github.com/resin0000/Vopre/releases/latest), run it, pick a language, and follow the steps. It downloads Python, the AI packages, FFmpeg and the basic models into its own folder, then creates a shortcut. No administrator rights are needed.
-
-To build the installer yourself, install [Inno Setup](https://jrsoftware.org/isinfo.php) 6.4 or later and run:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File installer\build.ps1
-```
-
-The file appears in `installer\build\`. It is not code-signed, so Windows may show a blue SmartScreen warning: choose **More info → Run anyway**.
-
-### Updates
-
-When it starts, the app asks GitHub whether a newer version exists. If so, a button appears at the top right and opens the download page. Nothing is downloaded or installed automatically. To update, run the new setup file: your language, version choice and folder are remembered.
-
 ### From the source folder
 
-Double-click **`scripts\安裝Vopre.bat`** (the script messages are in Chinese). It installs Python 3.11 and FFmpeg through `winget`, creates `venv\`, and lets you pick which models to download. Then open **Vopre** from the desktop shortcut.
+Double-click **`scripts\安裝Vopre.bat`** (the script messages are in Chinese). It installs Python 3.11 and FFmpeg through `winget`, creates `venv\`, and lets you pick your compute backend and models to download. Then open **Vopre** from the desktop shortcut or `scripts\啟動Vopre.bat`.
 
 <details>
 <summary>Manual installation</summary>
@@ -70,17 +55,22 @@ python -m venv venv
 .\venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 
-# With an NVIDIA GPU (recommended)
+# [A] Full NVIDIA GPU (supports BS-RoFormer Best quality)
 pip install torch==2.7.1 torchaudio==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu128
 pip install onnxruntime-gpu==1.24.4
-# CPU only (much slower)
-# pip install torch torchaudio torchvision --index-url https://download.pytorch.org/whl/cpu
+
+# [C] Balanced DirectML GPU (NVIDIA / AMD / Intel ONNX acceleration, no CUDA runtime)
+# pip install torch==2.7.1 torchaudio==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cpu
+# pip install onnxruntime-directml
+
+# [B] CPU only (much slower)
+# pip install torch==2.7.1 torchaudio==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cpu
 # pip install onnxruntime
 
 pip install -r requirements.txt
-pip install --no-deps audio-separator basic-pitch
+pip install --no-deps audio-separator==0.49.1 basic-pitch==0.4.0
 
-# With an NVIDIA GPU: swift-f0 pulls in the CPU build of onnxruntime, so put the GPU build back
+# With an NVIDIA GPU [A]: swift-f0 pulls in the CPU build of onnxruntime, so put the GPU build back
 pip uninstall -y onnxruntime
 pip install --force-reinstall --no-deps onnxruntime-gpu==1.24.4
 
@@ -95,18 +85,17 @@ A macOS version is **planned**. It is not available yet.
 
 ---
 
-## Which separation quality?
+## Which quality preset?
 
-| | Fast | High quality |
-|---|---|---|
-| A 3-minute song (GPU) | about 1 minute | about 2.5 minutes |
-| Model size | about 120 MB (installed with the app) | about 0.8 GB (downloaded when first chosen) |
-| Instrumental | Good | About the same |
-| Lead vocal | Sometimes picks up harmony or noise | Cleaner |
-| Harmony | Often quiet or missing parts | Clearly more complete |
-| Best for | Instrumentals, quick previews | Picking out harmonies, arranging with MIDI |
+| | Fast | Balanced | Best quality |
+|---|---|---|---|
+| Model size | ~165 MB | ~290 MB | ~1.1 GB |
+| GPU acceleration | All GPUs (ONNX) | All GPUs (ONNX) | Separation: NVIDIA CUDA only (ONNX steps on any GPU) |
+| Lead vocal & MIDI | Good for quick previews | Clean pure-ONNX vocals + Medium GAME | Cleanest separation + Large GAME |
+| Harmony | Sometimes quiet or missing parts | Balanced | Clearly more complete |
+| Best for | Instrumentals, quick previews, CPU | Everyday cover use without CUDA | Picking out harmonies, highest MIDI accuracy |
 
-Times measured on an RTX 4070 Ti. The sound comparison is from one song; other songs will differ. High quality has not been timed on the CPU version and is much slower there.
+Measured on an RTX 4070 Ti: Fast takes ~1 minute for a 3-minute song, Best quality takes over twice as long. CPU-only execution is much slower.
 
 ---
 
@@ -129,14 +118,15 @@ All WAV and MIDI files start with the same short silence (less than one bar), so
 
 ## Models
 
-| Purpose | Fast | High quality |
-|---|---|---|
-| Vocals / instrumental | `Kim_Vocal_2.onnx` (~67 MB) | `model_bs_roformer_ep_317_sdr_12.9755.ckpt` (~610 MB) |
-| Lead / harmony | `UVR_MDXNET_KARA_2.onnx` (~53 MB) | `bs_roformer_karaoke_anvuew.ckpt` (~204 MB) |
-| De-reverb (for lead vocal MIDI only) | `UVR-DeEcho-DeReverb.pth` (~213 MB) | same |
-| Beat detection | `beat_this-final0.ckpt` (~77 MB) | same |
+| Purpose | Fast | Balanced | Best quality |
+|---|---|---|---|
+| Vocals / instrumental | `Kim_Vocal_2.onnx` (~67 MB) | `UVR-MDX-NET-Voc_FT.onnx` (~67 MB) | `model_bs_roformer_ep_317_sdr_12.9755.ckpt` (~610 MB) |
+| Lead / harmony | `UVR_MDXNET_KARA_2.onnx` (~53 MB) | `UVR_MDXNET_KARA_2.onnx` (~53 MB) | `bs_roformer_karaoke_anvuew.ckpt` (~204 MB) |
+| Lead vocal MIDI ([GAME](https://github.com/openvpi/GAME)) | `GAME Small` (~44 MB) | `GAME Medium` (~171 MB) | `GAME Large` (~345 MB) |
+| De-reverb (for lead vocal MIDI only) | `UVR-DeEcho-DeReverb.pth` (~213 MB) / `Reverb_HQ_By_FoxJoy.onnx` (~67 MB on DirectML) | same | same |
+| Beat detection | `beat_this-final0.ckpt` (~77 MB) | same | same |
 
-Lead vocal transcription uses [GAME](https://github.com/openvpi/GAME) in three sizes: Fast (~44 MB), Standard (~171 MB) and Precise (~345 MB). Harmony transcription uses Basic Pitch. Models are stored in `models\`.
+Harmony transcription uses Basic Pitch. Optional ZH/JA lyric alignment downloads `TIFA` (~144 MB) plus `PinyinASR` (~168 MB, ZH) or `RomajiASR` + `kashi-g2p` (~303 MB, JA). Models are stored in `models\`.
 
 ---
 
