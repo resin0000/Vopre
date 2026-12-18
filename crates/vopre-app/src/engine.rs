@@ -1,6 +1,7 @@
 //! The running sidecar plus what it told us at start (device, model catalog), and the data
 //! folder it works in. Shared read-only by the views; requests go through `sidecar`.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -51,7 +52,7 @@ impl Engine {
         &self.ready.data
     }
 
-    /// Model ids needed for these options that aren't installed yet.
+    /// Model ids a preset (Fast / Quality) needs that aren't installed yet.
     pub fn missing_for(&self, sep: SepMode, game: GameSize) -> Vec<String> {
         let ids = self.catalog.required(sep, None, game);
         self.missing(&ids)
@@ -87,6 +88,30 @@ impl Engine {
     pub fn log_path(&self) -> std::path::PathBuf {
         self.data().logs().join("sidecar.log")
     }
+}
+
+/// Download size of `ids` in bytes: the exact size where `known` has it (see
+/// `vopre_env::known_sizes`), else the catalog's approximate `size_mb`. Also returns how many
+/// of the models have no size at all.
+pub fn download_bytes(
+    catalog: &ModelCatalog,
+    ids: &[String],
+    known: &BTreeMap<String, u64>,
+) -> (u64, usize) {
+    let mut total = 0u64;
+    let mut unknown = 0usize;
+    for id in ids {
+        let approx = catalog
+            .models
+            .get(id)
+            .map(|m| u64::from(m.size_mb) * 1024 * 1024)
+            .filter(|b| *b > 0);
+        match known.get(id).copied().or(approx) {
+            Some(bytes) => total += bytes,
+            None => unknown += 1,
+        }
+    }
+    (total, unknown)
 }
 
 /// One line about the compute device, for the header.

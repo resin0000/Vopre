@@ -70,6 +70,218 @@ download:
     zh-TW: "%{done} / %{total} · %{percent}%"
     ja: "%{done} / %{total} · %{percent}%"
 
+models:
+  open:
+    en: "Models"
+    zh-TW: "模型庫"
+    ja: "モデル"
+  open_busy:
+    en: "Downloading models…"
+    zh-TW: "正在下載模型…"
+    ja: "モデルをダウンロード中…"
+  title:
+    en: "AI models"
+    zh-TW: "AI 模型庫"
+    ja: "AI モデル"
+  back:
+    en: "Back"
+    zh-TW: "返回"
+    ja: "戻る"
+  count:
+    en: "%{installed} of %{total} installed"
+    zh-TW: "已安裝 %{installed} / 共 %{total} 個"
+    ja: "%{total} 個中 %{installed} 個をインストール済み"
+  search:
+    en: "Search by name, architecture or stem"
+    zh-TW: "以名稱、架構或分軌搜尋"
+    ja: "名前・アーキテクチャ・ステムで検索"
+  search_label:
+    en: "Search models"
+    zh-TW: "搜尋模型"
+    ja: "モデルを検索"
+  step:
+    all:
+      en: "All"
+      zh-TW: "全部"
+      ja: "すべて"
+    vocals:
+      en: "Step 1: vocals"
+      zh-TW: "第 1 步：人聲"
+      ja: "ステップ 1：ボーカル"
+    karaoke:
+      en: "Step 2: lead and backing"
+      zh-TW: "第 2 步：主唱與和聲"
+      ja: "ステップ 2：メインとハモリ"
+    other:
+      en: "Other"
+      zh-TW: "其他"
+      ja: "その他"
+  installed_only:
+    en: "Installed only"
+    zh-TW: "只顯示已安裝"
+    ja: "インストール済みのみ"
+  col:
+    name:
+      en: "Name"
+      zh-TW: "名稱"
+      ja: "名前"
+    arch:
+      en: "Type"
+      zh-TW: "架構"
+      ja: "種類"
+    stems:
+      en: "Stems"
+      zh-TW: "分軌"
+      ja: "ステム"
+    sdr:
+      en: "Vocals SDR"
+      zh-TW: "人聲 SDR"
+      ja: "ボーカル SDR"
+    size:
+      en: "Size"
+      zh-TW: "大小"
+      ja: "サイズ"
+    status:
+      en: "Status"
+      zh-TW: "狀態"
+      ja: "状態"
+  preset:
+    fast:
+      en: "Fast preset"
+      zh-TW: "快速預設"
+      ja: "高速プリセット"
+    quality:
+      en: "High-quality preset"
+      zh-TW: "高品質預設"
+      ja: "高品質プリセット"
+  size:
+    unknown:
+      en: "Unknown"
+      zh-TW: "未知"
+      ja: "不明"
+  status:
+    installed:
+      en: "Installed"
+      zh-TW: "已安裝"
+      ja: "インストール済み"
+    not_installed:
+      en: "Not installed"
+      zh-TW: "未安裝"
+      ja: "未インストール"
+    downloading:
+      en: "Downloading"
+      zh-TW: "下載中"
+      ja: "ダウンロード中"
+    queued:
+      en: "Waiting"
+      zh-TW: "等待中"
+      ja: "待機中"
+    failed:
+      en: "Failed"
+      zh-TW: "下載失敗"
+      ja: "失敗"
+  empty:
+    title:
+      en: "No models listed"
+      zh-TW: "沒有可列出的模型"
+      ja: "モデルがありません"
+    body:
+      en: "The engine didn't list any separation models. Restart the app and try again."
+      zh-TW: "引擎沒有列出任何分軌模型，請重新啟動程式後再試。"
+      ja: "エンジンが分離モデルを返しませんでした。アプリを再起動してもう一度お試しください。"
+  no_match:
+    title:
+      en: "No models match"
+      zh-TW: "沒有符合的模型"
+      ja: "該当するモデルはありません"
+    body:
+      en: "Try other words or clear the filters."
+      zh-TW: "換個關鍵字，或清除篩選條件。"
+      ja: "別の言葉で探すか、絞り込みを解除してください。"
+  clear_filters:
+    en: "Clear filters"
+    zh-TW: "清除篩選"
+    ja: "絞り込みを解除"
+  blocked_by_job:
+    en: "A job is running. Downloading and deleting models is available when it finishes."
+    zh-TW: "正在處理歌曲，完成後才能下載或刪除模型。"
+    ja: "処理を実行中です。終わるとモデルのダウンロード・削除ができます。"
+  selection:
+    none:
+      en: "Select the models to download"
+      zh-TW: "勾選要下載的模型"
+      ja: "ダウンロードするモデルを選んでください"
+    summary:
+      en: "%{count} selected · %{size}"
+      zh-TW: "已選 %{count} 個 · %{size}"
+      ja: "%{count} 個を選択 · %{size}"
+    summary_partial:
+      en: "%{count} selected · %{size} + %{unknown} of unknown size"
+      zh-TW: "已選 %{count} 個 · %{size}，另有 %{unknown} 個大小未知"
+      ja: "%{count} 個を選択 · %{size}（ほか %{unknown} 個はサイズ不明）"
+    summary_unknown:
+      en: "%{count} selected · size unknown"
+      zh-TW: "已選 %{count} 個 · 大小未知"
+      ja: "%{count} 個を選択 · サイズ不明"
+    clear:
+      en: "Clear selection"
+      zh-TW: "取消全部勾選"
+      ja: "選択を解除"
+  download:
+    button:
+      en: "Download"
+      zh-TW: "下載"
+      ja: "ダウンロード"
+    title:
+      en: "Downloading models"
+      zh-TW: "正在下載模型"
+      ja: "モデルをダウンロードしています"
+    progress:
+      en: "%{done} of %{total} models"
+      zh-TW: "%{done} / %{total} 個模型"
+      ja: "%{total} 個中 %{done} 個"
+    progress_bytes:
+      en: "%{done} of %{total} models · %{received} of %{size}"
+      zh-TW: "%{done} / %{total} 個模型 · %{received} / %{size}"
+      ja: "%{total} 個中 %{done} 個 · %{received} / %{size}"
+    cancelled:
+      en: "Download cancelled. Models that finished are kept."
+      zh-TW: "已取消下載，已完成的模型會保留。"
+      ja: "ダウンロードをキャンセルしました。完了したモデルは残ります。"
+    failed_title:
+      en: "Downloading the models failed"
+      zh-TW: "模型下載失敗"
+      ja: "モデルのダウンロードに失敗しました"
+    some_failed:
+      en: "%{count} model(s) couldn't be downloaded, including “%{name}”. They stay selected so you can retry."
+      zh-TW: "有 %{count} 個模型無法下載（包括「%{name}」），已保留勾選，可直接重試。"
+      ja: "「%{name}」など %{count} 個のモデルをダウンロードできませんでした。選択したままなので再試行できます。"
+  delete:
+    button:
+      en: "Delete…"
+      zh-TW: "刪除…"
+      ja: "削除…"
+    title:
+      en: "Delete “%{name}”?"
+      zh-TW: "要刪除「%{name}」嗎？"
+      ja: "「%{name}」を削除しますか？"
+    body:
+      en: "Its files (%{size}) are removed from the models folder. You can download it again at any time."
+      zh-TW: "會從模型資料夾移除它的檔案（%{size}），之後隨時可以再下載。"
+      ja: "モデルフォルダーからファイル（%{size}）を削除します。いつでも再ダウンロードできます。"
+    preset_note:
+      en: "The %{preset} uses it, so it will be downloaded again the next time you start a job with that setting."
+      zh-TW: "「%{preset}」會用到這個模型，下次用該設定開始處理時會再自動下載。"
+      ja: "「%{preset}」で使うモデルなので、その設定で次に処理を始めるときに再ダウンロードされます。"
+    confirm:
+      en: "Delete"
+      zh-TW: "刪除"
+      ja: "削除"
+    failed:
+      en: "Couldn't delete “%{name}”"
+      zh-TW: "無法刪除「%{name}」"
+      ja: "「%{name}」を削除できませんでした"
+
 first_run:
   title:
     en: "Choose where Vopre keeps its files"
@@ -375,6 +587,14 @@ job:
       en: "Cleaner harmony; takes over twice as long"
       zh-TW: "和聲分得比較乾淨，時間約 2 倍多"
       ja: "ハモリがよりきれいに。時間は 2 倍強"
+    custom:
+      en: "Custom"
+      zh-TW: "自訂"
+      ja: "カスタム"
+    custom_hint:
+      en: "Pick the two models yourself from the model library"
+      zh-TW: "從模型庫自行挑選兩個步驟的模型"
+      ja: "モデルライブラリから 2 つのモデルを自分で選ぶ"
   game:
     title:
       en: "Lead vocal transcription"
@@ -408,6 +628,47 @@ job:
     en: "Download · %{size}"
     zh-TW: "需下載 · %{size}"
     ja: "要ダウンロード · %{size}"
+  needs_download_unknown:
+    en: "Needs download"
+    zh-TW: "需下載"
+    ja: "要ダウンロード"
+  custom:
+    vocals:
+      en: "Step 1 · Vocals and instrumental"
+      zh-TW: "第 1 步 · 分離人聲與伴奏"
+      ja: "ステップ 1 · ボーカルと伴奏"
+    karaoke:
+      en: "Step 2 · Lead and backing vocals"
+      zh-TW: "第 2 步 · 分開主唱與和聲"
+      ja: "ステップ 2 · メインとハモリ"
+    choose:
+      en: "Choose a model"
+      zh-TW: "選擇模型"
+      ja: "モデルを選択"
+    none_installed:
+      en: "No model for this step is downloaded yet"
+      zh-TW: "這一步還沒有已下載的模型"
+      ja: "このステップのモデルはまだありません"
+    browse:
+      en: "Browse models…"
+      zh-TW: "瀏覽模型…"
+      ja: "モデルを探す…"
+    manage:
+      en: "Manage models…"
+      zh-TW: "管理模型…"
+      ja: "モデルを管理…"
+    not_downloaded:
+      en: "%{name} (not downloaded)"
+      zh-TW: "%{name}（尚未下載）"
+      ja: "%{name}（未ダウンロード）"
+    need_both:
+      en: "Choose a model for both steps of custom separation"
+      zh-TW: "請為自訂分軌的兩個步驟各選一個模型"
+      ja: "カスタム分離の両ステップでモデルを選んでください"
+  blocked_by_library:
+    en: "Models are being downloaded or removed. Start is available when that finishes."
+    zh-TW: "正在下載或刪除模型，完成後才能開始處理。"
+    ja: "モデルをダウンロード・削除しています。終わると開始できます。"
   midi:
     title:
       en: "Vocal MIDI"
@@ -485,6 +746,10 @@ job:
     en: "About %{size} of models will be downloaded first."
     zh-TW: "開始前會先下載約 %{size} 的模型。"
     ja: "開始前に約 %{size} のモデルをダウンロードします。"
+  download_first_unknown:
+    en: "Some models will be downloaded first."
+    zh-TW: "開始前會先下載部分模型。"
+    ja: "開始前にいくつかのモデルをダウンロードします。"
   idle:
     title:
       en: "Nothing processed yet"
@@ -515,6 +780,10 @@ job:
       en: "These options need %{count} more models (about %{size}). Processing starts right after."
       zh-TW: "這組設定還需要 %{count} 個模型（約 %{size}），下載完會直接開始處理。"
       ja: "この設定にはあと %{count} 個のモデル（約 %{size}）が必要です。終わるとすぐ処理を始めます。"
+    body_unknown:
+      en: "These options need %{count} more models. Processing starts right after."
+      zh-TW: "這組設定還需要 %{count} 個模型，下載完會直接開始處理。"
+      ja: "この設定にはあと %{count} 個のモデルが必要です。終わるとすぐ処理を始めます。"
   download_failed:
     en: "Downloading the models failed. Check your internet connection and try again."
     zh-TW: "模型下載失敗，請確認網路連線後重試。"

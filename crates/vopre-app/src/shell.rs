@@ -23,10 +23,12 @@ use vopre_protocol::{DeviceStatus, Language, LanguageParams, Notification, SetLa
 use vopre_sidecar::Event;
 
 use crate::Launch;
+use crate::activity::Activity;
 use crate::engine::{self, Engine};
 use crate::first_run::{FirstRunEvent, FirstRunView};
 use crate::job::{JobEvent, JobView};
 use crate::locale;
+use crate::models::{ModelsEvent, ModelsView};
 use crate::settings::{Settings, ThemeChoice};
 use crate::setup::{SetupEvent, SetupView};
 
@@ -48,8 +50,14 @@ pub struct AppShell {
     engine: Option<Arc<Engine>>,
     /// The engine process ended while the app was running.
     engine_stopped: bool,
+    /// What the job screen and the model library are doing (one per running engine).
+    activity: Option<Entity<Activity>>,
+    /// The model library, kept while the engine runs so its download survives going back.
+    models: Option<Entity<ModelsView>>,
+    showing_models: bool,
     language_select: Entity<SelectState<Vec<SharedString>>>,
     _screen_subscription: Option<Subscription>,
+    _engine_subscriptions: Vec<Subscription>,
     _subscriptions: Vec<Subscription>,
     _event_pump: Option<Task<()>>,
     _save: Option<Task<()>>,
@@ -102,8 +110,12 @@ impl AppShell {
             data_root: None,
             engine: None,
             engine_stopped: false,
+            activity: None,
+            models: None,
+            showing_models: false,
             language_select,
             _screen_subscription: None,
+            _engine_subscriptions: Vec::new(),
             _subscriptions: vec![sub],
             _event_pump: None,
             _save: None,
@@ -191,23 +203,76 @@ impl AppShell {
         self.engine = Some(engine.clone());
         self.engine_stopped = false;
         self.start_event_pump(events, cx);
+        let activity = cx.new(|_| Activity::default());
+        self._engine_subscriptions = vec![cx.observe(&activity, |_, _, cx| cx.notify())];
+        self.activity = Some(activity.clone());
         let options = self.settings.job.clone();
-        let view = cx.new(|cx| JobView::new(engine, options, window, cx));
+        let view = cx.new(|cx| JobView::new(engine, options, activity, window, cx));
         self._screen_subscription = Some(cx.subscribe_in(
             &view,
             window,
-            |this, _, event: &JobEvent, _, cx| match event {
+            |this, _, event: &JobEvent, window, cx| match event {
                 JobEvent::OptionsChanged(options) => {
                     this.settings.job = options.clone();
                     this.save_settings_later(cx);
                 }
+                JobEvent::OpenModels(step) => this.open_models(*step, window, cx),
             },
         ));
         self.screen = Screen::Job(view);
         cx.notify();
     }
 
+    /// Show the model library (created on first use), optionally filtered to a step.
+    fn open_models(
+        &mut self,
+        step: Option<vopre_protocol::SepStep>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (Some(engine), Some(activity)) = (self.engine.clone(), self.activity.clone()) else {
+            return;
+        };
+        if !matches!(self.screen, Screen::Job(_)) {
+            return;
+        }
+        let models = match &self.models {
+            Some(models) => models.clone(),
+            None => {
+                let models = cx.new(|cx| ModelsView::new(engine, activity, window, cx));
+                self._engine_subscriptions.push(cx.subscribe_in(
+                    &models,
+                    window,
+                    |this, _, event: &ModelsEvent, window, cx| match event {
+                        ModelsEvent::Back => this.close_models(window, cx),
+                    },
+                ));
+                self.models = Some(models.clone());
+                models
+            }
+        };
+        models.update(cx, |m, cx| m.show(step, window, cx));
+        self.showing_models = true;
+        cx.notify();
+    }
+
+    fn close_models(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(models) = &self.models {
+            models.update(cx, |m, _| m.hide());
+        }
+        self.showing_models = false;
+        if let Screen::Job(job) = &self.screen {
+            job.update(cx, |job, cx| job.focus(window, cx));
+        }
+        cx.notify();
+    }
+
     fn stop_engine(&mut self) {
+        // Dropping the library cancels its download and size lookups.
+        self.models = None;
+        self.showing_models = false;
+        self.activity = None;
+        self._engine_subscriptions.clear();
         self._event_pump = None;
         if let Some(engine) = self.engine.take() {
             engine.sidecar.kill();
@@ -348,6 +413,27 @@ impl AppShell {
                 h_flex()
                     .gap_2()
                     .flex_none()
+                    .when(
+                        matches!(self.screen, Screen::Job(_)) && !self.showing_models,
+                        |el| {
+                            let busy = self
+                                .activity
+                                .as_ref()
+                                .is_some_and(|a| a.read(cx).is_library_busy());
+                            el.child(
+                                Button::new("open-models")
+                                    .ghost()
+                                    .small()
+                                    .icon(IconName::HardDrive)
+                                    .label(t!("models.open"))
+                                    .loading(busy)
+                                    .when(busy, |b| b.tooltip(t!("models.open_busy")))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.open_models(None, window, cx)
+                                    })),
+                            )
+                        },
+                    )
                     .child(
                         div().w(rems(9.)).child(
                             Select::new(&self.language_select)
@@ -411,7 +497,10 @@ impl Render for AppShell {
             Screen::Blank => div().into_any_element(),
             Screen::FirstRun(view) => view.clone().into_any_element(),
             Screen::Setup(view) => view.clone().into_any_element(),
-            Screen::Job(view) => view.clone().into_any_element(),
+            Screen::Job(view) => match (&self.models, self.showing_models) {
+                (Some(models), true) => models.clone().into_any_element(),
+                _ => view.clone().into_any_element(),
+            },
         };
         let stopped = self.engine_stopped && matches!(self.screen, Screen::Job(_));
         v_flex()

@@ -4,7 +4,8 @@
 //! AppShell (one window)  ── header: device, language, theme
 //!   ├─ FirstRunView      no saved data folder yet
 //!   ├─ SetupView         uv / FFmpeg / Python env → start the sidecar → default models
-//!   └─ JobView           source + options → job.run → result
+//!   ├─ JobView           source + options → job.run → result
+//!   └─ ModelsView        model library: search, download, delete (opened from JobView)
 //! ```
 //!
 //! Debug flags: `--data-dir <path>` uses a folder without saving it; `--dev` (or the
@@ -14,6 +15,7 @@
 
 rust_i18n::i18n!("locales", fallback = "en");
 
+mod activity;
 mod download_progress;
 mod engine;
 mod first_run;
@@ -21,6 +23,8 @@ mod first_run;
 mod i18n_check;
 mod job;
 mod locale;
+mod model_query;
+mod models;
 mod settings;
 mod setup;
 mod shell;
@@ -33,7 +37,7 @@ use std::path::PathBuf;
 use gpui_kit::*;
 use vopre_env::SourceMode;
 
-actions!(vopre, [Quit, Confirm, StartJob, CancelJob]);
+actions!(vopre, [Quit, Confirm, StartJob, CancelJob, GoBack]);
 
 /// How this run was launched.
 #[derive(Debug, Clone)]
@@ -90,6 +94,7 @@ fn main() {
             KeyBinding::new("enter", Confirm, Some("SetupView")),
             KeyBinding::new("ctrl-enter", StartJob, Some("JobView")),
             KeyBinding::new("escape", CancelJob, Some("JobView")),
+            KeyBinding::new("escape", GoBack, Some("ModelsView")),
             KeyBinding::new("ctrl-q", Quit, None),
         ]);
         cx.on_action(|_: &Quit, cx| cx.quit());

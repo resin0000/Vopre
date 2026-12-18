@@ -6,7 +6,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use vopre_protocol::{ExportFormat, GameSize, Language, SepMode};
+use vopre_protocol::{CustomSep, ExportFormat, GameSize, Language, SepMode};
 
 pub const FILE_NAME: &str = "settings.toml";
 
@@ -25,6 +25,12 @@ pub enum SepChoice {
     #[default]
     Fast,
     Quality,
+    /// The user's own two models ([`JobOptions::custom`]).
+    Custom,
+}
+
+impl SepChoice {
+    pub const ALL: [Self; 3] = [Self::Fast, Self::Quality, Self::Custom];
 }
 
 impl From<SepChoice> for SepMode {
@@ -32,7 +38,28 @@ impl From<SepChoice> for SepMode {
         match c {
             SepChoice::Fast => SepMode::Fast,
             SepChoice::Quality => SepMode::Quality,
+            SepChoice::Custom => SepMode::Custom,
         }
+    }
+}
+
+/// The two models of the Custom separation, by model id. Either may be unset.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CustomModels {
+    /// Step 1: song → vocals + instrumental.
+    pub vocals: Option<String>,
+    /// Step 2: vocals → lead + backing.
+    pub karaoke: Option<String>,
+}
+
+impl CustomModels {
+    /// Both models, when both are picked.
+    pub fn complete(&self) -> Option<CustomSep> {
+        Some(CustomSep {
+            vocals: self.vocals.clone().filter(|s| !s.is_empty())?,
+            karaoke: self.karaoke.clone().filter(|s| !s.is_empty())?,
+        })
     }
 }
 
@@ -65,6 +92,8 @@ impl From<GameChoice> for GameSize {
 #[serde(default)]
 pub struct JobOptions {
     pub sep: SepChoice,
+    /// Used when `sep` is Custom; kept when another choice is picked.
+    pub custom: CustomModels,
     pub game: GameChoice,
     pub auto_harmony: bool,
     pub harmony_voices: u32,
@@ -80,6 +109,7 @@ impl Default for JobOptions {
     fn default() -> Self {
         Self {
             sep: SepChoice::Fast,
+            custom: CustomModels::default(),
             game: GameChoice::Small,
             auto_harmony: true,
             harmony_voices: 1,
@@ -202,7 +232,11 @@ mod tests {
             language: Some("ja".into()),
             theme: ThemeChoice::Dark,
             job: JobOptions {
-                sep: SepChoice::Quality,
+                sep: SepChoice::Custom,
+                custom: CustomModels {
+                    vocals: Some("model_bs_roformer_ep_317_sdr_12.9755.ckpt".into()),
+                    karaoke: Some("UVR_MDXNET_KARA_2.onnx".into()),
+                },
                 game: GameChoice::Large,
                 auto_harmony: false,
                 harmony_voices: 3,
@@ -236,6 +270,58 @@ mod tests {
         std::fs::write(Settings::path(&dir), "this is = = not toml").unwrap();
         assert_eq!(Settings::load(&dir), Settings::default());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn files_from_before_custom_mode_still_load() {
+        let dir = temp_dir("old");
+        // Exactly what an earlier version wrote.
+        std::fs::write(
+            Settings::path(&dir),
+            "language = \"zh-TW\"\ntheme = \"dark\"\n\n[job]\nsep = \"quality\"\ngame = \"large\"\n\
+             auto_harmony = true\nharmony_voices = 1\nbpm = 0.0\nquantize = 0.0\n\
+             dawproject = true\nrpp = false\nmusicxml = false\nreuse_stems = false\n",
+        )
+        .unwrap();
+        let s = Settings::load(&dir);
+        assert_eq!(s.language(), Some(Language::ZhTw));
+        assert_eq!(s.job.sep, SepChoice::Quality);
+        assert_eq!(s.job.game, GameChoice::Large);
+        assert_eq!(s.job.custom, CustomModels::default());
+        assert!(!s.job.reuse_stems);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn custom_choice_with_one_model_round_trips() {
+        let dir = temp_dir("custom-partial");
+        let mut settings = Settings::default();
+        settings.job.sep = SepChoice::Custom;
+        settings.job.custom.karaoke = Some("kara.onnx".into());
+        settings.save(&dir).unwrap();
+        let loaded = Settings::load(&dir);
+        assert_eq!(loaded, settings);
+        assert_eq!(SepMode::from(loaded.job.sep), SepMode::Custom);
+        assert_eq!(loaded.job.custom.complete(), None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn custom_models_are_complete_only_with_both() {
+        let mut c = CustomModels::default();
+        assert_eq!(c.complete(), None);
+        c.vocals = Some("v.ckpt".into());
+        assert_eq!(c.complete(), None);
+        c.karaoke = Some(String::new());
+        assert_eq!(c.complete(), None);
+        c.karaoke = Some("k.onnx".into());
+        assert_eq!(
+            c.complete(),
+            Some(CustomSep {
+                vocals: "v.ckpt".into(),
+                karaoke: "k.onnx".into()
+            })
+        );
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! The main workspace: choose a source and options on the left, follow the job and see the
 //! result on the right.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -18,7 +18,7 @@ use gpui_kit::component::{
     progress::Progress,
     radio::{Radio, RadioGroup},
     scroll::ScrollableElement as _,
-    select::{Select, SelectEvent, SelectState},
+    select::{Select, SelectEvent, SelectItem, SelectState},
     slider::{Slider, SliderEvent, SliderState},
     spinner::Spinner,
     switch::Switch,
@@ -33,12 +33,13 @@ use rust_i18n::t;
 use vopre_env::CancelToken;
 use vopre_protocol::{
     Empty, JobProgress, JobResult, JobRun, JobRunParams, MidiSettings, ModelsMissing, SepMode,
-    Song, SongsList, Source, Stage, error_code,
+    SepStep, Song, SongsList, Source, Stage, error_code,
 };
 use vopre_sidecar::RequestId;
 
+use crate::activity::Activity;
 use crate::download_progress::DownloadProgress;
-use crate::engine::Engine;
+use crate::engine::{self, Engine};
 use crate::settings::{
     GameChoice, JobOptions, MAX_BPM, MAX_HARMONY_VOICES, MAX_QUANTIZE, SepChoice,
 };
@@ -51,6 +52,55 @@ const AUDIO_EXTENSIONS: [&str; 3] = ["wav", "flac", "mp3"];
 
 pub enum JobEvent {
     OptionsChanged(JobOptions),
+    /// Open the model library, pre-filtered to the models of a step.
+    OpenModels(Option<SepStep>),
+}
+
+/// A model in a Custom-mode picker: shows "name · SDR", identified by its model id.
+#[derive(Debug, Clone)]
+pub struct ModelOption {
+    id: SharedString,
+    title: SharedString,
+}
+
+impl SelectItem for ModelOption {
+    type Value = SharedString;
+
+    fn title(&self) -> SharedString {
+        self.title.clone()
+    }
+
+    fn value(&self) -> &SharedString {
+        &self.id
+    }
+}
+
+/// The picker entries for a Custom step: installed models that fit it (best score first),
+/// plus the current choice when it isn't installed (the job downloads it before running).
+pub fn custom_options(
+    catalog: &vopre_protocol::ModelCatalog,
+    step: SepStep,
+    is_installed: impl Fn(&str) -> bool,
+    chosen: Option<&str>,
+) -> Vec<ModelOption> {
+    catalog
+        .separators_for(step)
+        .into_iter()
+        .filter(|id| is_installed(id) || Some(*id) == chosen)
+        .filter_map(|id| {
+            let info = catalog.separators.get(id)?;
+            let sdr = crate::model_query::vocals_sdr(info);
+            let title = match (sdr, is_installed(id)) {
+                (Some(sdr), true) => format!("{} · {sdr:.2} dB", info.name),
+                (None, true) => info.name.clone(),
+                (_, false) => t!("job.custom.not_downloaded", name = info.name).into_owned(),
+            };
+            Some(ModelOption {
+                id: id.to_string().into(),
+                title: title.into(),
+            })
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -128,6 +178,12 @@ pub struct JobView {
     source_error: Option<SharedString>,
     /// Model ids not downloaded yet (checked on start and after each download).
     missing: HashSet<String>,
+    /// Exact download sizes where known without the network (`vopre_env::known_sizes`).
+    known_sizes: BTreeMap<String, u64>,
+    vocals_select: Entity<SelectState<Vec<ModelOption>>>,
+    karaoke_select: Entity<SelectState<Vec<ModelOption>>>,
+    activity: Entity<Activity>,
+    models_revision: u64,
     run: Run,
     rotator: MessageRotator,
     ticks: u64,
@@ -154,9 +210,14 @@ impl JobView {
     pub fn new(
         engine: Arc<Engine>,
         options: JobOptions,
+        activity: Entity<Activity>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let vocals_select =
+            cx.new(|cx| SelectState::new(Vec::<ModelOption>::new(), None, window, cx));
+        let karaoke_select =
+            cx.new(|cx| SelectState::new(Vec::<ModelOption>::new(), None, window, cx));
         let url = cx
             .new(|cx| InputState::new(window, cx).placeholder("https://www.youtube.com/watch?v=…"));
         let song_select =
@@ -222,7 +283,35 @@ impl JobView {
                     cx.notify();
                 },
             ),
+            cx.subscribe_in(
+                &vocals_select,
+                window,
+                |this, _, event: &SelectEvent<Vec<ModelOption>>, _, cx| {
+                    let SelectEvent::Confirm(id) = event;
+                    let id = id.as_ref().map(|s| s.to_string());
+                    this.update_options(cx, |o| o.custom.vocals = id);
+                },
+            ),
+            cx.subscribe_in(
+                &karaoke_select,
+                window,
+                |this, _, event: &SelectEvent<Vec<ModelOption>>, _, cx| {
+                    let SelectEvent::Confirm(id) = event;
+                    let id = id.as_ref().map(|s| s.to_string());
+                    this.update_options(cx, |o| o.custom.karaoke = id);
+                },
+            ),
+            cx.observe_in(&activity, window, |this, activity, window, cx| {
+                let revision = activity.read(cx).models_revision();
+                if revision != this.models_revision {
+                    this.models_revision = revision;
+                    this.refresh_models();
+                    this.rebuild_custom_pickers(window, cx);
+                }
+                cx.notify();
+            }),
         ];
+        let models_revision = activity.read(cx).models_revision();
 
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -239,6 +328,11 @@ impl JobView {
             quantize,
             source_error: None,
             missing: HashSet::new(),
+            known_sizes: BTreeMap::new(),
+            vocals_select,
+            karaoke_select,
+            activity,
+            models_revision,
             run: Run::Idle,
             rotator: MessageRotator::default(),
             ticks: 0,
@@ -251,8 +345,55 @@ impl JobView {
             _subscriptions: subscriptions,
         };
         this.refresh_models();
+        this.rebuild_custom_pickers(window, cx);
         this.load_songs(window, cx);
         this
+    }
+
+    /// Change the run state and tell the shell whether a job is using models now.
+    fn set_run(&mut self, run: Run, cx: &mut Context<Self>) {
+        self.run = run;
+        let busy = self.is_busy();
+        self.activity.update(cx, |a, cx| a.set_job_busy(busy, cx));
+    }
+
+    /// Refill the Custom pickers from the installed models, keeping the saved choice.
+    fn rebuild_custom_pickers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let catalog = &self.engine.catalog;
+        let missing = &self.missing;
+        for (step, select, chosen) in [
+            (
+                SepStep::Vocals,
+                self.vocals_select.clone(),
+                self.options.custom.vocals.clone(),
+            ),
+            (
+                SepStep::Karaoke,
+                self.karaoke_select.clone(),
+                self.options.custom.karaoke.clone(),
+            ),
+        ] {
+            let items =
+                custom_options(catalog, step, |id| !missing.contains(id), chosen.as_deref());
+            select.update(cx, |select, cx| {
+                select.set_items(items, window, cx);
+                match &chosen {
+                    Some(id) => {
+                        select.set_selected_value(&SharedString::from(id.clone()), window, cx)
+                    }
+                    None => select.set_selected_index(None, window, cx),
+                }
+            });
+        }
+    }
+
+    /// Give the keyboard back to this screen (after the model library closes).
+    pub fn focus(&self, window: &mut Window, cx: &mut App) {
+        window.focus(&self.focus, cx);
+    }
+
+    pub fn open_models(&mut self, step: Option<SepStep>, cx: &mut Context<Self>) {
+        cx.emit(JobEvent::OpenModels(step));
     }
 
     // -- options ------------------------------------------------------------------------
@@ -275,22 +416,41 @@ impl JobView {
             .map(String::as_str)
             .collect();
         self.missing = self.engine.missing(&all).into_iter().collect();
+        self.known_sizes = vopre_env::known_sizes(self.engine.data(), &self.engine.catalog, &all);
     }
 
-    /// Missing ids among `ids`, and their size in MB.
-    fn missing_among<'a>(&self, ids: impl IntoIterator<Item = &'a String>) -> (Vec<String>, u64) {
+    /// Missing ids among `ids`, their download size in bytes, and how many have no size.
+    fn missing_among<'a>(
+        &self,
+        ids: impl IntoIterator<Item = &'a String>,
+    ) -> (Vec<String>, u64, usize) {
         let missing: Vec<String> = ids
             .into_iter()
             .filter(|id| self.missing.contains(*id))
             .cloned()
             .collect();
-        let size = self.engine.size_mb(&missing);
-        (missing, size)
+        let (bytes, unknown) =
+            engine::download_bytes(&self.engine.catalog, &missing, &self.known_sizes);
+        (missing, bytes, unknown)
+    }
+
+    /// Why Start can't be pressed right now (shown next to the button).
+    fn start_blocker(&self, cx: &App) -> Option<SharedString> {
+        if self.activity.read(cx).is_library_busy() {
+            return Some(t!("job.blocked_by_library").into_owned().into());
+        }
+        if self.source_kind != SourceKind::Song
+            && self.options.sep == SepChoice::Custom
+            && self.options.custom.complete().is_none()
+        {
+            return Some(t!("job.custom.need_both").into_owned().into());
+        }
+        None
     }
 
     /// Models the current options need that aren't downloaded. Redoing MIDI keeps the stems,
     /// so it needs no separation models.
-    fn required_missing(&self) -> (Vec<String>, u64) {
+    fn required_missing(&self) -> (Vec<String>, u64, usize) {
         let catalog = &self.engine.catalog;
         let ids: Vec<String> = if self.source_kind == SourceKind::Song {
             let game: vopre_protocol::GameSize = self.options.game.into();
@@ -303,8 +463,13 @@ impl JobView {
                 .cloned()
                 .collect()
         } else {
+            let custom = self.options.custom.complete();
             catalog
-                .required(self.options.sep.into(), None, self.options.game.into())
+                .required(
+                    self.options.sep.into(),
+                    custom.as_ref(),
+                    self.options.game.into(),
+                )
                 .into_iter()
                 .map(str::to_string)
                 .collect()
@@ -414,10 +579,15 @@ impl JobView {
 
     fn params(&self, source: Source) -> JobRunParams {
         let o = &self.options;
+        let sep_mode: SepMode = o.sep.into();
         JobRunParams {
             reuse_stem_cache: o.reuse_stems,
-            sep_mode: o.sep.into(),
-            custom_sep: None,
+            sep_mode,
+            custom_sep: if sep_mode == SepMode::Custom {
+                o.custom.complete()
+            } else {
+                None
+            },
             midi: MidiSettings {
                 game_model_size: o.game.into(),
                 auto_backing_voices: o.auto_harmony,
@@ -431,7 +601,7 @@ impl JobView {
     }
 
     fn start(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        if self.is_busy() {
+        if self.is_busy() || self.start_blocker(cx).is_some() {
             return;
         }
         let source = match self.source(cx) {
@@ -444,7 +614,7 @@ impl JobView {
         };
         let params = self.params(source);
         self.refresh_models();
-        let (missing, _) = self.required_missing();
+        let (missing, _, _) = self.required_missing();
         if missing.is_empty() {
             self.run_job(params, false, cx);
         } else {
@@ -459,13 +629,16 @@ impl JobView {
         cx: &mut Context<Self>,
     ) {
         let cancel = CancelToken::new();
-        self.run = Run::Downloading {
-            ids: ids.clone(),
-            what: SharedString::default(),
-            done: 0,
-            total: 0,
-            cancel: cancel.clone(),
-        };
+        self.set_run(
+            Run::Downloading {
+                ids: ids.clone(),
+                what: SharedString::default(),
+                done: 0,
+                total: 0,
+                cancel: cancel.clone(),
+            },
+            cx,
+        );
         let data = self.engine.data().clone();
         let catalog = self.engine.catalog.clone();
         self._job = Some(work::run_with_progress(
@@ -493,19 +666,27 @@ impl JobView {
             },
             move |this, result, cx| {
                 this.refresh_models();
+                // The library shows what is installed too.
+                this.activity.update(cx, |a, cx| a.models_changed(cx));
                 match result {
                     Ok(()) => this.run_job(params, true, cx),
                     Err(vopre_env::Error::Cancelled) => {
-                        this.run = Run::Cancelled {
-                            after: None,
-                            download: true,
-                        };
+                        this.set_run(
+                            Run::Cancelled {
+                                after: None,
+                                download: true,
+                            },
+                            cx,
+                        );
                     }
                     Err(err) => {
-                        this.run = Run::Failed {
-                            message: t!("job.download_failed").into_owned().into(),
-                            detail: Some(err.to_string().into()),
-                        };
+                        this.set_run(
+                            Run::Failed {
+                                message: t!("job.download_failed").into_owned().into(),
+                                detail: Some(err.to_string().into()),
+                            },
+                            cx,
+                        );
                     }
                 }
                 cx.notify();
@@ -518,21 +699,27 @@ impl JobView {
         let pending = match self.engine.sidecar.request::<JobRun>(&params) {
             Ok(pending) => pending,
             Err(err) => {
-                self.run = Run::Failed {
-                    message: err.to_string().into(),
-                    detail: None,
-                };
+                self.set_run(
+                    Run::Failed {
+                        message: err.to_string().into(),
+                        detail: None,
+                    },
+                    cx,
+                );
                 cx.notify();
                 return;
             }
         };
-        self.run = Run::Running {
-            id: pending.id(),
-            stage: None,
-            fraction: 0.0,
-            started: Instant::now(),
-            cancelling: false,
-        };
+        self.set_run(
+            Run::Running {
+                id: pending.id(),
+                stage: None,
+                fraction: 0.0,
+                started: Instant::now(),
+                cancelling: false,
+            },
+            cx,
+        );
         self.show_detail = false;
         self._job = Some(cx.spawn(async move |this, cx| {
             let result = pending.wait_async().await;
@@ -580,7 +767,7 @@ impl JobView {
             _ => (Instant::now(), None),
         };
         self._ticker = None;
-        self.run = match result {
+        let run = match result {
             Ok(result) => Run::Done {
                 result: Box::new(result),
                 elapsed: started.elapsed(),
@@ -621,6 +808,7 @@ impl JobView {
                 message: err.to_string().into(),
             },
         };
+        self.set_run(run, cx);
         cx.notify();
         if matches!(self.run, Run::Done { .. }) {
             self.refresh_models();
@@ -669,10 +857,13 @@ impl JobView {
 
     pub fn on_engine_exited(&mut self, cx: &mut Context<Self>) {
         if let Run::Running { .. } = self.run {
-            self.run = Run::Failed {
-                message: t!("job.engine_exited").into_owned().into(),
-                detail: None,
-            };
+            self.set_run(
+                Run::Failed {
+                    message: t!("job.engine_exited").into_owned().into(),
+                    detail: None,
+                },
+                cx,
+            );
             self._job = None;
             self._ticker = None;
             cx.notify();
@@ -704,11 +895,25 @@ fn section_title(text: impl Into<SharedString>) -> Label {
     Label::new(text).text_sm().font_semibold()
 }
 
-fn download_tag(size_mb: u64) -> Tag {
-    Tag::secondary()
-        .small()
-        .outline()
-        .child(t!("job.needs_download", size = units::megabytes(size_mb)).into_owned())
+/// "Download · 1.1 GB" next to an option whose models aren't installed.
+fn download_tag(bytes: u64, unknown: usize) -> Tag {
+    let text = if unknown > 0 && bytes == 0 {
+        t!("job.needs_download_unknown").into_owned()
+    } else {
+        t!("job.needs_download", size = units::bytes(bytes)).into_owned()
+    };
+    Tag::secondary().small().outline().child(text)
+}
+
+/// "About 1.1 GB of models will be downloaded first."
+fn download_first_text(bytes: u64, unknown: usize) -> SharedString {
+    if unknown > 0 {
+        t!("job.download_first_unknown").into_owned().into()
+    } else {
+        t!("job.download_first", size = units::bytes(bytes))
+            .into_owned()
+            .into()
+    }
 }
 
 impl JobView {
@@ -829,12 +1034,23 @@ impl JobView {
         let theme = cx.theme();
         let busy = self.is_busy();
         let catalog = &self.engine.catalog;
-        let sep_missing = |mode: SepMode| {
-            catalog
-                .sep_modes
-                .get(mode.as_str())
-                .map(|ids| self.missing_among(ids).1)
-                .unwrap_or(0)
+        let sep_missing = |choice: SepChoice| {
+            let ids: Vec<String> = match choice {
+                SepChoice::Custom => {
+                    let c = &self.options.custom;
+                    c.vocals.iter().chain(&c.karaoke).cloned().collect()
+                }
+                _ => {
+                    let mode: SepMode = choice.into();
+                    catalog
+                        .sep_modes
+                        .get(mode.as_str())
+                        .cloned()
+                        .unwrap_or_default()
+                }
+            };
+            let (_, bytes, unknown) = self.missing_among(&ids);
+            (bytes, unknown)
         };
         let sep_choices = [
             (
@@ -849,6 +1065,12 @@ impl JobView {
                 t!("job.sep.quality"),
                 t!("job.sep.quality_hint"),
             ),
+            (
+                SepChoice::Custom,
+                "sep-custom",
+                t!("job.sep.custom"),
+                t!("job.sep.custom_hint"),
+            ),
         ];
         let sep_index = sep_choices.iter().position(|c| c.0 == self.options.sep);
         let game_index = GameChoice::ALL.iter().position(|g| *g == self.options.game);
@@ -857,10 +1079,15 @@ impl JobView {
             catalog
                 .game_sizes
                 .get(size.as_str())
-                .map(|ids| self.missing_among(ids).1)
-                .unwrap_or(0)
+                .map(|ids| {
+                    let (_, bytes, unknown) = self.missing_among(ids);
+                    (bytes, unknown)
+                })
+                .unwrap_or((0, 0))
         };
         let muted = theme.muted_foreground;
+        let show_custom =
+            self.source_kind != SourceKind::Song && self.options.sep == SepChoice::Custom;
 
         v_flex()
             .gap_5()
@@ -874,26 +1101,26 @@ impl JobView {
                                 .disabled(busy)
                                 .children(sep_choices.into_iter().map(
                                     |(choice, id, label, hint)| {
-                                        let size = sep_missing(choice.into());
+                                        let (bytes, unknown) = sep_missing(choice);
+                                        let needs = bytes > 0 || unknown > 0;
                                         Radio::new(id).label(label.into_owned()).child(
                                             h_flex()
                                                 .gap_2()
                                                 .flex_wrap()
                                                 .child(Label::new(hint).text_xs().text_color(muted))
-                                                .when(size > 0, |el| el.child(download_tag(size))),
+                                                .when(needs, |el| {
+                                                    el.child(download_tag(bytes, unknown))
+                                                }),
                                         )
                                     },
                                 ))
                                 .selected_index(sep_index)
                                 .on_change(cx.listener(|this, ix: &usize, _, cx| {
-                                    let sep = if *ix == 0 {
-                                        SepChoice::Fast
-                                    } else {
-                                        SepChoice::Quality
-                                    };
+                                    let sep = SepChoice::ALL[*ix];
                                     this.update_options(cx, |o| o.sep = sep);
                                 })),
-                        ),
+                        )
+                        .when(show_custom, |el| el.child(self.render_custom(cx))),
                 )
             })
             .child(
@@ -921,13 +1148,15 @@ impl JobView {
                                         t!("job.game.large_hint"),
                                     ),
                                 };
-                                let size = game_missing(game);
+                                let (bytes, unknown) = game_missing(game);
                                 Radio::new(id).label(label.into_owned()).child(
                                     h_flex()
                                         .gap_2()
                                         .flex_wrap()
                                         .child(Label::new(hint).text_xs().text_color(muted))
-                                        .when(size > 0, |el| el.child(download_tag(size))),
+                                        .when(bytes > 0 || unknown > 0, |el| {
+                                            el.child(download_tag(bytes, unknown))
+                                        }),
                                 )
                             }))
                             .selected_index(game_index)
@@ -936,6 +1165,77 @@ impl JobView {
                                 this.update_options(cx, |o| o.game = game);
                             })),
                     ),
+            )
+    }
+
+    /// The two model pickers of the Custom separation.
+    fn render_custom(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let busy = self.is_busy();
+        let muted = theme.muted_foreground;
+        let picker = |step: SepStep,
+                      select: &Entity<SelectState<Vec<ModelOption>>>,
+                      cx: &mut Context<Self>| {
+            let (id, label) = match step {
+                SepStep::Vocals => ("custom-vocals", t!("job.custom.vocals")),
+                SepStep::Karaoke => ("custom-karaoke", t!("job.custom.karaoke")),
+            };
+            let chosen = match step {
+                SepStep::Vocals => self.options.custom.vocals.as_deref(),
+                SepStep::Karaoke => self.options.custom.karaoke.as_deref(),
+            };
+            let empty = !self
+                .engine
+                .catalog
+                .separators_for(step)
+                .into_iter()
+                .any(|id| !self.missing.contains(id) || Some(id) == chosen);
+            let body: AnyElement = if empty {
+                h_flex()
+                    .gap_2()
+                    .child(
+                        div().flex_1().min_w_0().child(
+                            Label::new(t!("job.custom.none_installed"))
+                                .text_xs()
+                                .text_color(muted),
+                        ),
+                    )
+                    .child(
+                        Button::new(SharedString::from(format!("{id}-browse")))
+                            .small()
+                            .label(t!("job.custom.browse"))
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.open_models(Some(step), cx)),
+                            ),
+                    )
+                    .into_any_element()
+            } else {
+                Select::new(select)
+                    .small()
+                    .disabled(busy)
+                    .placeholder(t!("job.custom.choose").into_owned())
+                    .accessibility_label(label.clone().into_owned())
+                    .into_any_element()
+            };
+            v_flex()
+                .gap_1()
+                .child(Label::new(label).text_sm())
+                .child(body)
+        };
+        v_flex()
+            .gap_3()
+            .pl_6()
+            .child(picker(SepStep::Vocals, &self.vocals_select, cx))
+            .child(picker(SepStep::Karaoke, &self.karaoke_select, cx))
+            .child(
+                h_flex().child(
+                    Button::new("custom-manage-models")
+                        .ghost()
+                        .xsmall()
+                        .icon(IconName::Settings2)
+                        .label(t!("job.custom.manage"))
+                        .on_click(cx.listener(|this, _, _, cx| this.open_models(None, cx))),
+                ),
             )
     }
 
@@ -1093,11 +1393,19 @@ impl JobView {
     fn render_start(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let busy = self.is_busy();
-        let (missing, size) = self.required_missing();
+        let (missing, bytes, unknown) = self.required_missing();
+        let blocker = if busy { None } else { self.start_blocker(cx) };
         let label = if self.source_kind == SourceKind::Song {
             t!("job.start_redo")
         } else {
             t!("job.start")
+        };
+        let note: Option<(SharedString, bool)> = match blocker.clone() {
+            Some(reason) => Some((reason, true)),
+            None if !missing.is_empty() && !busy => {
+                Some((download_first_text(bytes, unknown), false))
+            }
+            None => None,
         };
         v_flex()
             .flex_none()
@@ -1105,11 +1413,22 @@ impl JobView {
             .p_4()
             .border_t_1()
             .border_color(theme.border)
-            .when(!missing.is_empty() && !busy, |el| {
+            .when_some(note, |el, (text, blocked)| {
                 el.child(
-                    Label::new(t!("job.download_first", size = units::megabytes(size)))
-                        .text_xs()
-                        .text_color(theme.muted_foreground),
+                    h_flex()
+                        .gap_1()
+                        .when(blocked, |el| {
+                            el.child(
+                                Icon::new(IconName::Info)
+                                    .small()
+                                    .text_color(theme.muted_foreground),
+                            )
+                        })
+                        .child(
+                            Label::new(text)
+                                .text_xs()
+                                .text_color(theme.muted_foreground),
+                        ),
                 )
             })
             .child(
@@ -1120,7 +1439,7 @@ impl JobView {
                     .icon(IconName::Play)
                     .label(label)
                     .loading(busy)
-                    .disabled(busy)
+                    .disabled(busy || blocker.is_some())
                     .on_click(cx.listener(|this, _, window, cx| this.start(window, cx))),
             )
             .child(
@@ -1181,11 +1500,22 @@ impl JobView {
                             .font_semibold(),
                     )
                     .child(
-                        Label::new(t!(
-                            "job.downloading.body",
-                            count = ids.len(),
-                            size = units::megabytes(self.engine.size_mb(ids))
-                        ))
+                        Label::new({
+                            let (bytes, unknown) = engine::download_bytes(
+                                &self.engine.catalog,
+                                ids,
+                                &self.known_sizes,
+                            );
+                            if unknown > 0 {
+                                t!("job.downloading.body_unknown", count = ids.len())
+                            } else {
+                                t!(
+                                    "job.downloading.body",
+                                    count = ids.len(),
+                                    size = units::bytes(bytes)
+                                )
+                            }
+                        })
                         .text_color(cx.theme().muted_foreground),
                     )
                     .child(DownloadProgress::new(
@@ -1554,7 +1884,44 @@ impl Render for JobView {
 
 #[cfg(test)]
 mod tests {
-    use super::{format_bpm, is_supported_audio, is_web_link};
+    use super::{custom_options, format_bpm, is_supported_audio, is_web_link};
+    use vopre_protocol::{ModelCatalog, SepStep};
+
+    #[test]
+    fn custom_pickers_list_installed_models_and_the_current_choice() {
+        let catalog: ModelCatalog = serde_json::from_value(serde_json::json!({
+            "sep_modes": {}, "game_sizes": {}, "shared": [], "models": {},
+            "separators": {
+                "hi.ckpt": {"name": "High", "arch": "MDXC", "stems": [],
+                            "sdr": {"vocals": 11.5}, "steps": ["vocals"]},
+                "lo.onnx": {"name": "Low", "arch": "MDX", "stems": [],
+                            "sdr": {"vocals": 8.0}, "steps": ["vocals"]},
+                "gone.onnx": {"name": "Gone", "arch": "MDX", "stems": [],
+                              "sdr": {}, "steps": ["vocals"]},
+                "kara.onnx": {"name": "Kara", "arch": "MDX", "stems": [],
+                              "sdr": {}, "steps": ["karaoke"]}
+            }
+        }))
+        .unwrap();
+        let installed = |id: &str| id != "gone.onnx";
+        let titles = |chosen| -> Vec<String> {
+            custom_options(&catalog, SepStep::Vocals, installed, chosen)
+                .into_iter()
+                .map(|o| format!("{}={}", o.id, o.title))
+                .collect()
+        };
+        assert_eq!(
+            titles(None),
+            ["hi.ckpt=High · 11.50 dB", "lo.onnx=Low · 8.00 dB"]
+        );
+        // The "not downloaded" wording depends on the locale, which other tests switch.
+        let with_choice = titles(Some("gone.onnx"));
+        assert_eq!(with_choice.len(), 3);
+        assert!(with_choice[2].starts_with("gone.onnx=") && with_choice[2].contains("Gone"));
+        assert!(!with_choice[2].ends_with("=Gone"));
+        let kara = custom_options(&catalog, SepStep::Karaoke, |_| false, None);
+        assert!(kara.is_empty());
+    }
 
     #[test]
     fn links_and_audio_files() {
