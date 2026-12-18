@@ -810,6 +810,14 @@ job:
     en: "Preparing…"
     zh-TW: "正在準備…"
     ja: "準備しています…"
+  running_title:
+    en: "Processing"
+    zh-TW: "處理中"
+    ja: "処理中"
+  step_skipped:
+    en: "Skipped"
+    zh-TW: "已略過"
+    ja: "スキップ"
   elapsed:
     en: "Elapsed %{time}"
     zh-TW: "已經過 %{time}"

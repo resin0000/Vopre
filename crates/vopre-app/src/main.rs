@@ -22,6 +22,7 @@ mod first_run;
 #[cfg(test)]
 mod i18n_check;
 mod job;
+mod job_steps;
 mod locale;
 mod model_list;
 mod model_query;

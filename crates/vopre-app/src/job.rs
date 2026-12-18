@@ -40,6 +40,7 @@ use vopre_sidecar::RequestId;
 use crate::activity::Activity;
 use crate::download_progress::DownloadProgress;
 use crate::engine::{self, Engine};
+use crate::job_steps::{JobSteps, StepState};
 use crate::model_list::{ModelList, ModelRow, ModelState, ModelStatus};
 use crate::settings::{
     GameChoice, JobOptions, MAX_BPM, MAX_HARMONY_VOICES, MAX_QUANTIZE, SepChoice,
@@ -168,6 +169,7 @@ enum Run {
         id: RequestId,
         stage: Option<Stage>,
         fraction: f64,
+        steps: JobSteps,
         started: Instant,
         cancelling: bool,
     },
@@ -757,11 +759,16 @@ impl JobView {
                 return;
             }
         };
+        let steps = JobSteps::planned(
+            matches!(params.source, Source::Song(_)),
+            params.dereverb.is_some(),
+        );
         self.set_run(
             Run::Running {
                 id: pending.id(),
                 stage: None,
                 fraction: 0.0,
+                steps,
                 started: Instant::now(),
                 cancelling: false,
             },
@@ -889,6 +896,7 @@ impl JobView {
             id,
             stage,
             fraction,
+            steps,
             ..
         } = &mut self.run
             && progress.request.as_u64() == Some(id.0)
@@ -898,6 +906,7 @@ impl JobView {
             }
             *stage = Some(progress.stage);
             *fraction = progress.fraction.clamp(0.0, 1.0);
+            steps.on_progress(progress.stage, progress.step_fraction, Instant::now());
             cx.notify();
         }
     }
@@ -1688,13 +1697,14 @@ impl JobView {
             Run::Running {
                 stage,
                 fraction,
+                steps,
                 started,
                 cancelling,
                 ..
             } => {
-                let (stage, fraction, started, cancelling) =
-                    (*stage, *fraction, *started, *cancelling);
-                self.render_running(stage, fraction, started, cancelling, cx)
+                let (stage, fraction, steps, started, cancelling) =
+                    (*stage, *fraction, steps.clone(), *started, *cancelling);
+                self.render_running(stage, fraction, &steps, started, cancelling, cx)
             }
             Run::Done { result, elapsed } => self.render_done(result, *elapsed, cx),
             Run::Cancelled { after, download } => {
@@ -1830,79 +1840,161 @@ impl JobView {
         &mut self,
         stage: Option<Stage>,
         fraction: f64,
+        steps: &JobSteps,
         started: Instant,
         cancelling: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let current = stage.map(|s| self.rotator.for_stage(s));
-        let theme = cx.theme();
-        let title: SharedString = match stage {
-            Some(stage) => stage_text::label(stage).into(),
-            None => t!("job.preparing").into_owned().into(),
-        };
-        let message = stage
+        let message: SharedString = stage
             .zip(current)
-            .and_then(|(s, n)| stage_text::message(s, n));
-        let current_ix = stage.and_then(|s| stage_text::STAGES.iter().position(|x| *x == s));
+            .and_then(|(s, n)| stage_text::message(s, n))
+            .unwrap_or_else(|| t!("job.preparing").into_owned())
+            .into();
+        let theme = cx.theme();
+        let total = steps.len();
 
-        let steps = stage_text::STAGES.iter().enumerate().map(|(ix, s)| {
-            let (icon, color) = match current_ix {
-                Some(c) if ix < c => (IconName::CircleCheck, theme.success),
-                Some(c) if ix == c => (IconName::LoaderCircle, theme.primary),
-                _ => (IconName::Dash, theme.muted_foreground),
+        let items = steps.iter().enumerate().map(|(ix, (stage, state))| {
+            let label = stage_text::label(stage);
+            let muted = theme.muted_foreground;
+            let mono = theme.mono_font_family.clone();
+            // The first line is as tall as the step's circle, so the text sits beside it.
+            let mut line =
+                h_flex()
+                    .h_6()
+                    .gap_3()
+                    .justify_between()
+                    .text_sm()
+                    .child(div().flex_1().min_w_0().child(match state {
+                        StepState::Running { .. } => Label::new(label.clone()).font_semibold(),
+                        StepState::Done { .. } => Label::new(label.clone()),
+                        StepState::Pending | StepState::Skipped => {
+                            Label::new(label.clone()).text_color(muted)
+                        }
+                    }));
+            line = match state {
+                StepState::Running { started, .. } => line.child(
+                    Label::new(units::elapsed(started.elapsed()))
+                        .text_xs()
+                        .font_family(mono.clone())
+                        .text_color(muted),
+                ),
+                StepState::Done { took } => line.child(
+                    Label::new(units::elapsed(took))
+                        .text_xs()
+                        .font_family(mono.clone())
+                        .text_color(muted),
+                ),
+                StepState::Skipped => line.child(
+                    Label::new(t!("job.step_skipped"))
+                        .text_xs()
+                        .text_color(muted),
+                ),
+                StepState::Pending => line,
             };
-            let is_current = current_ix == Some(ix);
+            let mut body = v_flex().flex_1().min_w_0().gap_2().child(line);
+            if let StepState::Running { fraction, .. } = state {
+                let bar = Progress::new("job-step-progress")
+                    .accessibility_label(label)
+                    .value(fraction.map_or(0.0, |f| (f * 100.0) as f32))
+                    .loading(fraction.is_none());
+                body = body
+                    .child(
+                        h_flex()
+                            .gap_3()
+                            .child(div().flex_1().min_w_0().child(bar))
+                            .when_some(fraction, |el, f| {
+                                el.child(
+                                    Label::new(format!("{:.0}%", f * 100.0))
+                                        .text_xs()
+                                        .font_family(mono.clone())
+                                        .flex_none(),
+                                )
+                            }),
+                    )
+                    .child(Label::new(message.clone()).text_sm().text_color(muted));
+            }
+            // gpui-kit's Stepper paints every circle up to the current step in the primary
+            // color; finished steps here use the app's green check like everywhere else.
+            let is_last = ix + 1 == total;
+            let circle = || {
+                div()
+                    .size_6()
+                    .flex_none()
+                    .rounded_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_xs()
+            };
+            let number = (ix + 1).to_string();
+            let indicator = match state {
+                StepState::Done { .. } => Icon::new(IconName::CircleCheck)
+                    .size(rems(1.5))
+                    .text_color(theme.success)
+                    .into_any_element(),
+                StepState::Running { .. } => circle()
+                    .bg(theme.primary)
+                    .text_color(theme.primary_foreground)
+                    .child(number)
+                    .into_any_element(),
+                StepState::Pending => circle()
+                    .bg(theme.secondary)
+                    .text_color(theme.secondary_foreground)
+                    .child(number)
+                    .into_any_element(),
+                StepState::Skipped => circle()
+                    .bg(theme.secondary)
+                    .text_color(muted)
+                    .child(Icon::new(IconName::Dash).small())
+                    .into_any_element(),
+            };
+            let connector = match state {
+                StepState::Done { .. } => theme.success,
+                _ => theme.border,
+            };
             h_flex()
-                .gap_2()
-                .child(Icon::new(icon).small().text_color(color))
+                .items_stretch()
+                .gap_3()
                 .child(
-                    Label::new(stage_text::label(*s))
-                        .text_sm()
-                        .when(is_current, |l| l.font_semibold())
-                        .when(!is_current, |l| l.text_color(theme.muted_foreground)),
+                    v_flex()
+                        .flex_none()
+                        .items_center()
+                        .child(indicator)
+                        .when(!is_last, |col| {
+                            col.child(div().w_0p5().flex_1().my_1().bg(connector))
+                        }),
                 )
+                .child(body.when(!is_last, |body| body.pb_5()))
         });
 
         v_flex()
             .gap_5()
             .child(
                 v_flex()
-                    .gap_3()
+                    .gap_1()
                     .child(
                         h_flex()
                             .justify_between()
                             .gap_4()
-                            .child(Label::new(title).text_xl().font_semibold())
+                            .child(
+                                Label::new(t!("job.running_title"))
+                                    .text_xl()
+                                    .font_semibold(),
+                            )
                             .child(
                                 Label::new(format!("{:.0}%", fraction * 100.0))
                                     .text_xl()
                                     .font_family(theme.mono_font_family.clone()),
                             ),
                     )
-                    .child(Progress::new("job-progress").value((fraction * 100.0) as f32))
                     .child(
-                        h_flex()
-                            .justify_between()
-                            .gap_4()
-                            .child(
-                                div().flex_1().min_w_0().child(
-                                    Label::new(message.unwrap_or_default())
-                                        .text_sm()
-                                        .text_color(theme.muted_foreground),
-                                ),
-                            )
-                            .child(
-                                Label::new(t!(
-                                    "job.elapsed",
-                                    time = units::elapsed(started.elapsed())
-                                ))
-                                .text_sm()
-                                .text_color(theme.muted_foreground)
-                                .flex_none(),
-                            ),
+                        Label::new(t!("job.elapsed", time = units::elapsed(started.elapsed())))
+                            .text_sm()
+                            .text_color(theme.muted_foreground),
                     ),
             )
-            .child(v_flex().gap_1p5().children(steps))
+            .child(v_flex().id("job-steps").children(items))
             .child(self.render_cancel(cancelling, cx))
             .into_any_element()
     }
