@@ -116,6 +116,9 @@ def _get_game_extractor(model_size=DEFAULT_GAME_MODEL_SIZE, use_gpu=True):
     return GameExtractor(MODEL_DIR, use_gpu=use_gpu, model_size=model_size)
 
 
+SILENT_NOTE_RATIO = 0.01  # 比整首大聲處小 40 dB 以上視為沒在唱
+
+
 def transcribe_main_vocal(
     audio_path,
     out_mid_path,
@@ -155,6 +158,8 @@ def transcribe_main_vocal(
             levels = [_segment_rms(y, sr, s, e) for s, e, _ in notes]
             loud_ref = max(float(np.percentile(levels, 98)), 1e-4)
             for (start_t, end_t, pitch), level in zip(notes, levels):
+                if level < loud_ref * SILENT_NOTE_RATIO:  # 轉譜模型偶爾在靜音處生出假音
+                    continue
                 rel = float(np.clip(level / loud_ref, 0.0, 1.0))
                 vocal_inst.notes.append(pretty_midi.Note(
                     velocity=int(np.clip(round(48.0 + (rel ** 0.65) * 76.0), 48, 124)),
@@ -395,6 +400,45 @@ def estimate_backing_voice_count(notes, sections, stereo_wide=False):
     return estimate
 
 
+def estimate_section_voice_counts(notes, sections, max_voices):
+    """
+    逐段估聲部數，回傳 [(起, 迄, 聲部數)]。長段落切成約 4 秒一塊（切在音與音之間），
+    某塊內「同時 k 個音」佔有聲時間 >= 15% 且累計 >= 0.4 秒才算 k 部；相鄰同數量的塊合併。
+    """
+    dt = 0.02
+    ordered = sorted(notes, key=lambda n: n.start)
+    chunks = []
+    for s, e in sections:
+        start, reach = s, s
+        for n in ordered:
+            if n.start < s or n.start >= e:
+                continue
+            if n.start - start >= 4.0 and n.start >= reach - 0.1:
+                chunks.append((start, n.start))
+                start = n.start
+            reach = max(reach, n.end)
+        chunks.append((start, max(e, reach)))
+
+    counts = []
+    for s, e in chunks:
+        poly = np.zeros(max(1, int((e - s) / dt)), dtype=np.int32)
+        for n in ordered:
+            i, j = int((n.start + 0.03 - s) / dt), int((n.end - 0.03 - s) / dt)
+            if j > 0 and i < len(poly):
+                poly[max(0, i):max(0, j)] += 1
+        active = poly[poly > 0]
+        level = 1
+        for k in range(2, max_voices + 1):
+            frames = np.sum(active >= k)
+            if frames and frames / len(active) >= 0.15 and frames * dt >= 0.4:
+                level = k
+        if counts and counts[-1][2] == level and s - counts[-1][1] < 1.0:
+            counts[-1] = (counts[-1][0], e, level)
+        else:
+            counts.append((s, e, level))
+    return counts
+
+
 # ===========================================================================
 # 和聲：拆成多個聲部
 # ===========================================================================
@@ -456,6 +500,11 @@ def _is_sounding(voice_notes, at_time):
     return bool(voice_notes) and voice_notes[-1].end > at_time + LEGATO_OVERLAP_SEC
 
 
+BEAM_WIDTH = 200            # 同時保留幾種分法
+LANE_CONTEXT_NOTES = 24     # 判斷聲部音域時參考齊唱段落最近的幾顆音
+DROPPED_NOTE_PENALTY = 30.0  # 沒地方放而丟掉一個音的成本
+
+
 def _assignment_cost(voice_ids, group, voices, start, anchors, voice_pan, note_pans, use_pan):
     """
     把 group（已依音高由高到低排序）依序放進 voice_ids 的綜合成本：
@@ -489,39 +538,93 @@ def _assignment_cost(voice_ids, group, voices, start, anchors, voice_pan, note_p
     return cost
 
 
-def assign_notes_to_voices(notes, num_voices, note_pans=None, use_pan=False):
+def _choose_lanes(section_notes, k, voices, anchors, full_notes=None):
     """
-    依時間順序把音符分配到各聲部，Voice_1 固定是最高聲部、Voice_2 次高……
-    - 同時起音的一組音，依音高由高到低放進「空著的聲部」（保持上下順序），
-      在所有可能的放法中選音高跳動最小、擺位最連貫、交錯最少的
-    - 空的聲部不夠時，丟掉這組裡最弱最短的音，不去截斷正在唱的音
+    這一段只有 k 部：挑 k 個音域最接得上的聲部（保持高到低的順序）。
+    音域以時間上最近的「全部聲部齊唱」段落（前後都看）為準；沒有的話看各聲部上一顆音。
+    """
+    pitches = np.array([n.pitch for n in section_notes], dtype=float)
+    targets = [np.percentile(pitches, q) for q in (np.linspace(82.0, 18.0, k) if k > 1 else [50.0])]
+    home = [voices[v][-1].pitch if voices[v] else anchors[v] for v in range(len(voices))]
+    if full_notes:
+        now = float(np.mean([n.start for n in section_notes]))
+        for v, lane in enumerate(full_notes):
+            near = sorted(lane, key=lambda n: abs(n.start - now))[:LANE_CONTEXT_NOTES]
+            if near:
+                home[v] = float(np.median([n.pitch for n in near]))
+    return min(
+        combinations(range(len(voices)), k),
+        key=lambda vs: sum(abs(home[v] - t) + 0.01 * v for v, t in zip(vs, targets)),
+    )
+
+
+def assign_notes_to_voices(notes, num_voices, note_pans=None, use_pan=False, section_counts=None):
+    """
+    有部數較少的段落時分兩輪：第一輪分完，記下各聲部在齊唱段落的音域；第二輪照那個音域決定
+    少部段落該放哪幾軌。分配規則見 _search_voices。
+    """
+    full_notes = None
+    full = [(s, e) for s, e, k in section_counts or [] if k >= num_voices]
+    if full and len(full) < len(section_counts):
+        copies = [pretty_midi.Note(n.velocity, n.pitch, n.start, n.end) for n in notes]
+        pans = None if note_pans is None else {id(c): note_pans.get(id(n)) for c, n in zip(copies, notes)}
+        first = _search_voices(copies, num_voices, pans, use_pan, section_counts)
+        full_notes = [[n for n in lane if any(s <= n.start < e for s, e in full)] for lane in first]
+    return _search_voices(notes, num_voices, note_pans, use_pan, section_counts, full_notes)
+
+
+def _search_voices(notes, num_voices, note_pans, use_pan, section_counts, full_notes=None):
+    """
+    把音符分配到各聲部，Voice_1 固定是最高聲部、Voice_2 次高……
+    不是一個音定一個音：同時保留多種分法往後算（束搜尋），整體成本最低的那條才算數。
+    - 同時起音的一組音，依音高由高到低放進「空著的聲部」（保持上下順序）
+    - 成本看音高跳動、擺位連貫、交錯；空的聲部不夠時丟掉最弱最短的音，不截斷正在唱的音
+    - 有給 section_counts 時，只有 k 部的段落只用其中 k 個聲部，其餘留白
     """
     voices = [[] for _ in range(num_voices)]
     if not notes or num_voices <= 0:
         return voices
     anchors = _compute_register_anchors(notes, num_voices)
-    voice_pan = [None] * num_voices
+    pending = list(section_counts or [])
+    # 一種分法：(累計成本, 各聲部最後一顆音, 各聲部擺位, 目前可用聲部, 已放音符的鏈結串列)
+    beam = [(0.0, [[] for _ in range(num_voices)], [None] * num_voices, range(num_voices), None)]
 
     for group in _group_by_onset(notes):
         start = group[0].start
-        free = [v for v in range(num_voices) if not _is_sounding(voices[v], start)]
-        if len(group) > len(free):
-            group = sorted(group, key=lambda n: n.velocity * (n.end - n.start), reverse=True)[:len(free)]
-        if not group:
-            continue
-        group.sort(key=lambda n: -n.pitch)
-        best = min(
-            combinations(free, len(group)),
-            key=lambda vs: _assignment_cost(vs, group, voices, start, anchors, voice_pan, note_pans, use_pan),
-        )
-        for v, note in zip(best, group):
-            if voices[v] and voices[v][-1].end > note.start:  # 連音換字：修掉前一顆的尾巴
-                voices[v][-1].end = max(voices[v][-1].start + 0.03, note.start)
-            voices[v].append(note)
-            if note_pans is not None:
-                n_pan = note_pans.get(id(note))
-                if n_pan is not None:
-                    voice_pan[v] = n_pan if voice_pan[v] is None else (0.35 * n_pan + 0.65 * voice_pan[v])
+        while pending and start >= pending[0][0] - ONSET_GROUP_SEC:
+            s, e, k = pending.pop(0)
+            inside = [n for n in notes if s - ONSET_GROUP_SEC <= n.start < e]
+            if inside:
+                beam = [(c, tails, pan, _choose_lanes(inside, min(k, num_voices), tails, anchors, full_notes), path)
+                        for c, tails, pan, _, path in beam]
+        strongest = sorted(group, key=lambda n: n.velocity * (n.end - n.start), reverse=True)
+        candidates = {}
+        for cost, tails, pan, lanes, path in beam:
+            free = [v for v in lanes if not _is_sounding(tails[v], start)]
+            chosen = sorted(strongest[:len(free)], key=lambda n: -n.pitch)
+            cost += DROPPED_NOTE_PENALTY * (len(group) - len(chosen))
+            for vs in combinations(free, len(chosen)):
+                total = cost + _assignment_cost(vs, chosen, tails, start, anchors, pan, note_pans, use_pan)
+                new_tails, new_pan, new_path = list(tails), list(pan), path
+                for v, note in zip(vs, chosen):
+                    new_tails[v] = [note]
+                    new_path = (v, note, new_path)
+                    n_pan = None if note_pans is None else note_pans.get(id(note))
+                    if n_pan is not None:
+                        new_pan[v] = n_pan if new_pan[v] is None else (0.35 * n_pan + 0.65 * new_pan[v])
+                key = (tuple(id(x[0]) if x else 0 for x in new_tails), tuple(lanes))
+                if key not in candidates or total < candidates[key][0]:
+                    candidates[key] = (total, new_tails, new_pan, lanes, new_path)
+        beam = sorted(candidates.values(), key=lambda h: h[0])[:BEAM_WIDTH]
+
+    path, placed = beam[0][4], []
+    while path:
+        placed.append(path[:2])
+        path = path[2]
+    for v, note in reversed(placed):
+        if voices[v] and voices[v][-1].end > note.start:  # 連音換字：修掉前一顆的尾巴
+            voices[v][-1].end = max(voices[v][-1].start + 0.03, note.start)
+        voices[v].append(note)
     return voices
 
 
@@ -639,9 +742,15 @@ def transcribe_backing_vocal(
 
         # 4. 拆軌輸出（立體聲和聲一併納入 L/R 擺位連續性）
         note_pans = _compute_note_pans(audio_path, notes) if (use_stereo and num_voices > 1) else None
+        # 自動模式下各段聲部數不同：兩部的段落不硬拆成全曲最多的四部
+        section_counts = (
+            estimate_section_voice_counts(notes, _merge_into_sections(active_intervals), num_voices)
+            if auto_voices and num_voices > 1 else None
+        )
         tracks = []
         for idx, voice_notes in enumerate(
-            assign_notes_to_voices(notes, num_voices, note_pans=note_pans, use_pan=bool(stereo_wide or use_stereo))
+            assign_notes_to_voices(notes, num_voices, note_pans=note_pans, use_pan=bool(stereo_wide or use_stereo),
+                                   section_counts=section_counts)
         ):
             track = pretty_midi.Instrument(program=0, name=f"Backing_Voice_{idx + 1}")
             track.notes = sorted(voice_notes, key=lambda n: n.start)
