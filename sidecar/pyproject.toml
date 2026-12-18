@@ -1,0 +1,99 @@
+[project]
+name = "vopre-sidecar"
+version = "0.1.0"
+description = "Headless AI engine for Vopre: vocal separation, pitch detection and MIDI export over JSON-RPC (stdio)"
+readme = "README.md"
+license = "GPL-3.0-only"
+requires-python = "==3.11.*"
+dependencies = [
+    # Audio I/O and download
+    "yt-dlp",
+    "librosa",
+    "soundfile",
+    "scipy",
+    "numpy",
+    "soxr",
+    "resampy",
+    "pydub",
+    # MIDI and scores
+    "pretty_midi",
+    "mido",
+    "music21",
+    # Pitch and beat models
+    "torchfcpe",
+    "swift-f0",
+    "beat_this",
+    "basic-pitch",
+    "audio-separator",
+    # ONNX Runtime: the GPU build also runs on the CPU, so Windows and Linux always use it.
+    # The plain `onnxruntime` package is removed below so the two never overwrite each other.
+    "onnxruntime-gpu==1.24.4; sys_platform != 'darwin'",
+    "onnxruntime==1.24.4; sys_platform == 'darwin'",
+    "requests",
+    # resampy (used by basic-pitch) imports pkg_resources. `python -m venv` used to ship setuptools,
+    # uv environments don't; pkg_resources is removed from setuptools 81 on.
+    "setuptools<81",
+]
+
+[project.optional-dependencies]
+# Pick exactly one: `uv sync --extra cu128` (NVIDIA) or `uv sync --extra cpu` (any PC; Apple Silicon gets MPS).
+cpu = ["torch==2.7.1", "torchaudio==2.7.1", "torchvision==0.22.1"]
+cu128 = ["torch==2.7.1", "torchaudio==2.7.1", "torchvision==0.22.1"]
+
+[project.scripts]
+vopre-sidecar = "vopre_sidecar.__main__:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.17"]
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv]
+conflicts = [[{ extra = "cpu" }, { extra = "cu128" }]]
+# These replace the old `pip install --no-deps` and uninstall/reinstall steps.
+# A marker that is never true removes a dependency from the resolution.
+override-dependencies = [
+    # audio-separator: diffq needs a C compiler on Windows and is only used by Demucs models we don't ship
+    "diffq; sys_platform == 'never'",
+    # basic-pitch: we run its ONNX model, so none of the TensorFlow / TFLite / CoreML runtimes are needed
+    "tensorflow; sys_platform == 'never'",
+    "tensorflow-macos; sys_platform == 'never'",
+    "tflite-runtime; sys_platform == 'never'",
+    "coremltools; sys_platform == 'never'",
+    # swift-f0 and others pull the CPU build, which would shadow onnxruntime-gpu
+    "onnxruntime==1.24.4; sys_platform == 'darwin'",
+]
+
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cpu", extra = "cpu", marker = "sys_platform != 'darwin'" },
+    { index = "pytorch-cu128", extra = "cu128" },
+]
+torchaudio = [
+    { index = "pytorch-cpu", extra = "cpu", marker = "sys_platform != 'darwin'" },
+    { index = "pytorch-cu128", extra = "cu128" },
+]
+torchvision = [
+    { index = "pytorch-cpu", extra = "cpu", marker = "sys_platform != 'darwin'" },
+    { index = "pytorch-cu128", extra = "cu128" },
+]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501", "B905"]
