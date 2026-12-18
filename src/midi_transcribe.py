@@ -265,6 +265,10 @@ def _filter_out_of_scale_weak_notes(notes, scale_pitch_classes):
     return kept
 
 
+# 實測：移除疑似主唱漏音會連真正的和聲一起刪掉（LET ME BATTLE 召回 19→26 %），預設關閉
+REMOVE_MAIN_BLEED = False
+
+
 def _remove_main_vocal_bleed(notes, main_notes, backing_wav, main_wav):
     """
     剔除主唱漏音：
@@ -725,7 +729,7 @@ def transcribe_backing_vocal(
                 (n for inst in pretty_midi.PrettyMIDI(main_mid_path).instruments for n in inst.notes),
                 key=lambda n: n.start,
             )
-        if main_audio_path:
+        if main_audio_path and REMOVE_MAIN_BLEED:
             notes = _remove_main_vocal_bleed(notes, main_notes, audio_path, main_audio_path)
         if scale_pitch_classes:
             notes = _filter_out_of_scale_weak_notes(notes, scale_pitch_classes)

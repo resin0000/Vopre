@@ -109,13 +109,13 @@ def _trim_unvoiced_edges(f0_track, start_t, end_t, pad_sec=0.015, min_dur=0.04):
 
 def _snap_pitch_to_scale(pitch_float, scale_pitch_classes):
     """
-    四捨五入成整數音高；若剛好落在兩個半音正中間附近（小數 .38~.62），
-    且兩邊只有一個是調內音，就選調內音。不知道調性時單純四捨五入。
+    整數音高直接回傳；有小數時，若上下兩個半音只有一個是調內音，就選調內音，
+    否則四捨五入。不知道調性時單純四捨五入。
+    （以人工 MIDI 為準的實測：精確率 64→71%、55→67%，半音誤差約減半；代價是調外經過音較容易被拉進調內。）
     """
     lo = int(np.floor(pitch_float))
     hi = lo + 1
-    frac = pitch_float - lo
-    if scale_pitch_classes and 0.38 <= frac <= 0.62:
+    if scale_pitch_classes and pitch_float != lo:
         lo_in = (lo % 12) in scale_pitch_classes
         hi_in = (hi % 12) in scale_pitch_classes
         if lo_in != hi_in:
@@ -365,6 +365,10 @@ def refine_main_vocal_notes(
                 ym, _, _ = _analyze_segment_acoustics(y16, 16000, start_t, end_t)
                 if ym is None or ym <= center_pitch - 12.0:
                     dropped = True
+
+        # 規則 4：沒被前面規則改過的音，也依調性吸附（GAME 原始音高是帶小數的）
+        if final_pitch == gp and scale_pitch_classes and not dropped:
+            final_pitch = _snap_pitch_to_scale(gp, scale_pitch_classes)
 
         if not dropped:
             refined.extend(_split_on_rms_dips(y16, 16000, start_t, end_t, final_pitch))
