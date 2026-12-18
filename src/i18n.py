@@ -114,6 +114,7 @@ _TEXT = {
     "只重做 MIDI": ("Redo MIDI only", "MIDI だけ作り直す"),
     # 中欄
     "分軌品質": ("Separation quality", "分離の品質"),
+    "處理品質": ("Quality preset", "品質プラン"),
     "快速": ("Fast", "高速"),
     "輕量": ("Fast", "軽量"),
     "平衡": ("Balanced", "バランス"),
@@ -121,6 +122,10 @@ _TEXT = {
     "最高精度": ("Best quality", "最高精度"),
     "需下載": ("Download", "要ダウンロード"),
     "人聲 MIDI 設定": ("Vocal MIDI settings", "ボーカル MIDI 設定"),
+    "BS-RoFormer + GAME Large（約 1.1 GB）；和聲與轉譜精度最高，速度較慢且分軌加速僅限 NVIDIA。": (
+        "BS-RoFormer + GAME Large (~1.1 GB); best harmony & MIDI accuracy, slower, and separation GPU acceleration is NVIDIA-only.",
+        "BS-RoFormer + GAME Large（約 1.1 GB）。ハモリ・MIDI 精度とも最高ですが大容量・低速で、分離の GPU 加速は NVIDIA 専用です。",
+    ),
     "BS-RoFormer 頂規分離（約 0.8 GB）；和聲最飽滿，速度較慢且顯卡加速僅限 NVIDIA。": (
         "BS-RoFormer flagship separation (~0.8 GB); fullest harmony, slower, and GPU acceleration is NVIDIA-only.",
         "BS-RoFormer 最高精度分離（約 0.8 GB）。ハモリが最も充実しますが大容量・低速で、GPU 加速は NVIDIA 専用です。",
@@ -129,9 +134,17 @@ _TEXT = {
         "(Running on DirectML: this preset falls back to CPU.)",
         "（現在 DirectML 環境のため、この項目は CPU 動作になります）",
     ),
+    "Kim2 MDX + GAME Small（約 165 MB）；速度最快、全顯卡皆可加速，適合純伴奏或快速試聽。": (
+        "Kim2 MDX + GAME Small (~165 MB); fastest on all GPUs, great for instrumentals or quick previews.",
+        "Kim2 MDX + GAME Small（約 165 MB）。最速・全 GPU 対応で、伴奏作成や試聴に最適です。",
+    ),
     "速度最快、體積小（約 120 MB）；全顯卡皆可 ONNX 加速，適合做純伴奏或快速試聽。": (
         "Smallest and fastest (~120 MB); ONNX GPU-accelerated on all GPUs, great for instrumentals or quick previews.",
         "最小・最速（約 120 MB）。全 GPU で ONNX 加速でき、伴奏作成や試聴に最適です。",
+    ),
+    "Voc_FT ONNX + GAME Medium（約 290 MB）；純 ONNX 均衡推薦，不需 CUDA、全顯卡皆可加速。": (
+        "Voc_FT ONNX + GAME Medium (~290 MB); recommended pure-ONNX balance, GPU-accelerated without CUDA.",
+        "Voc_FT ONNX + GAME Medium（約 290 MB）。CUDA 不要の推奨バランスで、全 GPU で高速処理できます。",
     ),
     "推薦平衡方案（約 120 MB）；純 ONNX 頂規主唱，不需 CUDA、全顯卡皆可加速。": (
         "Recommended balance (~120 MB); clean pure-ONNX vocals, GPU-accelerated on NVIDIA, AMD & Intel without CUDA.",

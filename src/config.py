@@ -96,22 +96,25 @@ DEREVERB_ONNX_MODEL_NAME = "Reverb_HQ_By_FoxJoy.onnx"
 
 SEP_MODES = {
     "fast": {
-        "label": "輕量版（Kim2 MDX，約 120 MB）",
+        "label": "輕量版（Kim2 MDX + GAME Small，約 165 MB）",
         "quality_name": "MDX (Kim_Vocal_2 + UVR_MDXNET_KARA_2)",
         "stage1": MDX_VOCAL_MODEL,
         "stage2": MDX_KARAOKE_MODEL,
+        "game_size": "small",
     },
     "balanced": {
-        "label": "平衡版（Voc_FT ONNX，約 120 MB）",
+        "label": "平衡版（Voc_FT ONNX + GAME Medium，約 290 MB）",
         "quality_name": "MDX (UVR-MDX-NET-Voc_FT + UVR_MDXNET_KARA_2)",
         "stage1": MDX_VOCFT_MODEL,
         "stage2": MDX_KARAOKE_MODEL,
+        "game_size": "medium",
     },
     "quality": {
-        "label": "最高精度版（BS-RoFormer，約 0.8 GB）",
+        "label": "最高精度版（BS-RoFormer + GAME Large，約 1.1 GB）",
         "quality_name": "BS-RoFormer + BS-RoFormer Karaoke (anvuew)",
         "stage1": ROFORMER_VOCAL_MODEL,
         "stage2": KARAOKE_MODEL_NAME,
+        "game_size": "large",
     },
 }
 SEP_MODE_CHOICES = [(info["label"], key) for key, info in SEP_MODES.items()]
@@ -128,6 +131,11 @@ def normalize_sep_mode(sep_mode):
 
 def get_sep_mode_info(sep_mode):
     return SEP_MODES[normalize_sep_mode(sep_mode)]
+
+
+def game_size_for_sep_mode(sep_mode):
+    """分軌品質與主唱轉譜模型一一對應：fast→small、balanced→medium、quality→large。"""
+    return get_sep_mode_info(sep_mode)["game_size"]
 
 
 def is_sep_mode_installed(sep_mode, model_dir=MODEL_DIR):

@@ -178,15 +178,25 @@ class PolishFeaturesTest(unittest.TestCase):
         self.assertEqual(list(cfg.SEP_MODES.keys()), ["fast", "balanced", "quality"])
         self.assertEqual(cfg.SEP_MODES["balanced"]["stage1"], "UVR-MDX-NET-Voc_FT.onnx")
         self.assertEqual(cfg.SEP_MODES["balanced"]["stage2"], "UVR_MDXNET_KARA_2.onnx")
+        self.assertEqual(cfg.game_size_for_sep_mode("fast"), "small")
+        self.assertEqual(cfg.game_size_for_sep_mode("balanced"), "medium")
+        self.assertEqual(cfg.game_size_for_sep_mode("quality"), "large")
 
         with tempfile.TemporaryDirectory() as tmp:
-            # No weights installed on disk yet: missing_files('balanced') returns Voc_FT + KARA_2
+            # No weights installed on disk yet: missing_files('balanced') + paired GAME returns Voc_FT + KARA_2 + game:medium
             orig_dir = model_download.MODEL_DIR
             model_download.MODEL_DIR = tmp
             try:
                 self.assertEqual(
                     model_download.missing_files(sep_mode="balanced"),
                     ["UVR-MDX-NET-Voc_FT.onnx", "UVR_MDXNET_KARA_2.onnx"],
+                )
+                self.assertEqual(
+                    model_download.missing_files(
+                        sep_mode="balanced",
+                        game_size=cfg.game_size_for_sep_mode("balanced"),
+                    ),
+                    ["UVR-MDX-NET-Voc_FT.onnx", "UVR_MDXNET_KARA_2.onnx", "game:medium"],
                 )
             finally:
                 model_download.MODEL_DIR = orig_dir

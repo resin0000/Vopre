@@ -55,12 +55,12 @@ from config import (
     EXPORT_FORMAT_CHOICES,
     MODEL_DIR,
     compute_device_context,
+    game_size_for_sep_mode,
     get_sep_mode_info,
     gpu_throttle,
     pick_default_sep_mode,
     resolve_compute_device,
 )
-from game_engine import pick_default_game_size
 from i18n import LANGUAGES, language, set_language, tr
 from lyric_mapping import LyricOptions
 from update_check import DOWNLOAD_PAGE, REPO, check_for_update
@@ -666,31 +666,25 @@ def index_page():
         # ===================== 中欄：參數 =====================
         with ui.column().classes("col-span-12 md:col-span-4 gap-2"):
             with ui.card().classes("ec-card w-full p-3 gap-2 flex-grow"):
-                _field_label(tr("分軌品質"))
-                sep_radio = CardRadio(
+                _field_label(tr("處理品質"))
+                mode_radio = CardRadio(
                     [("fast", tr("輕量")), ("balanced", tr("平衡")), ("quality", tr("最高精度"))],
                     pick_default_sep_mode(MODEL_DIR),
                     columns=3,
                     on_select=lambda radio, previous: on_model_pick(radio, previous),
                 )
-                sep_hint = ui.label().classes("ec-hint ec-sep-hint")
-                quality_hint = tr("BS-RoFormer 頂規分離（約 0.8 GB）；和聲最飽滿，速度較慢且顯卡加速僅限 NVIDIA。")
+                mode_hint = ui.label().classes("ec-hint ec-sep-hint")
+                quality_hint = tr("BS-RoFormer + GAME Large（約 1.1 GB）；和聲與轉譜精度最高，速度較慢且分軌加速僅限 NVIDIA。")
                 if DEVICE_PROFILE.backend == "dml":
                     quality_hint = quality_hint + " " + tr("（目前為 DirectML 環境，選此項將改用 CPU 運算）")
-                sep_hints = {
-                    "fast": tr("速度最快、體積小（約 120 MB）；全顯卡皆可 ONNX 加速，適合做純伴奏或快速試聽。"),
-                    "balanced": tr("推薦平衡方案（約 120 MB）；純 ONNX 頂規主唱，不需 CUDA、全顯卡皆可加速。"),
+                mode_hints = {
+                    "fast": tr("Kim2 MDX + GAME Small（約 165 MB）；速度最快、全顯卡皆可加速，適合純伴奏或快速試聽。"),
+                    "balanced": tr("Voc_FT ONNX + GAME Medium（約 290 MB）；純 ONNX 均衡推薦，不需 CUDA、全顯卡皆可加速。"),
                     "quality": quality_hint,
                 }
-                sep_radio.on_change = lambda key: sep_hint.set_text(sep_hints[key])
-                sep_radio.on_change(sep_radio.value)
+                mode_radio.on_change = lambda key: mode_hint.set_text(mode_hints[key])
+                mode_radio.on_change(mode_radio.value)
                 _section(tr("人聲 MIDI 設定"))
-                _field_label(tr("主唱辨識"))
-                game_radio = CardRadio(
-                    [("small", tr("快速")), ("medium", tr("標準")), ("large", tr("精細"))],
-                    pick_default_game_size(MODEL_DIR), columns=3,
-                    on_select=lambda radio, previous: on_model_pick(radio, previous),
-                )
 
                 with ui.column().classes("ec-subcard w-full px-3 py-2 gap-1"):
                     auto_backing_in = ui.switch(tr("自動判斷和聲聲部"), value=True).props("dense").classes("text-xs font-bold")
@@ -809,8 +803,9 @@ def index_page():
     download = {"files": [], "running": False, "cancel": threading.Event(), "done": (0, 0), "revert": None}
 
     def refresh_model_tags():
-        sep_radio.mark_missing(lambda key: bool(model_download.missing_files(sep_mode=key)))
-        game_radio.mark_missing(lambda key: bool(model_download.missing_files(game_size=key)))
+        mode_radio.mark_missing(
+            lambda key: bool(model_download.missing_files(sep_mode=key, game_size=game_size_for_sep_mode(key)))
+        )
 
     def revert_radio_if_needed():
         revert = download.get("revert")
@@ -882,16 +877,19 @@ def index_page():
             dialog_text.text = f"{done / 1048576:.0f} / {total / 1048576:.0f} MB" if total else tr("正在連線…")
 
     async def on_model_pick(radio, previous):
-        key = "sep_mode" if radio is sep_radio else "game_size"
-        files = model_download.missing_files(**{key: radio.value})
+        mode = radio.value
+        files = model_download.missing_files(sep_mode=mode, game_size=game_size_for_sep_mode(mode))
         if files:
             ask_download(files, revert=(radio, previous))
 
-    def ready_to_run(sep_mode):
+    def ready_to_run(sep_mode, include_sep=True):
         """缺模型時先詢問安裝，回傳 False。"""
         l_lang = lyric_lang_in.value if lyric_enabled_in.value else None
         files = model_download.missing_files(
-            sep_mode=sep_mode, game_size=game_radio.value, shared=True, lyric_lang=l_lang,
+            sep_mode=sep_mode if include_sep else None,
+            game_size=game_size_for_sep_mode(sep_mode),
+            shared=True,
+            lyric_lang=l_lang,
         )
         if files:
             ask_download(files)
@@ -982,7 +980,7 @@ def index_page():
         lang_val = lyric_lang_in.value
         mode_val = "auto" if lyric_mode_in.value == "auto" else ("pinyin" if lang_val == "zh" else "romaji")
         return MidiSettings(
-            game_model_size=game_radio.value,
+            game_model_size=game_size_for_sep_mode(mode_radio.value),
             auto_backing_voices=auto_backing_in.value,
             backing_voices=int(backing_in.value),
             manual_bpm=float(bpm_in.value or 0),
@@ -1009,10 +1007,10 @@ def index_page():
         if not url and not up_path:
             ui.notify(tr("請輸入 YouTube 網址或上傳本地音訊檔案！"), type="warning")
             return
-        if not ready_to_run(sep_radio.value):
+        if not ready_to_run(mode_radio.value, include_sep=True):
             return
         label = os.path.basename(up_path) if up_path else url
-        queued = submit_job(label, "處理", run_full_pipeline, url, up_path, sep_radio.value, reuse_in.value, current_settings())
+        queued = submit_job(label, "處理", run_full_pipeline, url, up_path, mode_radio.value, reuse_in.value, current_settings())
         if queued:  # 排隊中就清空輸入欄，方便連續貼下一首
             url_input.value = ""
             clear_upload()
@@ -1022,7 +1020,7 @@ def index_page():
         if not song_name:
             ui.notify(tr("請先選擇一首已處理的歌曲"), type="warning")
             return
-        if not ready_to_run(None):
+        if not ready_to_run(mode_radio.value, include_sep=False):
             return
         settings = current_settings()
         if bpm_override is not None:

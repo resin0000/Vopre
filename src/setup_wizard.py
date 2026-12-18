@@ -14,6 +14,7 @@ from config import (
     BEAT_THIS_CHECKPOINT,
     MODEL_DIR,
     SEP_MODES,
+    game_size_for_sep_mode,
     is_sep_mode_installed,
     resolve_dereverb_model,
 )
@@ -212,12 +213,8 @@ def main():
     parser.add_argument("--skip-aux", action="store_true", help="略過去混響與拍點模型")
     args = parser.parse_args()
 
-    if args.preset == "fast":
-        sys.exit(run_wizard(["fast"], ["small"], not args.skip_aux, check_only=args.check))
-    if args.preset == "balanced":
-        sys.exit(run_wizard(["balanced"], ["small"], not args.skip_aux, check_only=args.check))
-    if args.preset == "quality":
-        sys.exit(run_wizard(["quality"], ["large"], not args.skip_aux, check_only=args.check))
+    if args.preset in SEP_MODES:
+        sys.exit(run_wizard([args.preset], [game_size_for_sep_mode(args.preset)], not args.skip_aux, check_only=args.check))
 
     if args.sep is None and args.game is None and not args.skip_aux:
         sys.exit(run_wizard(check_only=args.check))
