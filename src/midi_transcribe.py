@@ -506,6 +506,7 @@ def _is_sounding(voice_notes, at_time):
 
 BEAM_WIDTH = 200            # 同時保留幾種分法
 LANE_CONTEXT_NOTES = 24     # 判斷聲部音域時參考齊唱段落最近的幾顆音
+KEEP_ALL_NOTES = True       # 段落聲部不夠時借用其他空聲部，不丟音
 DROPPED_NOTE_PENALTY = 30.0  # 沒地方放而丟掉一個音的成本
 
 
@@ -605,6 +606,10 @@ def _search_voices(notes, num_voices, note_pans, use_pan, section_counts, full_n
         candidates = {}
         for cost, tails, pan, lanes, path in beam:
             free = [v for v in lanes if not _is_sounding(tails[v], start)]
+            if KEEP_ALL_NOTES and len(free) < len(group):
+                # 段落的聲部數估少了：借用其他空著的聲部，而不是把音丟掉
+                free += [v for v in range(num_voices) if v not in lanes and not _is_sounding(tails[v], start)]
+                free.sort()
             chosen = sorted(strongest[:len(free)], key=lambda n: -n.pitch)
             cost += DROPPED_NOTE_PENALTY * (len(group) - len(chosen))
             for vs in combinations(free, len(chosen)):
