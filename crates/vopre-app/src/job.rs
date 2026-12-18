@@ -947,6 +947,7 @@ fn format_bpm(bpm: f64) -> String {
 // Rendering
 // ---------------------------------------------------------------------------------------
 
+#[track_caller]
 fn section_title(text: impl Into<SharedString>) -> Label {
     Label::new(text).text_sm().font_semibold()
 }
@@ -1428,9 +1429,10 @@ impl JobView {
             format!("{:.1}", o.quantize).into()
         };
         // Monospace only for numbers, so digits don't jump while dragging.
-        let value_label = |text: SharedString| {
+        let value_label = |id: &'static str, text: SharedString| {
             let numeric = text.chars().all(|c| c.is_ascii_digit() || c == '.');
             Label::new(text)
+                .id(id)
                 .text_sm()
                 .when(numeric, |l| l.font_family(theme.mono_font_family.clone()))
                 .text_color(theme.muted_foreground)
@@ -1467,7 +1469,7 @@ impl JobView {
                                 div()
                                     .w(rems(3.5))
                                     .flex_none()
-                                    .child(value_label(voices_text)),
+                                    .child(value_label("job-voices-value", voices_text)),
                             ),
                     ),
             )
@@ -1501,7 +1503,7 @@ impl JobView {
                         div()
                             .w(rems(3.5))
                             .flex_none()
-                            .child(value_label(quantize_text)),
+                            .child(value_label("job-quantize-value", quantize_text)),
                     ),
             )
     }
@@ -1866,27 +1868,30 @@ impl JobView {
                     .justify_between()
                     .text_sm()
                     .child(div().flex_1().min_w_0().child(match state {
-                        StepState::Running { .. } => Label::new(label.clone()).font_semibold(),
-                        StepState::Done { .. } => Label::new(label.clone()),
+                        StepState::Running { .. } => Label::new(label.clone()).id(("step-label", ix)).font_semibold(),
+                        StepState::Done { .. } => Label::new(label.clone()).id(("step-label", ix)),
                         StepState::Pending | StepState::Skipped => {
-                            Label::new(label.clone()).text_color(muted)
+                            Label::new(label.clone()).id(("step-label", ix)).text_color(muted)
                         }
                     }));
             line = match state {
                 StepState::Running { started, .. } => line.child(
                     Label::new(units::elapsed(started.elapsed()))
+                        .id(("step-time", ix))
                         .text_xs()
                         .font_family(mono.clone())
                         .text_color(muted),
                 ),
                 StepState::Done { took } => line.child(
                     Label::new(units::elapsed(took))
+                        .id(("step-time", ix))
                         .text_xs()
                         .font_family(mono.clone())
                         .text_color(muted),
                 ),
                 StepState::Skipped => line.child(
                     Label::new(t!("job.step_skipped"))
+                        .id(("step-time", ix))
                         .text_xs()
                         .text_color(muted),
                 ),
@@ -1906,13 +1911,19 @@ impl JobView {
                             .when_some(fraction, |el, f| {
                                 el.child(
                                     Label::new(format!("{:.0}%", f * 100.0))
+                                        .id(("step-pct", ix))
                                         .text_xs()
                                         .font_family(mono.clone())
                                         .flex_none(),
                                 )
                             }),
                     )
-                    .child(Label::new(message.clone()).text_sm().text_color(muted));
+                    .child(
+                        Label::new(message.clone())
+                            .id(("step-msg", ix))
+                            .text_sm()
+                            .text_color(muted),
+                    );
             }
             // gpui-kit's Stepper paints every circle up to the current step in the primary
             // color; finished steps here use the app's green check like everywhere else.
@@ -2008,16 +2019,22 @@ impl JobView {
         let theme = cx.theme();
         let song_dir = result.song_dir.clone();
         let zip = result.zip.clone();
-        let fact = |label: SharedString, value: SharedString| {
+        let fact = |key: &'static str, label: SharedString, value: SharedString| {
             v_flex()
                 .gap_0p5()
                 .min_w(rems(7.))
                 .child(
                     Label::new(label)
+                        .id((key, 0usize))
                         .text_xs()
                         .text_color(theme.muted_foreground),
                 )
-                .child(Label::new(value).text_lg().font_semibold())
+                .child(
+                    Label::new(value)
+                        .id((key, 1usize))
+                        .text_lg()
+                        .font_semibold(),
+                )
         };
         let harmony: SharedString = if result.backing_voices == 0 {
             t!("job.done.no_harmony").into_owned().into()
@@ -2058,15 +2075,22 @@ impl JobView {
                     .gap_8()
                     .flex_wrap()
                     .child(fact(
+                        "fact-bpm",
                         t!("job.done.bpm").into_owned().into(),
                         result.bpm.clone().into(),
                     ))
                     .child(fact(
+                        "fact-key",
                         t!("job.done.key").into_owned().into(),
                         result.key.clone().into(),
                     ))
-                    .child(fact(t!("job.done.harmony").into_owned().into(), harmony))
                     .child(fact(
+                        "fact-harmony",
+                        t!("job.done.harmony").into_owned().into(),
+                        harmony,
+                    ))
+                    .child(fact(
+                        "fact-lead-in",
                         t!("job.done.lead_in").into_owned().into(),
                         format!("{:.2} s", result.pad_sec).into(),
                     )),

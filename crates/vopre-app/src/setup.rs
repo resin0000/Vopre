@@ -552,7 +552,11 @@ impl SetupView {
                                     .text_color(theme.muted_foreground),
                             )
                         })
-                        .children(self.log.iter().map(|line| Label::new(line.clone()))),
+                        // A plain div per line, keyed by index: `Label`s with identical text get
+                        // the same a11y node id, which panics in debug builds.
+                        .children(self.log.iter().enumerate().map(|(i, line)| {
+                            div().id(("setup-log-line", i)).child(line.clone())
+                        })),
                 )
             })
     }

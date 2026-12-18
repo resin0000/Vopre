@@ -2,7 +2,7 @@
 //! "Download · 120 MB"), and a list of models with a role and that state.
 
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, label::Label, v_flex,
+    ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex,
 };
 use gpui_kit::*;
 use rust_i18n::t;
@@ -48,9 +48,10 @@ impl RenderOnce for ModelStatus {
             .gap_1()
             .child(Icon::new(icon).xsmall().text_color(color))
             .child(
-                Label::new(text)
+                div()
                     .text_xs()
-                    .text_color(theme.muted_foreground),
+                    .text_color(theme.muted_foreground)
+                    .child(text),
             )
     }
 }
@@ -79,20 +80,23 @@ impl ModelList {
 impl RenderOnce for ModelList {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
-        v_flex().gap_1().children(self.rows.into_iter().map(|row| {
+        v_flex().gap_1().children(self.rows.into_iter().enumerate().map(|(i, row)| {
+            // Plain text in id'd rows: `Label`s with the same text share an a11y node id,
+            // which panics in debug builds.
             h_flex()
+                .id(("model-row", i))
                 .gap_2()
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
                         .overflow_hidden()
-                        .child(Label::new(row.name).text_sm()),
+                        .child(div().text_sm().child(row.name)),
                 )
                 .children(row.role.map(|role| {
                     div()
                         .flex_none()
-                        .child(Label::new(role).text_xs().text_color(muted))
+                        .child(div().text_xs().text_color(muted).child(role))
                 }))
                 .child(ModelStatus(row.state))
         }))
