@@ -1,7 +1,7 @@
 //! Vopre desktop app: pick a data folder, set up the Python engine there, then process songs.
 //!
 //! ```text
-//! AppShell (one window)  ── header: device, language, theme
+//! AppShell (one window)  ── title bar: device, models, language, theme, window buttons
 //!   ├─ FirstRunView      no saved data folder yet
 //!   ├─ SetupView         uv / FFmpeg / Python env → start the sidecar → default models
 //!   ├─ JobView           source + options → job.run → result
@@ -106,18 +106,16 @@ fn main() {
         })
         .detach();
 
+        // No OS title bar: the shell draws its own (`component::TitleBar`), which keeps the
+        // native window buttons' behavior (Snap Layouts on Windows, traffic lights on macOS).
         let options = WindowOptions {
-            titlebar: Some(TitlebarOptions {
-                title: Some("Vopre".into()),
-                ..Default::default()
-            }),
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                 None,
                 size(px(1180.), px(800.)),
                 cx,
             ))),
             window_min_size: Some(size(px(920.), px(640.))),
-            ..Default::default()
+            ..component::TitleBar::window_options()
         };
         open_window(options, cx, move |window, cx| {
             cx.new(|cx| shell::AppShell::new(launch, window, cx))

@@ -1,5 +1,5 @@
-//! The app shell: owns the window's state machine (first run → setup → job), the header
-//! (device, language, theme), app settings and the running engine's event stream.
+//! The app shell: owns the window's state machine (first run → setup → job), the title bar
+//! (device, models, language, theme), app settings and the running engine's event stream.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use gpui_kit::component::StyledExt as _;
 use gpui_kit::component::{
-    ActiveTheme as _, IconName, IndexPath, Sizable as _, Theme, ThemeMode,
+    ActiveTheme as _, IconName, IndexPath, Sizable as _, Theme, ThemeMode, TitleBar,
     alert::Alert,
     button::{Button, ButtonVariants as _},
     h_flex,
@@ -74,6 +74,8 @@ impl AppShell {
             locale::initial_language(settings.language(), locale::system_locale().as_deref());
         gpui_kit::component::set_locale(language.locale());
         apply_theme(settings.theme, language, window, cx);
+        // The custom title bar shows no title; the taskbar and Alt+Tab still need one.
+        window.set_window_title("Vopre");
 
         let names: Vec<SharedString> = Language::ALL
             .iter()
@@ -377,41 +379,35 @@ impl AppShell {
 
     // -- rendering ----------------------------------------------------------------------
 
-    fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
+    /// The window's title bar (no OS one): app name and device on the left, then the app's
+    /// own controls, then the window buttons `TitleBar` draws. Empty space drags the window.
+    fn render_title_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let dark = self.settings.theme == ThemeChoice::Dark;
         let device = self.engine.as_ref().map(|engine| {
             let text = engine::device_text(&engine.info.device);
             match engine.info.device.status {
-                DeviceStatus::Cuda => Tag::success().small().child(text),
-                DeviceStatus::NoGpu => Tag::warning().small().child(text),
-                _ => Tag::secondary().small().child(text),
+                DeviceStatus::Cuda => Tag::success().xsmall().child(text),
+                DeviceStatus::NoGpu => Tag::warning().xsmall().child(text),
+                _ => Tag::secondary().xsmall().child(text),
             }
         });
-        h_flex()
-            .flex_none()
-            .h(rems(3.))
-            .px_4()
-            .gap_3()
-            .justify_between()
-            .border_b_1()
-            .border_color(theme.border)
-            .bg(theme.background)
+        TitleBar::new()
             .child(
                 h_flex()
                     .gap_3()
                     .min_w_0()
-                    .child(Label::new("Vopre").text_lg().font_semibold())
-                    .child(
-                        Label::new(t!("app.tagline"))
-                            .text_sm()
-                            .text_color(theme.muted_foreground),
-                    )
+                    .child(Label::new("Vopre").text_sm().font_semibold())
                     .children(device),
             )
             .child(
+                // `occlude`: the whole bar is a drag (caption) area, and on Windows the
+                // hit test answers "caption" wherever that area is under the mouse, which
+                // swallows clicks. Blocking it here makes these controls client area.
                 h_flex()
-                    .gap_2()
+                    .id("title-bar-controls")
+                    .occlude()
+                    .gap_1()
+                    .mr_2()
                     .flex_none()
                     .when(
                         matches!(self.screen, Screen::Job(_)) && !self.showing_models,
@@ -423,7 +419,7 @@ impl AppShell {
                             el.child(
                                 Button::new("open-models")
                                     .ghost()
-                                    .small()
+                                    .xsmall()
                                     .icon(IconName::HardDrive)
                                     .label(t!("models.open"))
                                     .loading(busy)
@@ -435,9 +431,9 @@ impl AppShell {
                         },
                     )
                     .child(
-                        div().w(rems(9.)).child(
+                        div().w(rems(8.5)).child(
                             Select::new(&self.language_select)
-                                .small()
+                                .xsmall()
                                 .icon(IconName::Globe)
                                 .accessibility_label(t!("app.language").into_owned()),
                         ),
@@ -445,7 +441,7 @@ impl AppShell {
                     .child(
                         Button::new("toggle-theme")
                             .ghost()
-                            .small()
+                            .xsmall()
                             .icon(if dark { IconName::Sun } else { IconName::Moon })
                             .tooltip(if dark {
                                 t!("app.light_mode")
@@ -507,7 +503,7 @@ impl Render for AppShell {
             .size_full()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
-            .child(self.render_header(cx))
+            .child(self.render_title_bar(cx))
             .when(stopped, |el| el.child(self.render_engine_stopped(cx)))
             .child(div().flex_1().min_h_0().child(body))
     }

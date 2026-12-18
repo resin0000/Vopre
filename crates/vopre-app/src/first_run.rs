@@ -216,6 +216,11 @@ impl Render for FirstRunView {
                     .child(
                         v_flex()
                             .gap_2()
+                            .child(
+                                Label::new(t!("app.tagline"))
+                                    .text_sm()
+                                    .text_color(theme.muted_foreground),
+                            )
                             .child(Label::new(t!("first_run.title")).text_xl().font_semibold())
                             .child(
                                 Label::new(t!("first_run.body")).text_color(theme.muted_foreground),
