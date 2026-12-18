@@ -4,7 +4,7 @@
 
 # Vopre
 
-A desktop tool for cover songs. It splits a song into **instrumental, lead vocal and harmony** on your own computer, turns the **vocals** into MIDI, and exports DAW and vocal-synth project files (`.dawproject`, `.rpp`, `.musicxml`, `.ustx`, `.svp`, `.vsqx`).
+A desktop tool for cover songs. It splits a song into **instrumental, lead vocal and harmony** on your own computer, turns the **vocals** into MIDI, and exports DAW project files (`.dawproject`, `.rpp`, `.musicxml`).
 
 **MIDI is for vocals only** (lead and harmony). The instrumental stays as one audio track: it is not split into drums, bass or other instruments, and no instrument MIDI is made.
 
@@ -20,12 +20,12 @@ A desktop tool for cover songs. It splits a song into **instrumental, lead vocal
 - **Models on demand**: options marked “Download” show their size and install after you confirm. You can cancel or retry.
 - **Desktop window**: opens like any other app, no browser or terminal needed.
 - **Two ways to work**: a new song (YouTube link or local WAV / FLAC / MP3), or a processed song (redo the MIDI only).
-- **Three quality presets**: Fast, Balanced, and Best quality directly pair vocal separation with matching GAME lead-transcription model size (Small / Medium / Large).
-- **Preview the stems**: play instrumental, lead or harmony, then download a `.zip`.
+- **Preview the stems**: play instrumental, lead or harmony, one at a time, then download a `.zip`.
 - **Safe cancel**: processing stops after the current step, and finished stems stay cached.
 - **Light and dark themes**.
-- **Uses your GPU when you have one** (NVIDIA CUDA, or AMD / Intel Arc via Windows DirectML for ONNX models), otherwise the CPU. GPU use is limited to 80% and CPU use to 60%.
-- **Musical smart quantization & optional ZH/JA lyric alignment**: global DP beat-ladder snapping, OpenUtau `.ustx` / Synthesizer V `.svp` / Vocaloid `.vsqx` export with 10 ms F0 pitch curves, and opt-in lightweight ONNX lyric alignment with legato splitting.
+- **Uses your GPU when you have one** (NVIDIA), otherwise the CPU. GPU use is limited to 80% and CPU use to 60%.
+- **Key changes and smart quantization**: the key is tracked in 4-second blocks, so notes snap to the key of each section, and timing is quantized musically rather than to a fixed grid.
+- **In the engine, not yet in the app**: a Balanced preset, OpenUtau `.ustx` / Synthesizer V `.svp` / Vocaloid `.vsqx` export with pitch curves, optional Chinese / Japanese lyric alignment, and DirectML (AMD / Intel) acceleration.
 
 ---
 
@@ -35,49 +35,35 @@ A desktop tool for cover songs. It splits a song into **instrumental, lead vocal
 
 | Version | Disk space | Free space needed | A 3-minute song takes |
 |---|---|---|---|
-| **Full NVIDIA GPU [A]** (supports BS-RoFormer Best Quality; largest & slowest, NVIDIA-only) | ~8 GB | 14 GB | ~1–2.5 minutes |
-| **Balanced DirectML GPU [C]** (no large CUDA runtime; accelerates Balanced / Fast ONNX on NVIDIA, AMD & Intel) | ~3.5 GB | 6 GB | ~1 minute |
-| **Light CPU [B]** (works on any PC without a GPU; best with Fast models) | ~3 GB | 5 GB | 6+ minutes |
+| Graphics card (NVIDIA, recent driver) | about 8 GB | 14 GB | about 50 seconds |
+| CPU (any PC) | about 3 GB | 5 GB | about 6 minutes |
 
 Measured on an RTX 4070 Ti PC with the Fast models (High quality takes over twice as long); other computers will differ. RTX 50 series cards are untested.
 
-### From the source folder
+> **The app is being rewritten** on this branch: a native Rust UI (gpui) that manages its own data folder and runs the AI engine as a Python sidecar. Nothing is installed on the system; everything lives in a folder you choose. The old setup wizard and NiceGUI window are gone here; the new app (`vopre-app`) works but is still early. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-Double-click **`scripts\安裝Vopre.bat`** (the script messages are in Chinese). It installs Python 3.11 and FFmpeg through `winget`, creates `venv\`, and lets you pick your compute backend and models to download. Then open **Vopre** from the desktop shortcut or `scripts\啟動Vopre.bat`.
+### Development
 
-<details>
-<summary>Manual installation</summary>
-
-You need [Python 3.11 (64-bit)](https://www.python.org/downloads/release/python-3119/) and [FFmpeg](https://www.gyan.dev/ffmpeg/builds/) (on `PATH`, or in `Vopre\ffmpeg\`).
+You need [Rust](https://rustup.rs/). Python, uv, FFmpeg and the models are downloaded into the data folder.
 
 ```powershell
-python -m venv venv
-.\venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-
-# [A] Full NVIDIA GPU (supports BS-RoFormer Best quality)
-pip install torch==2.7.1 torchaudio==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu128
-pip install onnxruntime-gpu==1.24.4
-
-# [C] Balanced DirectML GPU (NVIDIA / AMD / Intel ONNX acceleration, no CUDA runtime)
-# pip install torch==2.7.1 torchaudio==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cpu
-# pip install onnxruntime-directml
-
-# [B] CPU only (much slower)
-# pip install torch==2.7.1 torchaudio==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cpu
-# pip install onnxruntime
-
-pip install -r requirements.txt
-pip install --no-deps audio-separator==0.49.1 basic-pitch==0.4.0
-
-# With an NVIDIA GPU [A]: swift-f0 pulls in the CPU build of onnxruntime, so put the GPU build back
-pip uninstall -y onnxruntime
-pip install --force-reinstall --no-deps onnxruntime-gpu==1.24.4
-
-python src\launcher.py
+cargo run -p vopre-app                      # the app; the first run asks for the data folder (default ~\.vopre)
 ```
 
-</details>
+The same steps from the command line (the data folder defaults to the one the app saved, else `~\.vopre`):
+
+```powershell
+cargo build -p vopre-cli
+$env:VOPRE_DATA_DIR = "D:\VopreData"        # optional; any folder, can be on another drive
+.\target\debug\vopre-cli setup              # uv, FFmpeg, Python environment (GPU or CPU build picked automatically)
+.\target\debug\vopre-cli models --sep fast --game small
+.\target\debug\vopre-cli run --file song.flac --formats dawproject,rpp
+.\target\debug\vopre-cli run --song "song"  # redo the MIDI only
+```
+
+`vopre-cli run` downloads any missing models first. Add `--dev` (app: `--dev` in debug builds, or `VOPRE_DEV_SIDECAR=1`) to run the Python code from `sidecar/` in this checkout instead of the copy built into the binary, and `-v` to see the engine's log (always written to `<data>\logs\sidecar.log`). Ctrl+C cancels after the current step; press it again to stop at once.
+
+Python side: `cd sidecar; uv sync --extra cu128` (or `--extra cpu`), then `uv run pytest`.
 
 ### macOS
 
@@ -85,17 +71,18 @@ A macOS version is **planned**. It is not available yet.
 
 ---
 
-## Which quality preset?
+## Which separation quality?
 
-| | Fast | Balanced | Best quality |
-|---|---|---|---|
-| Model size | ~165 MB | ~290 MB | ~1.1 GB |
-| GPU acceleration | All GPUs (ONNX) | All GPUs (ONNX) | Separation: NVIDIA CUDA only (ONNX steps on any GPU) |
-| Lead vocal & MIDI | Good for quick previews | Clean pure-ONNX vocals + Medium GAME | Cleanest separation + Large GAME |
-| Harmony | Sometimes quiet or missing parts | Balanced | Clearly more complete |
-| Best for | Instrumentals, quick previews, CPU | Everyday cover use without CUDA | Picking out harmonies, highest MIDI accuracy |
+| | Fast | High quality |
+|---|---|---|
+| A 3-minute song (GPU) | about 1 minute | about 2.5 minutes |
+| Model size | about 120 MB | about 800 MB (downloaded when first chosen) |
+| Instrumental | Good | About the same |
+| Lead vocal | Sometimes picks up harmony or noise | Cleaner |
+| Harmony | Often quiet or missing parts | Clearly more complete |
+| Best for | Instrumentals, quick previews | Picking out harmonies, arranging with MIDI |
 
-Measured on an RTX 4070 Ti: Fast takes ~1 minute for a 3-minute song, Best quality takes over twice as long. CPU-only execution is much slower.
+Times measured on an RTX 4070 Ti. The sound comparison is from one song; other songs will differ. High quality has not been timed on the CPU version and is much slower there.
 
 ---
 
@@ -109,8 +96,8 @@ Each song is saved in `outputs\<song name>\`:
 | `04_Main_Vocal.mid` | Lead vocal MIDI (vocals only, no instruments) |
 | `05_Backing_Vocal.mid` | Harmony MIDI, one track per part (`Backing_Voice_1` is the highest) |
 | `06_Song_Info.txt` | BPM, key and other details |
-| `<song>.dawproject` / `.rpp` / `.ustx` / `.svp` / `.vsqx` / `07_Score_Melody.musicxml` | The export formats you ticked (`.ustx` / `.svp` include F0 pitch curves and harmony tracks) |
-| `<song>_CoverPack.zip` | Everything above |
+| `<song>.dawproject` / `.rpp` / `07_Score_Melody.musicxml` | The export formats you ticked |
+| `<song>_CoverPack.zip` | Everything above except the `.dawproject` (it already contains the stems) |
 
 All WAV and MIDI files start with the same short silence (less than one bar), so the first downbeat lands on a bar line. Place every file at 0:00 in your DAW.
 
@@ -118,15 +105,16 @@ All WAV and MIDI files start with the same short silence (less than one bar), so
 
 ## Models
 
-| Purpose | Fast | Balanced | Best quality |
-|---|---|---|---|
-| Vocals / instrumental | `Kim_Vocal_2.onnx` (~67 MB) | `UVR-MDX-NET-Voc_FT.onnx` (~67 MB) | `model_bs_roformer_ep_317_sdr_12.9755.ckpt` (~610 MB) |
-| Lead / harmony | `UVR_MDXNET_KARA_2.onnx` (~53 MB) | `UVR_MDXNET_KARA_2.onnx` (~53 MB) | `bs_roformer_karaoke_anvuew.ckpt` (~204 MB) |
-| Lead vocal MIDI ([GAME](https://github.com/openvpi/GAME)) | `GAME Small` (~44 MB) | `GAME Medium` (~171 MB) | `GAME Large` (~345 MB) |
-| De-reverb (for lead vocal MIDI only) | `UVR-DeEcho-DeReverb.pth` (~213 MB) / `Reverb_HQ_By_FoxJoy.onnx` (~67 MB on DirectML) | same | same |
-| Beat detection | `beat_this-final0.ckpt` (~77 MB) | same | same |
+| Purpose | Fast | High quality |
+|---|---|---|
+| Vocals / instrumental | `Kim_Vocal_2.onnx` (~67 MB) | `model_bs_roformer_ep_317_sdr_12.9755.ckpt` (~610 MB) |
+| Lead / harmony | `UVR_MDXNET_KARA_2.onnx` (~53 MB) | `bs_roformer_karaoke_anvuew.ckpt` (~204 MB) |
+| De-reverb (optional, lead vocal MIDI only) | `UVR-DeEcho-DeReverb.pth` (~213 MB) | `dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt` (~871 MB) |
+| Beat detection | `beat_this-final0.ckpt` (~77 MB) | same |
 
-Harmony transcription uses Basic Pitch. Optional ZH/JA lyric alignment downloads `TIFA` (~144 MB) plus `PinyinASR` (~168 MB, ZH) or `RomajiASR` + `kashi-g2p` (~303 MB, JA). Models are stored in `models\`.
+The engine also has a **Balanced** preset (`UVR-MDX-NET-Voc_FT.onnx` + `UVR_MDXNET_KARA_2.onnx`, all ONNX); in the app, pick those two models under Custom.
+
+Lead vocal transcription uses [GAME](https://github.com/openvpi/GAME) in three sizes: Fast (~44 MB), Standard (~171 MB) and Precise (~345 MB). Harmony transcription uses Basic Pitch. Models are stored in `models\`.
 
 ---
 

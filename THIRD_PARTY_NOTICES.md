@@ -17,7 +17,8 @@ Neither the repository nor the installer contains any model; models are download
 | `bs_roformer_karaoke_anvuew.ckpt` | Lead / harmony | anvuew | GPL-3.0 |
 | `Kim_Vocal_2.onnx` | Vocals / instrumental (fast) | Kimberley Jensen, via UVR | Not stated |
 | `UVR_MDXNET_KARA_2.onnx` | Lead / harmony (fast) | UVR community | Not stated |
-| `UVR-DeEcho-DeReverb.pth` | De-reverb | FoxJoy, via UVR | Not stated |
+| `UVR-DeEcho-DeReverb.pth` | De-reverb (fast) | FoxJoy, via UVR | Not stated |
+| `dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt` | De-reverb (high quality) | anvuew | Not checked yet |
 | [beat_this](https://github.com/CPJKU/beat_this) `final0` | Beat detection | CPJKU | MIT |
 | [GAME](https://github.com/openvpi/GAME) 1.0.3 | Lead vocal transcription | openvpi | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) ([author's statement](https://github.com/openvpi/GAME/issues/6)): non-commercial, share-alike for the weights; the author states it does not restrict the data processed with them |
 | [Basic Pitch](https://github.com/spotify/basic-pitch) | Harmony transcription | Spotify | Apache-2.0 |

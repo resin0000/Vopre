@@ -1,0 +1,2215 @@
+# Rotating messages shown under the current stage while a song is processed.
+# Keys: progress.<stage>.<1..50>. Converted from the old assets/i18n/progress_messages.json.
+_version: 2
+progress:
+  probe_source:
+    "1":
+      en: "Checking this song's ID card..."
+      zh-TW: "正在翻閱這首歌的身分證..."
+      ja: "曲の身分証を確認しています..."
+    "2":
+      en: "Politely asking the song for its name..."
+      zh-TW: "正在偷偷打聽這首歌叫什麼名字..."
+      ja: "曲のお名前をそっと聞いています..."
+    "3":
+      en: "Looking through the cabinet for an old friend..."
+      zh-TW: "正在幫這首歌查戶口建檔..."
+      ja: "棚に昔の記録がないか探しています..."
+    "4":
+      en: "Printing a name tag for this track..."
+      zh-TW: "正在確認這是不是一首正常的音檔..."
+      ja: "この曲の名札を作っています..."
+    "5":
+      en: "Signing the song in at the studio door..."
+      zh-TW: "正在幫這首歌掛號排隊進錄音室..."
+      ja: "スタジオの受付を済ませています..."
+    "6":
+      en: "Reading the label on the tape..."
+      zh-TW: "正在幫這首歌量身高體重..."
+      ja: "カセットのラベルを読んでいます..."
+    "7":
+      en: "Dusting off the record sleeve..."
+      zh-TW: "正在掃描這首歌的條碼入庫..."
+      ja: "ジャケットのほこりを払っています..."
+    "8":
+      en: "Asking the file where it came from..."
+      zh-TW: "正在核對這首歌的入場門票..."
+      ja: "ファイルに出身地を聞いています..."
+    "9":
+      en: "Checking if we have met this song before..."
+      zh-TW: "正在打開點歌本尋找這首歌..."
+      ja: "前に会った曲かどうか確かめています..."
+    "10":
+      en: "Flipping through the setlist..."
+      zh-TW: "正在確認今天要開工的是哪位大明星..."
+      ja: "セットリストをめくっています..."
+    "11":
+      en: "Peeking inside the guitar case..."
+      zh-TW: "正在幫這首歌填寫錄音室訪客登記表..."
+      ja: "ギターケースの中をのぞいています..."
+    "12":
+      en: "Knocking on the track's door..."
+      zh-TW: "正在翻查檔案櫃看以前有沒有遇過這首歌..."
+      ja: "トラックのドアをノックしています..."
+    "13":
+      en: "Matching the song to its fingerprint..."
+      zh-TW: "正在確認這首歌有沒有雙胞胎撞名..."
+      ja: "指紋を照合しています..."
+    "14":
+      en: "Looking for its old locker number..."
+      zh-TW: "正在替這首歌印一張專屬名牌..."
+      ja: "昔のロッカー番号を探しています..."
+    "15":
+      en: "Writing the title on masking tape..."
+      zh-TW: "正在幫這首歌過錄音室安檢門..."
+      ja: "テープに曲名を書いています..."
+    "16":
+      en: "Searching the shelf for leftover stems..."
+      zh-TW: "正在拿放大鏡端詳這首歌的標籤..."
+      ja: "棚に前のステムが残っていないか見ています..."
+    "17":
+      en: "Saying hello to the newcomer..."
+      zh-TW: "正在確認這首歌的戶籍地址..."
+      ja: "新入りにあいさつしています..."
+    "18":
+      en: "Checking the guest list..."
+      zh-TW: "正在幫這首歌準備專屬置物櫃..."
+      ja: "招待リストを確認しています..."
+    "19":
+      en: "Opening the envelope carefully..."
+      zh-TW: "正在問這首歌：「請問貴姓大名？」..."
+      ja: "封筒をそっと開けています..."
+    "20":
+      en: "Squinting at the file name..."
+      zh-TW: "正在檢查這首歌有沒有帶齊證件..."
+      ja: "ファイル名を目を細めて見ています..."
+    "21":
+      en: "Reading the liner notes..."
+      zh-TW: "正在幫這首歌打上專屬防偽指紋..."
+      ja: "ライナーノーツを読んでいます..."
+    "22":
+      en: "Finding a folder that fits..."
+      zh-TW: "正在翻開工作日志寫下今天的新曲目..."
+      ja: "ぴったりのフォルダを探しています..."
+    "23":
+      en: "Asking around the green room..."
+      zh-TW: "正在替這首歌預約錄音室的黃金時段..."
+      ja: "楽屋で聞き込みをしています..."
+    "24":
+      en: "Scanning the ticket at the gate..."
+      zh-TW: "正在確認這個連結背後藏著什麼神曲..."
+      ja: "入口でチケットを読み取っています..."
+    "25":
+      en: "Holding the CD up to the light..."
+      zh-TW: "正在幫這首歌掛上 VIP 識別證..."
+      ja: "CD を光にかざしています..."
+    "26":
+      en: "Looking the song up in the little black book..."
+      zh-TW: "正在跟伺服器禮貌敲門問歌名..."
+      ja: "秘密の手帳で曲を調べています..."
+    "27":
+      en: "Giving the track a backstage pass..."
+      zh-TW: "正在把這首歌的履歷表攤在桌上..."
+      ja: "曲に楽屋パスを渡しています..."
+    "28":
+      en: "Sorting out which song is which..."
+      zh-TW: "正在檢查這首歌以前有沒有留下舊行李..."
+      ja: "どの曲がどれか整理しています..."
+    "29":
+      en: "Making sure this is not yesterday's take..."
+      zh-TW: "正在幫這首歌挑一個乾淨的新資料夾..."
+      ja: "昨日のテイクではないことを確認中..."
+    "30":
+      en: "Saving a seat for this tune..."
+      zh-TW: "正在幫這首歌領號碼牌準備叫號..."
+      ja: "この曲の席を取っています..."
+    "31":
+      en: "Turning the cassette to side A..."
+      zh-TW: "正在確認這首歌長度會不會唱到天亮..."
+      ja: "カセットを A 面にしています..."
+    "32":
+      en: "Checking the spelling on the poster..."
+      zh-TW: "正在替這首歌蓋上「準備開工」的印章..."
+      ja: "ポスターの表記を確認しています..."
+    "33":
+      en: "Reserving a shelf in the archive..."
+      zh-TW: "正在偷看這首歌的封面長什麼樣子..."
+      ja: "資料室の棚を予約しています..."
+    "34":
+      en: "Asking the song to sign the logbook..."
+      zh-TW: "正在把這首歌的名字端正抄在白板上..."
+      ja: "曲に入館記録を書いてもらっています..."
+    "35":
+      en: "Comparing notes with the librarian..."
+      zh-TW: "正在幫這首歌確認是不是老熟人..."
+      ja: "司書さんと照らし合わせています..."
+    "36":
+      en: "Untangling the headphone cable first..."
+      zh-TW: "正在確認這份音檔沒有偷偷夾帶奇怪東西..."
+      ja: "まずイヤホンの絡まりをほどいています..."
+    "37":
+      en: "Finding the start of the reel..."
+      zh-TW: "正在替這首歌安排今天的錄音室行程..."
+      ja: "リールの頭を探しています..."
+    "38":
+      en: "Measuring how long this adventure is..."
+      zh-TW: "正在把這首歌放進工作清單第一順位..."
+      ja: "冒険の長さを測っています..."
+    "39":
+      en: "Looking for a familiar chorus..."
+      zh-TW: "正在確認這首歌已經準備好上台了..."
+      ja: "聞き覚えのあるサビを探しています..."
+    "40":
+      en: "Stamping the date on the session sheet..."
+      zh-TW: "正在跟這首歌握手認識一下..."
+      ja: "作業表に日付を押しています..."
+    "41":
+      en: "Peeling the sticker off a fresh folder..."
+      zh-TW: "正在替這首歌建好專屬檔案夾..."
+      ja: "新しいフォルダのシールをはがしています..."
+    "42":
+      en: "Confirming the artist is in the building..."
+      zh-TW: "正在查詢這首歌有沒有快取可以偷懶沿用..."
+      ja: "アーティストの入り時間を確認中..."
+    "43":
+      en: "Opening the session log..."
+      zh-TW: "正在核對這首歌的出廠序號..."
+      ja: "作業日誌を開いています..."
+    "44":
+      en: "Checking the luggage tag..."
+      zh-TW: "正在幫這首歌安排專屬工作席位..."
+      ja: "荷物の名札を確かめています..."
+    "45":
+      en: "Sniffing out cached leftovers..."
+      zh-TW: "正在替這首歌拉開布幕準備登場..."
+      ja: "残っているキャッシュを嗅ぎ分けています..."
+    "46":
+      en: "Lining up the paperwork..."
+      zh-TW: "正在確認今天要翻唱的主角就位沒..."
+      ja: "書類をそろえています..."
+    "47":
+      en: "Making a name card for the studio door..."
+      zh-TW: "正在清點這首歌的基本資料..."
+      ja: "スタジオの扉の名札を作っています..."
+    "48":
+      en: "Reading the back of the vinyl..."
+      zh-TW: "正在幫這首歌做開工前點名..."
+      ja: "レコードの裏面を読んでいます..."
+    "49":
+      en: "Checking whether the kettle is on..."
+      zh-TW: "正在把這首歌的資訊寫進小本本..."
+      ja: "お湯が沸いたか見ています..."
+    "50":
+      en: "Waving the song through security..."
+      zh-TW: "正在熱機準備迎接這首歌進場..."
+      ja: "曲を手荷物検査に通しています..."
+  prepare_audio:
+    "1":
+      en: "Carrying the audio into the studio..."
+      zh-TW: "正在把音檔扛回錄音室..."
+      ja: "音源をスタジオに運んでいます..."
+    "2":
+      en: "Unpacking the sound onto the workbench..."
+      zh-TW: "正在把這首歌轉成電腦聽得懂的波浪..."
+      ja: "音を作業台に広げています..."
+    "3":
+      en: "Turning the song into waves the computer understands..."
+      zh-TW: "正在從網路那頭把聲音打包寄過來..."
+      ja: "コンピュータが読める波形にしています..."
+    "4":
+      en: "Plugging the cables in tight..."
+      zh-TW: "正在把音訊拆箱擺上工作台..."
+      ja: "ケーブルをしっかり差し込んでいます..."
+    "5":
+      en: "Giving the file a quick warm-up..."
+      zh-TW: "正在幫這首歌換成無損工作服..."
+      ja: "音源に準備運動をさせています..."
+    "6":
+      en: "Rolling out the red carpet for the waveform..."
+      zh-TW: "正在派快遞去把整首歌搬回來..."
+      ja: "波形にレッドカーペットを敷いています..."
+    "7":
+      en: "Ironing the wrinkles out of the audio..."
+      zh-TW: "正在把壓縮過的聲音泡水還原..."
+      ja: "音声のしわにアイロンをかけています..."
+    "8":
+      en: "Pouring the sound into a clean glass..."
+      zh-TW: "正在把音檔擦拭乾淨放上唱盤..."
+      ja: "音をきれいなグラスに注いでいます..."
+    "9":
+      en: "Setting the faders to polite..."
+      zh-TW: "正在把串流裡的音符一顆顆撈上岸..."
+      ja: "フェーダーを行儀よく並べています..."
+    "10":
+      en: "Wiping the studio windows..."
+      zh-TW: "正在幫這首歌換上標準尺寸的錄音制服..."
+      ja: "スタジオの窓を拭いています..."
+    "11":
+      en: "Laying the tape flat on the desk..."
+      zh-TW: "正在把音訊拉直鋪平準備開切..."
+      ja: "テープを机の上に広げています..."
+    "12":
+      en: "Converting the song into studio dialect..."
+      zh-TW: "正在簽收剛送達錄音室的音訊包裹..."
+      ja: "曲をスタジオ語に翻訳しています..."
+    "13":
+      en: "Tuning the room before we begin..."
+      zh-TW: "正在替這首歌做進場前的熱身拉筋..."
+      ja: "始める前に部屋の調子を整えています..."
+    "14":
+      en: "Sharpening the digital pencils..."
+      zh-TW: "正在把左右聲道雙雙迎進門..."
+      ja: "デジタル鉛筆を削っています..."
+    "15":
+      en: "Checking both ears are connected..."
+      zh-TW: "正在幫這份音檔做全身放鬆 SPA..."
+      ja: "両耳がつながっているか確認中..."
+    "16":
+      en: "Stretching before the heavy lifting..."
+      zh-TW: "正在把聲音從雲端拉回你的硬碟裡..."
+      ja: "力仕事の前にストレッチしています..."
+    "17":
+      en: "Placing the track under a bright lamp..."
+      zh-TW: "正在把這首歌灌進高音質隨身水壺..."
+      ja: "トラックを明るい照明の下に置いています..."
+    "18":
+      en: "Lining up left and right..."
+      zh-TW: "正在把音訊線插緊以免接觸不良..."
+      ja: "左右のチャンネルを整列させています..."
+    "19":
+      en: "Shaking the crumbs out of the file..."
+      zh-TW: "正在幫這首歌卸貨搬進工作室..."
+      ja: "ファイルのパンくずを払っています..."
+    "20":
+      en: "Adjusting the chair height..."
+      zh-TW: "正在解開這首歌的壓縮包裝紙..."
+      ja: "椅子の高さを調整しています..."
+    "21":
+      en: "Labelling every cable..."
+      zh-TW: "正在把數位訊號排隊整齊送進記憶體..."
+      ja: "ケーブルに全部名札を付けています..."
+    "22":
+      en: "Blowing the dust off the mixing desk..."
+      zh-TW: "正在確認左右耳都有乖乖發出聲音..."
+      ja: "ミキサー卓のほこりを吹いています..."
+    "23":
+      en: "Unrolling the sheet of sound..."
+      zh-TW: "正在把網路上的歌聲接力傳回本機..."
+      ja: "音の巻物を広げています..."
+    "24":
+      en: "Counting the samples one by one, roughly..."
+      zh-TW: "正在替這首歌換上乾淨的母帶外衣..."
+      ja: "サンプルをざっくり数えています..."
+    "25":
+      en: "Putting fresh tape on the machine..."
+      zh-TW: "正在把音檔放進錄音室傳送帶..."
+      ja: "新しいテープをセットしています..."
+    "26":
+      en: "Testing, one, two..."
+      zh-TW: "正在幫聲音波浪梳整齊準備分析..."
+      ja: "マイクテスト、ワン、ツー..."
+    "27":
+      en: "Making room on the workbench..."
+      zh-TW: "正在把這首歌從遠方邀請來作客..."
+      ja: "作業台を片付けています..."
+    "28":
+      en: "Polishing the faders..."
+      zh-TW: "正在檢查音檔有沒有漏音或破圖..."
+      ja: "ツマミを磨いています..."
+    "29":
+      en: "Waking up the meters..."
+      zh-TW: "正在把音訊轉存成 AI 最愛吃的格式..."
+      ja: "メーターを起こしています..."
+    "30":
+      en: "Brewing a fresh pot of bits..."
+      zh-TW: "正在幫這首歌量測音量暖身一下..."
+      ja: "淹れたてのビットを用意しています..."
+    "31":
+      en: "Folding the audio into neat squares..."
+      zh-TW: "正在把整首歌完整複製到工作區..."
+      ja: "音声を四角くたたんでいます..."
+    "32":
+      en: "Checking the levels are not shouting..."
+      zh-TW: "正在拆掉音檔外層的奇形怪狀包裝..."
+      ja: "音量が叫んでいないか確認中..."
+    "33":
+      en: "Loading the song onto the conveyor..."
+      zh-TW: "正在幫歌曲調配成純淨無添加原汁..."
+      ja: "曲をベルトコンベアに乗せています..."
+    "34":
+      en: "Giving the decoder a pep talk..."
+      zh-TW: "正在把聲音資料一車車運進機房..."
+      ja: "デコーダーを励ましています..."
+    "35":
+      en: "Squaring the sample rate..."
+      zh-TW: "正在把串流訊號穩穩接進錄音介面..."
+      ja: "サンプルレートをそろえています..."
+    "36":
+      en: "Fetching the good headphones..."
+      zh-TW: "正在幫這首歌吹吹灰塵準備播放..."
+      ja: "いいほうのヘッドホンを持ってきます..."
+    "37":
+      en: "Opening the curtains in the control room..."
+      zh-TW: "正在把波形拉進顯微鏡底下待命..."
+      ja: "調整室のカーテンを開けています..."
+    "38":
+      en: "Resting the needle on the groove..."
+      zh-TW: "正在把這首歌安頓在暫存小房間裡..."
+      ja: "針をそっと溝に下ろしています..."
+    "39":
+      en: "Setting up the music stand..."
+      zh-TW: "正在替音檔調好最舒服的播放節奏..."
+      ja: "譜面台を立てています..."
+    "40":
+      en: "Booting the tiny sound engineer..."
+      zh-TW: "正在把下載進度條用力往前推..."
+      ja: "小さなエンジニアを起動しています..."
+    "41":
+      en: "Zipping up the lab coat..."
+      zh-TW: "正在把音訊整理成好切好分的狀態..."
+      ja: "白衣のボタンを留めています..."
+    "42":
+      en: "Arranging the knobs from small to big..."
+      zh-TW: "正在請後台師傅幫忙光速轉檔..."
+      ja: "ツマミを小さい順に並べています..."
+    "43":
+      en: "Warming the valves we do not have..."
+      zh-TW: "正在把歌曲打包送到分離引擎門口..."
+      ja: "無いはずの真空管を温めています..."
+    "44":
+      en: "Taking a deep breath before splitting..."
+      zh-TW: "正在確認這首歌的波形充滿活力..."
+      ja: "分ける前に深呼吸しています..."
+    "45":
+      en: "Parking the file in the loading bay..."
+      zh-TW: "正在把這首歌從檔案海裡撈進工作台..."
+      ja: "ファイルを搬入口に停めています..."
+    "46":
+      en: "Smoothing the edges of the clip..."
+      zh-TW: "正在替聲音做進場前的健康檢查..."
+      ja: "クリップの角を丸めています..."
+    "47":
+      en: "Getting the stopwatch ready..."
+      zh-TW: "正在把音訊穩穩放上手術台（誤）..."
+      ja: "ストップウォッチを構えています..."
+    "48":
+      en: "Adding water to the waveform soup..."
+      zh-TW: "正在幫這首歌換雙好跑的球鞋..."
+      ja: "波形スープに水を足しています..."
+    "49":
+      en: "Switching on the red light..."
+      zh-TW: "正在把所有聲波乖乖收進專用盒子..."
+      ja: "赤いランプを点けています..."
+    "50":
+      en: "Telling everyone to hush, we are starting..."
+      zh-TW: "正在完成音訊前置作業準備開拆..."
+      ja: "皆さんお静かに、始めます..."
+  sep_vocals:
+    "1":
+      en: "Asking the band to take a short break..."
+      zh-TW: "正在請樂團先到隔壁休息一下..."
+      ja: "バンドには少し休憩してもらいます..."
+    "2":
+      en: "Picking the singer out of the mix with tweezers..."
+      zh-TW: "正在拿小鑷子把歌手跟樂器分開..."
+      ja: "ピンセットで歌声を取り出しています..."
+    "3":
+      en: "Building a soundproof wall between voice and band..."
+      zh-TW: "正在把人聲從伴奏堆裡小心撈出來..."
+      ja: "歌とバンドの間に防音壁を立てています..."
+    "4":
+      en: "Asking the drummer to scoot over..."
+      zh-TW: "正在勸主唱跟伴奏先暫時分居..."
+      ja: "ドラマーに少し詰めてもらっています..."
+    "5":
+      en: "Turning the track into a karaoke version..."
+      zh-TW: "正在把吉他、鼓聲跟歌聲各自歸隊..."
+      ja: "カラオケ版を作っています..."
+    "6":
+      en: "Asking the guitar to wait outside..."
+      zh-TW: "正在幫歌手與樂團之間立起隔音牆..."
+      ja: "ギターには廊下で待ってもらいます..."
+    "7":
+      en: "Sifting voice from noise like flour..."
+      zh-TW: "正在跟鼓手說：「不好意思請先借過一下」..."
+      ja: "声と雑音をふるいにかけています..."
+    "8":
+      en: "Lifting the vocal off the cake without smudging..."
+      zh-TW: "正在把貝斯線跟歌聲溫柔地拆散..."
+      ja: "ケーキを崩さず声だけ持ち上げています..."
+    "9":
+      en: "Drawing a chalk line between singer and band..."
+      zh-TW: "正在用頻譜濾網把人聲篩出來..."
+      ja: "歌手とバンドの間に線を引いています..."
+    "10":
+      en: "Telling the bass not to follow the singer around..."
+      zh-TW: "正在請電吉他稍微小聲一點別搶戲..."
+      ja: "ベースに歌手を追いかけないよう頼んでいます..."
+    "11":
+      en: "Unbraiding the mix strand by strand..."
+      zh-TW: "正在幫主唱從搖滾音牆裡突圍而出..."
+      ja: "ミックスを一本ずつほどいています..."
+    "12":
+      en: "Sending the drums on a coffee run..."
+      zh-TW: "正在拿精密手術刀切開人聲與伴奏..."
+      ja: "ドラムをおつかいに出しています..."
+    "13":
+      en: "Peeling the vocal off like a sticker..."
+      zh-TW: "正在幫樂器們發一張中場休息券..."
+      ja: "声をシールのようにはがしています..."
+    "14":
+      en: "Giving the instruments their own room..."
+      zh-TW: "正在把混在一起的樂團跟人聲分桌坐..."
+      ja: "楽器たちに別の部屋を用意しています..."
+    "15":
+      en: "Herding stray notes back to the band..."
+      zh-TW: "正在用 AI 耳朵逐毫秒辨認誰在唱歌..."
+      ja: "迷子の音をバンドに帰しています..."
+    "16":
+      en: "Turning down everything that is not a throat..."
+      zh-TW: "正在把藏在鋼琴聲裡的人聲救出來..."
+      ja: "喉以外の音を下げています..."
+    "17":
+      en: "Negotiating custody of the cymbals..."
+      zh-TW: "正在替歌手開一條專屬 VIP 通道..."
+      ja: "シンバルの引き取り先を相談中..."
+    "18":
+      en: "Skimming the voice off the top..."
+      zh-TW: "正在把鈸聲跟氣音小心翼翼分家..."
+      ja: "上澄みの声をすくっています..."
+    "19":
+      en: "Asking the piano to stop humming along..."
+      zh-TW: "正在把伴奏裝進左邊袋子、人聲裝進右邊..."
+      ja: "ピアノに鼻歌をやめてもらっています..."
+    "20":
+      en: "Sorting socks: voice here, band there..."
+      zh-TW: "正在幫這首歌做超高精度的聲波去背..."
+      ja: "靴下のように声と伴奏を仕分けています..."
+    "21":
+      en: "Borrowing the singer for a minute..."
+      zh-TW: "正在請合成器先不要假裝自己是人聲..."
+      ja: "歌手を少しお借りします..."
+    "22":
+      en: "Carefully cutting around the hair..."
+      zh-TW: "正在把鼓點一個一個從歌聲旁撥開..."
+      ja: "髪の毛の周りを丁寧に切り抜いています..."
+    "23":
+      en: "Unmixing the soup back into vegetables..."
+      zh-TW: "正在戴上超級放大鏡把人聲挑出來..."
+      ja: "スープを野菜に戻しています..."
+    "24":
+      en: "Checking the kick drum pockets for vocals..."
+      zh-TW: "正在把樂器伴奏打包成純卡拉 OK 版..."
+      ja: "バスドラのポケットに声がないか確認中..."
+    "25":
+      en: "Handing the band a quiet sign..."
+      zh-TW: "正在幫歌聲甩開身後緊跟的樂團..."
+      ja: "バンドに「静かに」の札を見せています..."
+    "26":
+      en: "Fishing the melody out of the noise..."
+      zh-TW: "正在把混音母帶還原成清唱加伴奏..."
+      ja: "雑音の海からメロディを釣っています..."
+    "27":
+      en: "Separating egg whites, musically..."
+      zh-TW: "正在認真區分這是小提琴還是歌手高音..."
+      ja: "音楽的に卵の白身を分けています..."
+    "28":
+      en: "Teaching the computer what a voice is..."
+      zh-TW: "正在替人聲把黏在身上的背景音抖掉..."
+      ja: "コンピュータに声とは何かを教えています..."
+    "29":
+      en: "Moving the amps two streets away..."
+      zh-TW: "正在請整個交響樂團先移駕隔壁棚..."
+      ja: "アンプを二軒隣に運んでいます..."
+    "30":
+      en: "Untying the knot between voice and synth..."
+      zh-TW: "正在用聲音魔法把每層樂器切片分類..."
+      ja: "声とシンセの結び目をほどいています..."
+    "31":
+      en: "Returning a borrowed hi-hat..."
+      zh-TW: "正在幫歌聲擦亮，把樂器噪音通通推開..."
+      ja: "借りたハイハットを返しています..."
+    "32":
+      en: "Listening very closely with one eyebrow raised..."
+      zh-TW: "正在說服貝斯手不要跟低音人聲黏太緊..."
+      ja: "片眉を上げてじっくり聴いています..."
+    "33":
+      en: "Dividing the stage with a curtain..."
+      zh-TW: "正在把純伴奏整理成翻唱專用底軌..."
+      ja: "ステージをカーテンで仕切っています..."
+    "34":
+      en: "Catching breaths that wandered into the backing..."
+      zh-TW: "正在幫人聲從熱鬧的編曲派對裡脫身..."
+      ja: "伴奏に紛れた息継ぎを回収中..."
+    "35":
+      en: "Telling the strings this is a solo moment..."
+      zh-TW: "正在一頻段一頻段仔細過濾伴奏殘留..."
+      ja: "弦楽器にソロの時間だと伝えています..."
+    "36":
+      en: "Weeding the instruments out of the vocal garden..."
+      zh-TW: "正在替主唱清出一片安靜的獨唱舞台..."
+      ja: "ボーカル畑の楽器を草むしりしています..."
+    "37":
+      en: "Lifting fingerprints from the chorus..."
+      zh-TW: "正在把喧鬧的副歌拆成人聲與樂器兩隊..."
+      ja: "サビから指紋を採っています..."
+    "38":
+      en: "Splitting the track down the middle, gently..."
+      zh-TW: "正在屏氣凝神把人聲從伴奏海裡撈出來..."
+      ja: "曲をそっと真ん中で分けています..."
+    "39":
+      en: "Making sure nobody leaves their tambourine behind..."
+      zh-TW: "正在把音樂拆成「可以唱的」跟「給人唱的」..."
+      ja: "タンバリンの忘れ物を確認中..."
+    "40":
+      en: "Rinsing the guitar off the voice..."
+      zh-TW: "正在請木吉他先去休息室喝杯咖啡..."
+      ja: "声からギターを洗い流しています..."
+    "41":
+      en: "Counting heads: singer, band, one confused cowbell..."
+      zh-TW: "正在用顯微級耳力把人聲輪廓描出來..."
+      ja: "点呼中：歌手、バンド、迷子のカウベル..."
+    "42":
+      en: "Pulling the vocal thread from the sweater..."
+      zh-TW: "正在幫伴奏與人聲辦一場和平分手..."
+      ja: "セーターから声の毛糸を引いています..."
+    "43":
+      en: "Giving the backing track its own passport..."
+      zh-TW: "正在確認每一句歌聲都沒被樂器吃掉..."
+      ja: "オケに専用パスポートを発行しています..."
+    "44":
+      en: "Moving the singer to the front of the line..."
+      zh-TW: "正在把藏在間奏邊緣的嘆息聲也撈乾淨..."
+      ja: "歌手に列の先頭へ来てもらっています..."
+    "45":
+      en: "Trimming band leftovers from the vocal..."
+      zh-TW: "正在開啟最高檔位全力把音軌拆開..."
+      ja: "声に残ったバンドのかけらを刈っています..."
+    "46":
+      en: "Asking the synth pad to be less clingy..."
+      zh-TW: "正在把人聲與伴奏整理成兩條平行線..."
+      ja: "シンセパッドに距離を置いてもらっています..."
+    "47":
+      en: "Running the mix through a very fine sieve..."
+      zh-TW: "正在把重重疊疊的聲波分門別類收好..."
+      ja: "目の細かいふるいに通しています..."
+    "48":
+      en: "Packing the instrumental in bubble wrap..."
+      zh-TW: "正在把卡在吉他破音裡的人聲拉出來..."
+      ja: "伴奏を緩衝材で包んでいます..."
+    "49":
+      en: "Polishing the isolated voice..."
+      zh-TW: "正在替翻唱伴奏把原唱請下舞台..."
+      ja: "取り出した声を磨いています..."
+    "50":
+      en: "Double-checking no la-la got left behind..."
+      zh-TW: "正在把最後一點點伴奏碎屑從人聲拍掉..."
+      ja: "「ラララ」の置き忘れを確認しています..."
+  sep_karaoke:
+    "1":
+      en: "Working out who is really singing lead..."
+      zh-TW: "正在請和聲天使稍微往旁邊站一點..."
+      ja: "本当のメインボーカルを探しています..."
+    "2":
+      en: "Asking the backing singers to step aside..."
+      zh-TW: "正在分辨誰才是站 C 位的主唱..."
+      ja: "コーラス隊に少し下がってもらいます..."
+    "3":
+      en: "Catching the harmonies hiding in the back..."
+      zh-TW: "正在幫主唱跟合音畫楚河漢界..."
+      ja: "後ろに隠れたハモリを捕まえています..."
+    "4":
+      en: "Giving the lead singer a private microphone..."
+      zh-TW: "正在把藏在背後的和聲一一抓出來..."
+      ja: "メインに専用マイクを渡しています..."
+    "5":
+      en: "Peeling the layered chorus apart..."
+      zh-TW: "正在幫主唱把這支麥克風清出專屬空間..."
+      ja: "重なったコーラスを一枚ずつはがしています..."
+    "6":
+      en: "Holding auditions for lead singer..."
+      zh-TW: "正在問這群人聲：「哪位才是主角？」..."
+      ja: "主役のオーディションを開いています..."
+    "7":
+      en: "Seating harmonies by height..."
+      zh-TW: "正在把主唱的影分身一個個拆開..."
+      ja: "ハモリを背の順に座らせています..."
+    "8":
+      en: "Asking the choir to form two lines..."
+      zh-TW: "正在請和聲團先退後兩步排隊..."
+      ja: "合唱団に二列に並んでもらっています..."
+    "9":
+      en: "Following the loudest microphone..."
+      zh-TW: "正在幫副歌大合唱點名誰是領唱..."
+      ja: "一番大きいマイクを追っています..."
+    "10":
+      en: "Telling apart twins who sing thirds..."
+      zh-TW: "正在拿小掃把把偷黏主唱的和聲掃去隔壁..."
+      ja: "三度で歌う双子を見分けています..."
+    "11":
+      en: "Moving the oohs and aahs to their own track..."
+      zh-TW: "正在幫主唱卸下身上疊錄的合音披風..."
+      ja: "「ウー」と「アー」を別トラックへ案内中..."
+    "12":
+      en: "Shining a spotlight on the main melody..."
+      zh-TW: "正在把左右聲道裡悄悄合唱的聲音抓出來..."
+      ja: "主旋律にスポットライトを当てています..."
+    "13":
+      en: "Handing name tags to every voice..."
+      zh-TW: "正在幫主唱跟自己的和聲分家產..."
+      ja: "すべての声に名札を配っています..."
+    "14":
+      en: "Gently unstacking the vocal sandwich..."
+      zh-TW: "正在細心辨別哪條是主旋律、哪條是墊音..."
+      ja: "声のサンドイッチをそっと分解中..."
+    "15":
+      en: "Listening for who came in a third above..."
+      zh-TW: "正在請背景「嗚～啊～」去和聲區集合..."
+      ja: "三度上から入った人を探しています..."
+    "16":
+      en: "Separating the star from the entourage..."
+      zh-TW: "正在幫主唱奪回正中央的聚光燈..."
+      ja: "主役と取り巻きを分けています..."
+    "17":
+      en: "Catching echoes pretending to be backup..."
+      zh-TW: "正在把貼得超近的三度音和聲小心撥開..."
+      ja: "コーラスのふりをした反響を捕まえています..."
+    "18":
+      en: "Untwisting two voices holding hands..."
+      zh-TW: "正在確認高八度疊音有沒有乖乖進和聲軌..."
+      ja: "手をつないだ二つの声をほどいています..."
+    "19":
+      en: "Asking the doubles to identify themselves..."
+      zh-TW: "正在幫主唱跟合音各自發一支麥克風..."
+      ja: "ダブリングに名乗り出てもらっています..."
+    "20":
+      en: "Sorting whispers from the main line..."
+      zh-TW: "正在聽這段誰唱得最大聲誰就是主唱（大概）..."
+      ja: "ささやきと主旋律を仕分けています..."
+    "21":
+      en: "Giving the chorus a numbered ticket each..."
+      zh-TW: "正在把主唱身後的合音小精靈請出來..."
+      ja: "コーラスに整理券を配っています..."
+    "22":
+      en: "Checking who knows the lyrics best..."
+      zh-TW: "正在解開主唱與和聲黏在一起的雙人舞..."
+      ja: "歌詞を一番知っているのは誰か確認中..."
+    "23":
+      en: "Inviting the harmony to a separate booth..."
+      zh-TW: "正在把副歌疊超厚的人聲一層層剝開..."
+      ja: "ハモリを別のブースに招待しています..."
+    "24":
+      en: "Tracing each voice back to its owner..."
+      zh-TW: "正在提醒和聲：「不要偷吃主唱的鏡頭！」..."
+      ja: "声を持ち主まで辿っています..."
+    "25":
+      en: "Spotting the sneaky low harmony..."
+      zh-TW: "正在幫主唱把獨唱軌清得乾乾淨淨..."
+      ja: "こっそり下ハモを見つけました..."
+    "26":
+      en: "Lifting the top line with tongs..."
+      zh-TW: "正在把藏在尾音裡的小和聲揪出來..."
+      ja: "上のラインをトングで持ち上げています..."
+    "27":
+      en: "Politely muting the hype crew..."
+      zh-TW: "正在請和聲組到三號錄音室集合..."
+      ja: "盛り上げ役に少し静かにしてもらっています..."
+    "28":
+      en: "Figuring out who is just humming..."
+      zh-TW: "正在用聲波雷達掃描藏起來的和聲..."
+      ja: "鼻歌だけの人を特定中..."
+    "29":
+      en: "Dividing the applause fairly..."
+      zh-TW: "正在把同一個歌手自己疊錄的聲部分開..."
+      ja: "拍手を公平に分けています..."
+    "30":
+      en: "Parting the vocal sea..."
+      zh-TW: "正在確認主唱高音沒有被誤當成和聲切走..."
+      ja: "声の海を割っています..."
+    "31":
+      en: "Checking behind the curtain for more singers..."
+      zh-TW: "正在幫主唱和合音安排分房睡..."
+      ja: "幕の裏にまだ歌手がいないか見ています..."
+    "32":
+      en: "Telling the falsetto where to stand..."
+      zh-TW: "正在細細拆分這段超華麗的合音堆疊..."
+      ja: "裏声の立ち位置を指示しています..."
+    "33":
+      en: "Moving the ad-libs to the side table..."
+      zh-TW: "正在幫和聲開一間專屬練唱小房間..."
+      ja: "合いの手を脇のテーブルへ..."
+    "34":
+      en: "Peeking at the second microphone..."
+      zh-TW: "正在分辨這句是主唱真音還是和聲假音..."
+      ja: "二本目のマイクをのぞいています..."
+    "35":
+      en: "Untangling a very friendly duet..."
+      zh-TW: "正在把背景應援吶喊跟主唱乖乖分開..."
+      ja: "仲良しすぎるデュエットをほどいています..."
+    "36":
+      en: "Keeping the lead centre stage..."
+      zh-TW: "正在幫主唱把身邊的伴唱團先請到旁邊..."
+      ja: "主役をセンターに保っています..."
+    "37":
+      en: "Rounding up stray harmonies..."
+      zh-TW: "正在把和聲軌整理成最棒的扒譜素材..."
+      ja: "はぐれたハモリを集めています..."
+    "38":
+      en: "Giving each layer a little breathing room..."
+      zh-TW: "正在考驗 AI 在同音色裡找出兩個人聲..."
+      ja: "それぞれの層に呼吸の余裕を作っています..."
+    "39":
+      en: "Matching voices to their shadows..."
+      zh-TW: "正在把左右耳飄來飄去的合音收進口袋..."
+      ja: "声とその影を組み合わせています..."
+    "40":
+      en: "Sorting the melody from the decoration..."
+      zh-TW: "正在豎起耳朵專心分辨誰領唱誰和音..."
+      ja: "メロディと飾りを仕分けています..."
+    "41":
+      en: "Asking who sang that high bit..."
+      zh-TW: "正在把疊成千層派的人聲一片片揭開..."
+      ja: "あの高いところを歌ったのは誰ですか..."
+    "42":
+      en: "Putting the backing vocals on the second floor..."
+      zh-TW: "正在替主唱保留最純粹的一條主線..."
+      ja: "コーラスには二階へ移ってもらいます..."
+    "43":
+      en: "Filing the lead under L..."
+      zh-TW: "正在把偷偷跟唱的合音小聲部撈起來..."
+      ja: "主旋律を「し」の棚にしまっています..."
+    "44":
+      en: "Listening to the chorus one voice at a time..."
+      zh-TW: "正在替主唱與和聲劃分清楚的勢力範圍..."
+      ja: "コーラスを一人ずつ聴いています..."
+    "45":
+      en: "Borrowing a choir director's ears..."
+      zh-TW: "正在確認雙人對唱時主線沒有亂跑..."
+      ja: "合唱指揮者の耳を借りています..."
+    "46":
+      en: "Sweeping harmony crumbs off the lead..."
+      zh-TW: "正在把藏在主唱影子裡的低音和聲請出來..."
+      ja: "主旋律からハモリのかけらを払っています..."
+    "47":
+      en: "Counting voices twice to be sure..."
+      zh-TW: "正在幫你把想學的和聲單獨分離出來..."
+      ja: "念のため声の数を二回数えています..."
+    "48":
+      en: "Making sure the lead keeps the good mic..."
+      zh-TW: "正在讓主唱歸主唱、和聲歸和聲..."
+      ja: "主役のいいマイクは死守します..."
+    "49":
+      en: "Drawing a family tree of the vocals..."
+      zh-TW: "正在把副歌氣勢滂薄的和聲牆拆下來打包..."
+      ja: "声の家系図を描いています..."
+    "50":
+      en: "Sending the backup singers their own contract..."
+      zh-TW: "正在檢查主唱跟和聲有沒有偷偷串門子..."
+      ja: "コーラス隊に別の契約書を渡しています..."
+  dereverb:
+    "1":
+      en: "Wiping off the bathroom echo..."
+      zh-TW: "正在把浴室 KTV 回音通通擦乾淨..."
+      ja: "お風呂場のようなエコーを拭いています..."
+    "2":
+      en: "Moving the singer into a very quiet room..."
+      zh-TW: "正在把歌手請進超安靜無響室..."
+      ja: "歌手を静かな部屋に案内しています..."
+    "3":
+      en: "Sweeping the reverb out of the studio..."
+      zh-TW: "正在拿吸塵器把多餘的空間回聲吸乾..."
+      ja: "残響をほうきで掃き出しています..."
+    "4":
+      en: "Turning down the big-hall knob..."
+      zh-TW: "正在把殘響掃出錄音室門外..."
+      ja: "大ホールのつまみを下げています..."
+    "5":
+      en: "Drying the vocal with a towel..."
+      zh-TW: "正在替主唱關掉超浮誇的 Reverb 旋鈕..."
+      ja: "ボーカルをタオルで乾かしています..."
+    "6":
+      en: "Mopping up the splashy tail..."
+      zh-TW: "正在把大教堂般的空曠回音收進袋子..."
+      ja: "びしょびしょの余韻をモップがけ中..."
+    "7":
+      en: "Rolling carpets into the echo chamber..."
+      zh-TW: "正在拿毛巾把濕答答的人聲擦成乾聲..."
+      ja: "反響室にじゅうたんを敷いています..."
+    "8":
+      en: "Hanging blankets on the walls..."
+      zh-TW: "正在對山谷回音喊：「夠了別再學我說話！」..."
+      ja: "壁に毛布を掛けています..."
+    "9":
+      en: "Shrinking the cathedral to a closet..."
+      zh-TW: "正在幫人聲脫掉厚重的殘響大衣..."
+      ja: "大聖堂を押し入れサイズにしています..."
+    "10":
+      en: "Catching reflections in a butterfly net..."
+      zh-TW: "正在把牆壁反彈回來的尾音通通沒收..."
+      ja: "反射音を虫取り網で捕まえています..."
+    "11":
+      en: "Telling the hallway to stop repeating..."
+      zh-TW: "正在把混響霧氣吹散讓音高看清楚..."
+      ja: "廊下に繰り返さないよう注意しています..."
+    "12":
+      en: "Squeezing the reverb out like a sponge..."
+      zh-TW: "正在替轉譜引擎準備最清爽的乾人聲..."
+      ja: "スポンジのように残響を絞っています..."
+    "13":
+      en: "Closing all the windows of the echo..."
+      zh-TW: "正在幫房間貼滿虛擬吸音海綿..."
+      ja: "やまびこの窓を閉めています..."
+    "14":
+      en: "Sticking foam on every corner..."
+      zh-TW: "正在把尾音後面拖著的長長尾巴剪乾淨..."
+      ja: "部屋の隅に吸音材を貼っています..."
+    "15":
+      en: "Returning the voice from the canyon..."
+      zh-TW: "正在把迴盪在空氣裡的餘音通通抓回來..."
+      ja: "渓谷から声を連れ戻しています..."
+    "16":
+      en: "Trimming the long tails..."
+      zh-TW: "正在替歌手關掉 KTV 遙控器上的「回音＋＋」..."
+      ja: "長いしっぽを切りそろえています..."
+    "17":
+      en: "Sending the room sound home early..."
+      zh-TW: "正在把聲音放進除濕機裡烘成純乾聲..."
+      ja: "部屋鳴りには早退してもらいます..."
+    "18":
+      en: "Vacuuming the spaces between words..."
+      zh-TW: "正在清理殘響避免轉 MIDI 時長出假長音..."
+      ja: "言葉のすき間に掃除機をかけています..."
+    "19":
+      en: "Unplugging the dream machine..."
+      zh-TW: "正在請 Delay 跟 Reverb 先暫時下班..."
+      ja: "夢見心地マシンの電源を抜いています..."
+    "20":
+      en: "Wringing out the vocal..."
+      zh-TW: "正在把體育館演唱會搬回貼耳小錄音棚..."
+      ja: "ボーカルを固く絞っています..."
+    "21":
+      en: "Parking the delay outside..."
+      zh-TW: "正在幫人聲把空間感暫時寄存到置物櫃..."
+      ja: "ディレイは外に駐車してもらいます..."
+    "22":
+      en: "Moving the singer closer to the mic..."
+      zh-TW: "正在拿橡皮擦抹掉每個字後面的回聲殘影..."
+      ja: "歌手をマイクに近づけています..."
+    "23":
+      en: "Defogging the melody..."
+      zh-TW: "正在把飄在空中的殘響泡泡一個個戳破..."
+      ja: "メロディの曇り止めをしています..."
+    "24":
+      en: "Scraping the shimmer off the syllables..."
+      zh-TW: "正在確保等等轉譜不會把回音當成新音符..."
+      ja: "音節のきらきらをこそげています..."
+    "25":
+      en: "Asking the walls to mind their business..."
+      zh-TW: "正在把人聲整理成近距離貼麥克風的質感..."
+      ja: "壁に余計な口出しをしないよう伝えています..."
+    "26":
+      en: "Flattening the ripples..."
+      zh-TW: "正在幫原始分軌留著空間感，另外做乾聲副本..."
+      ja: "波紋を平らにならしています..."
+    "27":
+      en: "Putting a lid on the echo jar..."
+      zh-TW: "正在替和聲也順手除掉多餘的浴室回音..."
+      ja: "こだまの瓶にふたをしています..."
+    "28":
+      en: "Making each note end when it ends..."
+      zh-TW: "正在把牆角殘留的聲波回彈掃乾淨..."
+      ja: "音が終わるべき所で終わるようにしています..."
+    "29":
+      en: "Chasing the last bounce out the door..."
+      zh-TW: "正在給人聲做深度去油解膩（去混響版）..."
+      ja: "最後の跳ね返りを玄関まで追い出しています..."
+    "30":
+      en: "Removing the stadium, keeping the singer..."
+      zh-TW: "正在請洞穴回音先去隔壁棚串場..."
+      ja: "スタジアムを片付けて歌手だけ残します..."
+    "31":
+      en: "Scrubbing the tiles so they stop singing back..."
+      zh-TW: "正在把模糊的聲線修得像 HD 高畫質一樣清楚..."
+      ja: "タイルが歌い返さないよう磨いています..."
+    "32":
+      en: "Tucking in loose sustain..."
+      zh-TW: "正在關緊錄音室隔音門不讓回聲亂竄..."
+      ja: "はみ出た伸ばし音をしまっています..."
+    "33":
+      en: "Turning off the ghost choir..."
+      zh-TW: "正在幫歌手把自帶的夢幻濾鏡暫時拿掉..."
+      ja: "幽霊コーラスの電源を切っています..."
+    "34":
+      en: "Blow-drying the soggy consonants..."
+      zh-TW: "正在把殘響尾巴收短讓斷句俐落起來..."
+      ja: "湿った子音をドライヤーで乾かしています..."
+    "35":
+      en: "Sealing the studio door..."
+      zh-TW: "正在拿海綿仔細吸乾空間裡的每個餘震..."
+      ja: "防音扉をぴったり閉めています..."
+    "36":
+      en: "Sweeping up leftover ambience..."
+      zh-TW: "正在替音符邊界清理掉霧濛濛的回音光暈..."
+      ja: "残った空気感を掃き集めています..."
+    "37":
+      en: "Clearing the mist before reading the notes..."
+      zh-TW: "正在幫人聲做轉譜前的卸妝清潔..."
+      ja: "音符を読む前に霧を晴らしています..."
+    "38":
+      en: "Giving the phrases clean edges..."
+      zh-TW: "正在把多餘的立體聲空間反射一一拔除..."
+      ja: "フレーズの端をくっきりさせています..."
+    "39":
+      en: "Silencing the copycat walls..."
+      zh-TW: "正在把聲音擰乾到一滴殘響都不剩..."
+      ja: "ものまね壁を黙らせています..."
+    "40":
+      en: "Draining the swimming-pool acoustics..."
+      zh-TW: "正在替每個咬字還原最乾脆的收尾..."
+      ja: "プール音響の水を抜いています..."
+    "41":
+      en: "Packing the reverb for later..."
+      zh-TW: "正在把飄遠的聲音拉回正前方..."
+      ja: "残響は後で使うので箱へ..."
+    "42":
+      en: "Ironing the voice flat and dry..."
+      zh-TW: "正在請混響精靈先暫時隱身一下..."
+      ja: "声を平らにアイロンがけしています..."
+    "43":
+      en: "Making a clean copy for the transcriber..."
+      zh-TW: "正在清掉會干擾音高偵測的尾音殘留..."
+      ja: "採譜係のために清書版を作っています..."
+    "44":
+      en: "Asking the echo to use its inside voice..."
+      zh-TW: "正在把人聲放進超專業消音室測試..."
+      ja: "こだまに室内の声量をお願いしています..."
+    "45":
+      en: "Tightening the loose ends of each line..."
+      zh-TW: "正在把大廳回聲壓縮成零距離清唱..."
+      ja: "語尾のほつれを締めています..."
+    "46":
+      en: "Taking off the velvet filter..."
+      zh-TW: "正在把每句話後面的「啊啊啊…」收乾淨..."
+      ja: "ベルベットの加工を外しています..."
+    "47":
+      en: "Shooing the lingering aahs..."
+      zh-TW: "正在幫 MIDI 引擎鋪好最乾淨的聽力環境..."
+      ja: "居残る「あー」を帰らせています..."
+    "48":
+      en: "Measuring the room, then ignoring it..."
+      zh-TW: "正在替人聲做最後一輪除霧拋光..."
+      ja: "部屋の広さを測って、忘れます..."
+    "49":
+      en: "Freshening up the dry vocal..."
+      zh-TW: "正在確認乾聲軌夠乾、夠俐落、夠好抓音..."
+      ja: "乾いた声の仕上がりを整えています..."
+    "50":
+      en: "Checking no echo is hiding under the sofa..."
+      zh-TW: "正在把清出來的殘響通通倒進回收桶..."
+      ja: "ソファの下に反響が隠れていないか確認中..."
+  beat_grid:
+    "1":
+      en: "Nodding along and counting beats..."
+      zh-TW: "正在跟著節奏瘋狂點頭算拍子..."
+      ja: "うなずきながら拍を数えています..."
+    "2":
+      en: "Chasing the song with a metronome..."
+      zh-TW: "正在拿節拍器追著這首歌跑..."
+      ja: "メトロノームで曲を追いかけています..."
+    "3":
+      en: "Looking for the very first downbeat..."
+      zh-TW: "正在尋找這首歌的第一下重拍藏在哪..."
+      ja: "最初の強拍を探しています..."
+    "4":
+      en: "Drawing neat bar lines..."
+      zh-TW: "正在用腳打拍子幫歌曲量 BPM..."
+      ja: "小節線をきれいに引いています..."
+    "5":
+      en: "Counting out loud: one, two, three, four..."
+      zh-TW: "正在替整首歌畫上整齊的小節線..."
+      ja: "ワン、ツー、スリー、フォー..."
+    "6":
+      en: "Tapping one foot, then both..."
+      zh-TW: "正在大聲數：「一、二、三、四！」..."
+      ja: "片足、次に両足で拍を取っています..."
+    "7":
+      en: "Lining the beats up like dominoes..."
+      zh-TW: "正在幫這首歌把脈測心跳速度..."
+      ja: "拍をドミノのように並べています..."
+    "8":
+      en: "Asking the drummer what time it is..."
+      zh-TW: "正在確認這首歌有沒有偷偷變速..."
+      ja: "ドラマーに今何時か聞いています..."
+    "9":
+      en: "Drawing grid lines with a very long ruler..."
+      zh-TW: "正在抓準大鼓踩下去的那一瞬間..."
+      ja: "長い定規でグリッドを引いています..."
+    "10":
+      en: "Following the kick drum footprints..."
+      zh-TW: "正在拿超精密碼表偷偷幫歌曲算拍速..."
+      ja: "キックの足跡を追っています..."
+    "11":
+      en: "Clapping along, slightly off at first..."
+      zh-TW: "正在防止自己把 120 拍誤算成 240 拍..."
+      ja: "手拍子中、最初は少しずれます..."
+    "12":
+      en: "Winding the metronome..."
+      zh-TW: "正在掃描整首歌找出最貼合的節奏格線..."
+      ja: "メトロノームのねじを巻いています..."
+    "13":
+      en: "Finding where bar one begins..."
+      zh-TW: "正在幫這首歌對錶以免進 DAW 走鐘..."
+      ja: "一小節目の始まりを探しています..."
+    "14":
+      en: "Pinning flags on every downbeat..."
+      zh-TW: "正在仔細聽這首歌是不是偶爾偷換拍號..."
+      ja: "頭拍に旗を立てています..."
+    "15":
+      en: "Counting one two three four, again..."
+      zh-TW: "正在跟隨著鼓點左右搖擺計算拍距..."
+      ja: "いち、に、さん、し、もう一回..."
+    "16":
+      en: "Listening to the snare gossip..."
+      zh-TW: "正在尋找每小節第一拍那個最霸氣的重音..."
+      ja: "スネアのうわさ話を聞いています..."
+    "17":
+      en: "Measuring the distance between thumps..."
+      zh-TW: "正在幫歌曲做全身節奏心電圖..."
+      ja: "ドン、と次のドンの間を測っています..."
+    "18":
+      en: "Catching the tempo in a jar..."
+      zh-TW: "正在檢查這首歌後半段有沒有越唱越嗨加快..."
+      ja: "テンポを瓶に捕まえています..."
+    "19":
+      en: "Marching around the studio..."
+      zh-TW: "正在拿皮尺量每兩拍之間到底差幾毫秒..."
+      ja: "スタジオを行進しています..."
+    "20":
+      en: "Checking the song does not rush..."
+      zh-TW: "正在用數學公式把所有拍點串成一條線..."
+      ja: "曲が走っていないか確認中..."
+    "21":
+      en: "Pinging the hi-hat for directions..."
+      zh-TW: "正在測試一百種候選速度看哪個最合拍..."
+      ja: "ハイハットに道を尋ねています..."
+    "22":
+      en: "Laying railway sleepers under the music..."
+      zh-TW: "正在確認前奏那段空白到底是幾拍..."
+      ja: "音楽の下に枕木を敷いています..."
+    "23":
+      en: "Teaching the clock to groove..."
+      zh-TW: "正在拿指揮棒幫這首歌抓出穩定律動..."
+      ja: "時計にグルーヴを教えています..."
+    "24":
+      en: "Spotting the pickup note..."
+      zh-TW: "正在抓緊每個強拍不讓格線飄走..."
+      ja: "弱起の音を見つけています..."
+    "25":
+      en: "Averaging out an excited drummer..."
+      zh-TW: "正在算這首歌到底該用正常速還是倍速對齊..."
+      ja: "張り切るドラマーを平均化しています..."
+    "26":
+      en: "Stitching beats onto the timeline..."
+      zh-TW: "正在確認整首歌跑完四分鐘都不會偏拍..."
+      ja: "拍をタイムラインに縫い付けています..."
+    "27":
+      en: "Doing quick math on a napkin..."
+      zh-TW: "正在幫這首歌校正專屬節拍器..."
+      ja: "紙ナプキンで暗算しています..."
+    "28":
+      en: "Bouncing a ball to the rhythm..."
+      zh-TW: "正在傾聽伴奏、主唱、和聲一起合算拍點..."
+      ja: "リズムに合わせてボールをついています..."
+    "29":
+      en: "Looking for the heartbeat of the song..."
+      zh-TW: "正在把零散的鼓點排成整齊的節奏網格..."
+      ja: "曲の心拍を探しています..."
+    "30":
+      en: "Deciding if this is fast or double fast..."
+      zh-TW: "正在確認這首歌是不是爵士魂上身一直變速..."
+      ja: "速いのか倍速いのか判断中..."
+    "31":
+      en: "Chalking measures on the floor..."
+      zh-TW: "正在找尋歌曲真正的「第一小節起點」..."
+      ja: "床にチョークで小節線を描いています..."
+    "32":
+      en: "Knocking on the desk in four four..."
+      zh-TW: "正在防止整數四捨五入把格線拉歪..."
+      ja: "机を四分の四でノックしています..."
+    "33":
+      en: "Synchronising watches with the bass..."
+      zh-TW: "正在幫這首歌做拍點精準度健康檢查..."
+      ja: "ベースと時計を合わせています..."
+    "34":
+      en: "Planting a fence post every bar..."
+      zh-TW: "正在一邊聽歌一邊在桌上敲手指算拍..."
+      ja: "小節ごとに杭を打っています..."
+    "35":
+      en: "Ignoring one very creative fill..."
+      zh-TW: "正在鎖定這首歌最穩定的心跳頻率..."
+      ja: "独創的すぎるフィルは聞き流します..."
+    "36":
+      en: "Rounding the BPM politely..."
+      zh-TW: "正在幫每個小節貼上準確的時間座標..."
+      ja: "BPM を行儀よく丸めています..."
+    "37":
+      en: "Finding the pocket..."
+      zh-TW: "正在全神貫注傾聽整首歌的律動骨架..."
+      ja: "ポケットを探しています..."
+    "38":
+      en: "Matching steps with the groove..."
+      zh-TW: "正在核對第一拍是開頭就下還是先喘口氣..."
+      ja: "ノリに歩幅を合わせています..."
+    "39":
+      en: "Asking the cowbell for a second opinion..."
+      zh-TW: "正在把拍點誤差壓到幾十毫秒以內..."
+      ja: "カウベルにも意見を聞いています..."
+    "40":
+      en: "Adjusting the grid by a hair..."
+      zh-TW: "正在辨認這首歌是穩如節拍器還是自由奔放..."
+      ja: "グリッドを髪の毛一本分直しています..."
+    "41":
+      en: "Peeking at the chorus to confirm tempo..."
+      zh-TW: "正在算準每個 1/4 拍該停在哪個位置..."
+      ja: "サビでテンポを再確認中..."
+    "42":
+      en: "Lining up the toes of every beat..."
+      zh-TW: "正在為接下來的 DAW 格線打好地基..."
+      ja: "拍のつま先をそろえています..."
+    "43":
+      en: "Snapping fingers like a jazz expert..."
+      zh-TW: "正在抓出藏在柔美前奏裡的隱藏節奏..."
+      ja: "ジャズの達人のように指を鳴らしています..."
+    "44":
+      en: "Sorting strong beats from shy ones..."
+      zh-TW: "正在確認主歌跟副歌的速度有沒有一致..."
+      ja: "強拍と控えめな拍を仕分けています..."
+    "45":
+      en: "Counting silently so nobody hears..."
+      zh-TW: "正在把整首歌的節奏骨幹描繪出來..."
+      ja: "聞こえないように心の中で数えています..."
+    "46":
+      en: "Tuning the hourglass..."
+      zh-TW: "正在計算拍點吻合度看看要不要給警示..."
+      ja: "砂時計を調律しています..."
+    "47":
+      en: "Calibrating the toe tapper..."
+      zh-TW: "正在用高精度計算機敲出這首歌的真實 BPM..."
+      ja: "つま先タッパーを校正中..."
+    "48":
+      en: "Following the breadcrumbs of percussion..."
+      zh-TW: "正在幫歌曲釘上整齊的節奏地標..."
+      ja: "打楽器のパンくずを辿っています..."
+    "49":
+      en: "Making sure beat one is really beat one..."
+      zh-TW: "正在最後確認第一下強拍絕不看走眼..."
+      ja: "一拍目が本当に一拍目か確認中..."
+    "50":
+      en: "Locking the clock to the song..."
+      zh-TW: "正在把量好的 BPM 小心抄進歌曲檔案裡..."
+      ja: "時計を曲に固定しています..."
+  analyze_key:
+    "1":
+      en: "Guessing the key by ear..."
+      zh-TW: "正在靠絕對音感猜這首歌是什麼調..."
+      ja: "耳だけでキーを当てようとしています..."
+    "2":
+      en: "Testing notes on the piano one by one..."
+      zh-TW: "正在拿鋼琴一個鍵一個鍵對音高..."
+      ja: "ピアノで一音ずつ確かめています..."
+    "3":
+      en: "Deciding between sunny major and moody minor..."
+      zh-TW: "正在破譯伴奏偷偷藏起來的調號密碼..."
+      ja: "明るい長調か切ない短調か考えています..."
+    "4":
+      en: "Counting sharps and flats..."
+      zh-TW: "正在聽伴奏決定要掛幾個升降記號..."
+      ja: "シャープとフラットを数えています..."
+    "5":
+      en: "Listening to the bass for clues..."
+      zh-TW: "正在確認這首歌今天是住大調還是小調..."
+      ja: "ベース音から手がかりを探しています..."
+    "6":
+      en: "Trying keys on the lock one by one..."
+      zh-TW: "正在幫伴奏的 12 個半音做人口普查..."
+      ja: "鍵穴にキーを一つずつ試しています..."
+    "7":
+      en: "Asking the chords how they feel today..."
+      zh-TW: "正在檢查這首歌是不是故意降了半音調弦..."
+      ja: "コードに今日の気分を聞いています..."
+    "8":
+      en: "Deciding between happy and wistful..."
+      zh-TW: "正在拿調音器對照整首歌有沒有偷偷偏音..."
+      ja: "明るいのか切ないのか悩んでいます..."
+    "9":
+      en: "Counting sharps in the bushes..."
+      zh-TW: "正在聽和弦進行猜這首歌的情感底色..."
+      ja: "茂みの中のシャープを数えています..."
+    "10":
+      en: "Looking for flats under the rug..."
+      zh-TW: "正在替這首歌找回它的「Do」住在哪一格..."
+      ja: "じゅうたんの下のフラットを探しています..."
+    "11":
+      en: "Consulting the circle of fifths..."
+      zh-TW: "正在研究伴奏最常回家的那個主音..."
+      ja: "五度圏に相談しています..."
+    "12":
+      en: "Finding where the melody likes to rest..."
+      zh-TW: "正在把伴奏頻譜翻譯成 Do Re Mi..."
+      ja: "メロディが落ち着く場所を探しています..."
+    "13":
+      en: "Listening for the note that feels like home..."
+      zh-TW: "正在幫這首歌開一張專屬調性鑑定書..."
+      ja: "実家のような音を聴き当てています..."
+    "14":
+      en: "Weighing major against minor..."
+      zh-TW: "正在確認等等樂譜該畫升記號還是降記號..."
+      ja: "長調と短調を天秤にかけています..."
+    "15":
+      en: "Peeking at the last chord..."
+      zh-TW: "正在偷聽吉他跟鋼琴都在彈哪些音階..."
+      ja: "最後のコードをこっそり見ています..."
+    "16":
+      en: "Lining the twelve notes up for questioning..."
+      zh-TW: "正在分辨這首歌是陽光大調還是憂鬱小調..."
+      ja: "十二の音を並べて事情聴取中..."
+    "17":
+      en: "Borrowing a tuning fork..."
+      zh-TW: "正在計算這首歌十二個音的出場排行榜..."
+      ja: "音叉を借りてきました..."
+    "18":
+      en: "Reading the mood of the bass..."
+      zh-TW: "正在幫主唱轉譜先準備一份「防走音小抄」..."
+      ja: "ベースの機嫌を読んでいます..."
+    "19":
+      en: "Spotting a suspicious blue note..."
+      zh-TW: "正在拿五度圈轉盤幫這首歌算命..."
+      ja: "怪しいブルーノートを発見..."
+    "20":
+      en: "Drawing a colour chart of the harmony..."
+      zh-TW: "正在抓出伴奏和聲裡的核心音階家族..."
+      ja: "和音の色見本を作っています..."
+    "21":
+      en: "Asking the piano for a hint..."
+      zh-TW: "正在傾聽貝斯根音尋找調性線索..."
+      ja: "ピアノにヒントをもらっています..."
+    "22":
+      en: "Following the leading tone to its house..."
+      zh-TW: "正在確認這首歌有沒有偷偷微調音準..."
+      ja: "導音を家まで尾行しています..."
+    "23":
+      en: "Tallying which notes show up most..."
+      zh-TW: "正在替整首歌的音樂色彩貼上調名標籤..."
+      ja: "よく出る音を集計中..."
+    "24":
+      en: "Sniffing out a modulation..."
+      zh-TW: "正在觀察哪些黑鍵白鍵在這首歌最忙..."
+      ja: "転調の匂いを嗅ぎ取っています..."
+    "25":
+      en: "Drafting the key signature..."
+      zh-TW: "正在把伴奏的和聲骨架抽出來做體檢..."
+      ja: "調号の下書きをしています..."
+    "26":
+      en: "Matching the scale like a paint sample..."
+      zh-TW: "正在比對 24 種大小調誰跟這首歌最速配..."
+      ja: "音階を色合わせのように照合中..."
+    "27":
+      en: "Checking if the bridge wandered off..."
+      zh-TW: "正在幫轉譜引擎圈出「合法調內音」名單..."
+      ja: "ブリッジが迷子でないか確認中..."
+    "28":
+      en: "Humming the tonic under our breath..."
+      zh-TW: "正在把整首歌的音高色彩畫成一道彩虹..."
+      ja: "主音を小声で口ずさんでいます..."
+    "29":
+      en: "Sorting chords into families..."
+      zh-TW: "正在仔細聽這首歌收尾落在哪個最穩的音..."
+      ja: "コードを家族ごとに分けています..."
+    "30":
+      en: "Asking theory class to weigh in..."
+      zh-TW: "正在猜這首歌的作曲家當時選了哪個調..."
+      ja: "楽典の授業に意見を求めています..."
+    "31":
+      en: "Testing C, just in case..."
+      zh-TW: "正在檢查伴奏和弦是不是標準流行套路..."
+      ja: "念のため C を試しています..."
+    "32":
+      en: "Finding the centre of gravity..."
+      zh-TW: "正在幫這首歌配對最合適的調號徽章..."
+      ja: "音の重心を探しています..."
+    "33":
+      en: "Inspecting the thirds very carefully..."
+      zh-TW: "正在過濾掉鼓聲干擾，專心聽伴奏音高..."
+      ja: "三度の音を念入りに検査中..."
+    "34":
+      en: "Turning the harmony over to read the label..."
+      zh-TW: "正在替歌曲建立一份音階安全護欄..."
+      ja: "和声を裏返してラベルを読んでいます..."
+    "35":
+      en: "Interviewing the root note..."
+      zh-TW: "正在分析伴奏裡的和弦指紋..."
+      ja: "根音にインタビュー中..."
+    "36":
+      en: "Holding a chroma up to the light..."
+      zh-TW: "正在確認這首歌到底偏亮還是偏暗..."
+      ja: "クロマを光にかざしています..."
+    "37":
+      en: "Ruling out the weird modes..."
+      zh-TW: "正在用演算法模擬資深樂手抓調性的直覺..."
+      ja: "珍しい旋法を候補から外しています..."
+    "38":
+      en: "Listening for the sigh of a minor sixth..."
+      zh-TW: "正在確認這首歌有沒有標準定音..."
+      ja: "短六度のため息に耳を澄ませています..."
+    "39":
+      en: "Shortlisting the likely keys..."
+      zh-TW: "正在把每個和弦的組成音偷偷記下來..."
+      ja: "候補のキーを絞っています..."
+    "40":
+      en: "Crossing out keys that do not fit..."
+      zh-TW: "正在替這首歌決定最舒服的記譜調號..."
+      ja: "合わないキーに線を引いています..."
+    "41":
+      en: "Measuring the brightness of the song..."
+      zh-TW: "正在幫伴奏做一場深入的和聲健檢..."
+      ja: "曲の明るさを測っています..."
+    "42":
+      en: "Checking the capo, figuratively..."
+      zh-TW: "正在確認這首歌是 C 大調還是超多升記號魔王..."
+      ja: "気持ちの上でカポを確認中..."
+    "43":
+      en: "Looking for the chord everyone returns to..."
+      zh-TW: "正在收集伴奏音高情報準備支援主唱轉譜..."
+      ja: "みんなが帰ってくるコードを探しています..."
+    "44":
+      en: "Solving a tiny harmony puzzle..."
+      zh-TW: "正在細品伴奏裡每一個和弦的歸屬感..."
+      ja: "小さな和声パズルを解いています..."
+    "45":
+      en: "Polishing the key before handing it over..."
+      zh-TW: "正在幫這首歌頒發「今日調性認證」..."
+      ja: "お渡し前にキーを磨いています..."
+    "46":
+      en: "Asking the melody where it parks..."
+      zh-TW: "正在替調性判斷做雙重交叉核對..."
+      ja: "メロディに駐車場所を聞いています..."
+    "47":
+      en: "Comparing notes with the circle..."
+      zh-TW: "正在找出這首歌最常出現的七個好朋友音符..."
+      ja: "五度圏と答え合わせしています..."
+    "48":
+      en: "Confirming nobody is secretly in F sharp..."
+      zh-TW: "正在解讀伴奏藏在泛音裡的調性線索..."
+      ja: "実は嬰ヘ長調の人がいないか確認中..."
+    "49":
+      en: "Giving the verdict a second listen..."
+      zh-TW: "正在幫接下來的樂譜預先準備好調號..."
+      ja: "判定をもう一度聴き直しています..."
+    "50":
+      en: "Writing the key on the whiteboard..."
+      zh-TW: "正在把伴奏調性結果穩穩存進筆記本..."
+      ja: "キーをホワイトボードに書いています..."
+  pad_stems:
+    "1":
+      en: "Lining the tracks up at the starting line..."
+      zh-TW: "正在幫三條音軌排排站對齊起跑線..."
+      ja: "各トラックをスタートラインに並べています..."
+    "2":
+      en: "Adding just enough silence for your DAW..."
+      zh-TW: "正在把開頭補上剛好的空白讓 DAW 完美貼齊..."
+      ja: "DAW 用にちょうどいい無音を足しています..."
+    "3":
+      en: "Snapping the first beat onto the grid..."
+      zh-TW: "正在拿尺把音軌對準格線（強迫症發作中）..."
+      ja: "1拍目をグリッドに合わせています..."
+    "4":
+      en: "Checking that no track jumps the gun..."
+      zh-TW: "正在叫伴奏、主唱、和聲一起喊「一二三開始」..."
+      ja: "フライングがないか確認しています..."
+    "5":
+      en: "Saving the aligned stems..."
+      zh-TW: "正在幫每條分軌對準拍點鎖緊..."
+      ja: "位置を合わせたステムを保存しています..."
+    "6":
+      en: "Adding a small cushion before the music..."
+      zh-TW: "正在替所有音軌前面墊一塊剛好的靜音坐墊..."
+      ja: "曲の前に小さなクッションを置いています..."
+    "7":
+      en: "Sliding the tracks to the starting line..."
+      zh-TW: "正在確保你拖進 DAW 從 0 秒放就完全對拍..."
+      ja: "トラックをスタートラインへ運んでいます..."
+    "8":
+      en: "Matching every stem's front door..."
+      zh-TW: "正在拿水平儀檢查三條音軌有沒有一樣齊..."
+      ja: "全ステムの玄関の位置をそろえています..."
+    "9":
+      en: "Cutting a pinch of silence to size..."
+      zh-TW: "正在幫第一小節線跟音樂強拍牽紅線..."
+      ja: "無音をひとつまみ切り分けています..."
+    "10":
+      en: "Lining bar one up with the grid..."
+      zh-TW: "正在幫每條軌道的開頭做毫釐不差的微調..."
+      ja: "一小節目をグリッドに合わせています..."
+    "11":
+      en: "Placing all runners on the same mark..."
+      zh-TW: "正在替伴奏、主唱、和聲統一發放起跑信號..."
+      ja: "全員を同じ目印に立たせています..."
+    "12":
+      en: "Sewing a quiet hem onto each track..."
+      zh-TW: "正在確保沒有任何一條音軌偷跑搶拍..."
+      ja: "各トラックに静かな裾を縫っています..."
+    "13":
+      en: "Making sure everyone starts together..."
+      zh-TW: "正在把三軌對齊到讓混音師看了身心舒暢..."
+      ja: "全員一緒に始まるか確認中..."
+    "14":
+      en: "Measuring the lead-in with a tiny ruler..."
+      zh-TW: "正在幫原始快取留原貌，輸出軌全數對齊小節..."
+      ja: "小さな定規で頭の余白を測っています..."
+    "15":
+      en: "Pushing the files gently to the right..."
+      zh-TW: "正在拿磁鐵把第一下重拍吸到小節線上..."
+      ja: "ファイルをそっと右へ押しています..."
+    "16":
+      en: "Laying a doormat of silence..."
+      zh-TW: "正在幫乾聲副本也補上分毫不差的靜音..."
+      ja: "無音の玄関マットを敷いています..."
+    "17":
+      en: "Squaring up the left edges..."
+      zh-TW: "正在把伴奏、主唱、和聲依序送上起跑線..."
+      ja: "左端をきっちりそろえています..."
+    "18":
+      en: "Nudging the downbeat into place..."
+      zh-TW: "正在確認三條音軌一起播時完全不會分叉..."
+      ja: "頭拍を所定の位置へつついています..."
+    "19":
+      en: "Giving the song room to inhale..."
+      zh-TW: "正在替你的 DAW 省下最麻煩的手動拖對拍時間..."
+      ja: "曲に息を吸う余裕をあげています..."
+    "20":
+      en: "Aligning the stems like pencils..."
+      zh-TW: "正在把開頭空白算到毫釐不差剛剛好..."
+      ja: "ステムを鉛筆のようにそろえています..."
+    "21":
+      en: "Counting milliseconds with tweezers..."
+      zh-TW: "正在幫音軌們立正站好、向左看齊..."
+      ja: "ミリ秒をピンセットで数えています..."
+    "22":
+      en: "Parking all tracks bumper to bumper..."
+      zh-TW: "正在讓所有軌道共享同一條時間起跑線..."
+      ja: "全トラックを縦列駐車中..."
+    "23":
+      en: "Placing a bookmark before beat one..."
+      zh-TW: "正在替分軌蓋上「DAW 免對拍直出」認證章..."
+      ja: "一拍目の前にしおりを挟んでいます..."
+    "24":
+      en: "Adding the same blank page to every part..."
+      zh-TW: "正在把每條分軌小心存好不漏掉半點細節..."
+      ja: "全パートに同じ白紙を足しています..."
+    "25":
+      en: "Checking no track jumps the gun..."
+      zh-TW: "正在幫伴奏與人聲對齊到毫秒不差..."
+      ja: "フライングがないか確認中..."
+    "26":
+      en: "Snapping heads to the bar line..."
+      zh-TW: "正在為接下來的 MIDI 鋪好同步的時間軌道..."
+      ja: "頭を小節線にぴたりと合わせています..."
+    "27":
+      en: "Saving you from dragging clips later..."
+      zh-TW: "正在幫三條分軌穿上整齊劃一的制服..."
+      ja: "後でクリップをずらさずに済むようにしています..."
+    "28":
+      en: "Levelling the starting blocks..."
+      zh-TW: "正在確認開頭補的靜音絕不超過一小節..."
+      ja: "スターティングブロックを水平に..."
+    "29":
+      en: "Tucking silence under every stem..."
+      zh-TW: "正在幫這首歌的第一拍找回它的專屬座位..."
+      ja: "各ステムの下に無音を差し込んでいます..."
+    "30":
+      en: "Setting all clocks to zero..."
+      zh-TW: "正在把所有輸出音檔排成整齊的閱兵隊伍..."
+      ja: "全員の時計をゼロにしています..."
+    "31":
+      en: "Combing the track heads straight..."
+      zh-TW: "正在確認主唱跟伴奏同步率 100%..."
+      ja: "トラックの頭をくしで整えています..."
+    "32":
+      en: "Stacking the stems neatly..."
+      zh-TW: "正在替你的翻唱工程打好最工整的底盤..."
+      ja: "ステムをきれいに積んでいます..."
+    "33":
+      en: "Making the DAW's life easier..."
+      zh-TW: "正在幫三軌做最後的起點校準..."
+      ja: "DAW の仕事を楽にしています..."
+    "34":
+      en: "Pouring an equal splash of quiet..."
+      zh-TW: "正在用手術級精準度把分軌貼齊格線..."
+      ja: "静けさを均等に注いでいます..."
+    "35":
+      en: "Double-knotting the alignment..."
+      zh-TW: "正在把補好空白的分軌依序擺上貨架..."
+      ja: "位置合わせを固結びしています..."
+    "36":
+      en: "Fitting the puzzle's left edge..."
+      zh-TW: "正在確認丟進任何編曲軟體都不會歪掉..."
+      ja: "パズルの左端をはめています..."
+    "37":
+      en: "Calling places, everyone..."
+      zh-TW: "正在讓所有音檔從零秒出發就步調一致..."
+      ja: "皆さん、位置について..."
+    "38":
+      en: "Ruling one straight line through the starts..."
+      zh-TW: "正在替分軌寫入完整無壓縮音質資料..."
+      ja: "開始点に一本の直線を引いています..."
+    "39":
+      en: "Shimming the song by a hair..."
+      zh-TW: "正在檢查三條分軌有沒有誰多長出一毫秒..."
+      ja: "曲に薄いスペーサーを挟んでいます..."
+    "40":
+      en: "Holding the door until all tracks arrive..."
+      zh-TW: "正在把對齊格線的分軌熱騰騰存檔中..."
+      ja: "全員そろうまでドアを押さえています..."
+    "41":
+      en: "Printing matching margins..."
+      zh-TW: "正在幫你的強迫症提前做好對齊服務..."
+      ja: "余白の幅をそろえて印刷中..."
+    "42":
+      en: "Cueing the band on the same nod..."
+      zh-TW: "正在確保和聲軌跟主唱軌起跑零時差..."
+      ja: "同じ合図で入れるようにしています..."
+    "43":
+      en: "Checking the maths on the padding..."
+      zh-TW: "正在幫乾聲與原聲做完美時間鏡像..."
+      ja: "余白の計算を検算しています..."
+    "44":
+      en: "Smoothing the run-up to bar two..."
+      zh-TW: "正在把每條分軌端正收進曲目資料夾..."
+      ja: "二小節目への助走をなめらかに..."
+    "45":
+      en: "Gluing a silent leader on the tape..."
+      zh-TW: "正在讓小節線跟副歌第一拍完美重逢..."
+      ja: "テープの頭にリーダーを付けています..."
+    "46":
+      en: "Saving the first downbeat a seat..."
+      zh-TW: "正在確認波形起點整整齊齊賞心悅目..."
+      ja: "最初の頭拍の席を確保しています..."
+    "47":
+      en: "Arranging the stems shoulder to shoulder..."
+      zh-TW: "正在幫分軌們完成出廠前最後對位..."
+      ja: "ステムを肩を並べて整列させています..."
+    "48":
+      en: "Syncing the starting pistols..."
+      zh-TW: "正在確保所有檔案拖進去一鍵開工..."
+      ja: "スタートの号砲を同期しています..."
+    "49":
+      en: "Leaving no stem behind..."
+      zh-TW: "正在把三條分軌鎖死在同一個時間軸上..."
+      ja: "一本も置いていきません..."
+    "50":
+      en: "Zeroing the runway before take-off..."
+      zh-TW: "正在把對齊好的高品質分軌送出烤箱..."
+      ja: "離陸前に滑走路をゼロ合わせ中..."
+  main_midi:
+    "1":
+      en: "Writing down the melody note by note..."
+      zh-TW: "正在把 MIDI 音符重新排列組合..."
+      ja: "メロディーを一音ずつ書き取っています..."
+    "2":
+      en: "Turning the voice into piano roll blocks..."
+      zh-TW: "正在把主唱的旋律拆成一顆顆 MIDI 積木..."
+      ja: "歌声をピアノロールのブロックにしています..."
+    "3":
+      en: "Catching notes that jumped an octave..."
+      zh-TW: "正在邊聽主唱唱歌邊瘋狂手抄樂譜..."
+      ja: "オクターブを飛んだ音を捕まえています..."
+    "4":
+      en: "Politely removing the breaths from the MIDI..."
+      zh-TW: "正在把人聲轉音翻譯成方塊音符..."
+      ja: "ブレスには MIDI から退場してもらいます..."
+    "5":
+      en: "Trimming the edges of every note..."
+      zh-TW: "正在把每個音高塞進鋼琴捲簾的格子裡..."
+      ja: "音符の端をきれいに整えています..."
+    "6":
+      en: "Writing down every note the singer meant..."
+      zh-TW: "正在請三位音樂老師圍成一圈對答案..."
+      ja: "歌手の意図した音を書き留めています..."
+    "7":
+      en: "Catching pitches with a tiny net..."
+      zh-TW: "正在幫主唱抓出每個字的起音跟收尾..."
+      ja: "小さな網で音程を捕まえています..."
+    "8":
+      en: "Drawing little rectangles with great care..."
+      zh-TW: "正在抓捕偷偷跑高一個八度的頑皮音符..."
+      ja: "小さな長方形を丁寧に描いています..."
+    "9":
+      en: "Asking was that a slide or two notes..."
+      zh-TW: "正在把純呼吸氣音從 MIDI 裡禮貌請出去..."
+      ja: "しゃくりか二つの音かを審議中..."
+    "10":
+      en: "Turning breath into dots..."
+      zh-TW: "正在把兩個黏在一起的同音字小心切開..."
+      ja: "息づかいを点に変えています..."
+    "11":
+      en: "Following the vibrato up and down..."
+      zh-TW: "正在幫猶豫在半音邊界的音符靠向調內音..."
+      ja: "ビブラートを上へ下へ追っています..."
+    "12":
+      en: "Placing notes on the piano roll..."
+      zh-TW: "正在把主唱華麗的抖音壓成乾淨好讀的長音..."
+      ja: "ピアノロールに音符を置いています..."
+    "13":
+      en: "Deciding where one syllable ends..."
+      zh-TW: "正在合力把飄掉的一兩個半音拉回正軌..."
+      ja: "音節の切れ目を決めています..."
+    "14":
+      en: "Taking dictation from the lead..."
+      zh-TW: "正在把主唱的唱腔翻譯成電腦鋼琴譜..."
+      ja: "主旋律の聞き書きをしています..."
+    "15":
+      en: "Snapping wobbly pitches to sensible ones..."
+      zh-TW: "正在把過短的噴麥小雜音通通掃掉..."
+      ja: "ふらつく音程をいい場所へ吸着中..."
+    "16":
+      en: "Measuring how long that note was held..."
+      zh-TW: "正在把尾音拖太長的氣息溫柔修短一點..."
+      ja: "その音を何拍伸ばしたか測っています..."
+    "17":
+      en: "Separating sighs from songs..."
+      zh-TW: "正在拿小剪刀修剪每個音符的頭尾毛邊..."
+      ja: "ため息と歌を分けています..."
+    "18":
+      en: "Converting goosebumps into data..."
+      zh-TW: "正在替這首主旋律畫出漂亮的音高階梯..."
+      ja: "鳥肌をデータに変換しています..."
+    "19":
+      en: "Sharpening the transcription pencil..."
+      zh-TW: "正在確認主唱高音飆上去時音符沒斷線..."
+      ja: "採譜用の鉛筆を削っています..."
+    "20":
+      en: "Listening to the high note twice..."
+      zh-TW: "正在幫每個主唱音符量測最準確的音高..."
+      ja: "高音を二回聴き直しています..."
+    "21":
+      en: "Smoothing out an enthusiastic scoop..."
+      zh-TW: "正在把人聲波形變成一格一格的鋼琴方塊..."
+      ja: "熱いしゃくり上げをならしています..."
+    "22":
+      en: "Filing each pitch under its name..."
+      zh-TW: "正在核對這段旋律是不是真的唱這個音..."
+      ja: "音程を名前ごとに整理中..."
+    "23":
+      en: "Not writing down the cough..."
+      zh-TW: "正在把主唱的靈魂唱腔壓縮成標準 MIDI 檔..."
+      ja: "せき払いは書き取りません..."
+    "24":
+      en: "Tracing the melody like a map..."
+      zh-TW: "正在檢查有沒有偷混進來的和聲造成重疊..."
+      ja: "メロディを地図のようになぞっています..."
+    "25":
+      en: "Splitting repeated notes apart..."
+      zh-TW: "正在替每個音符寫上剛好的力度與長度..."
+      ja: "同じ音の連打を分けています..."
+    "26":
+      en: "Checking the octave is not fibbing..."
+      zh-TW: "正在讓三個音高模型投票表決最準的半音..."
+      ja: "オクターブがうそをついていないか確認中..."
+    "27":
+      en: "Giving every note a start and a stop..."
+      zh-TW: "正在把快嘴段落的音符一顆顆拼出來..."
+      ja: "すべての音に始まりと終わりを..."
+    "28":
+      en: "Humming along to verify..."
+      zh-TW: "正在幫主唱旋律套用伴奏調性防呆護欄..."
+      ja: "口ずさんで検算しています..."
+    "29":
+      en: "Plotting the contour of the chorus..."
+      zh-TW: "正在確認連續滑音沒有被切成十顆碎餅乾..."
+      ja: "サビの輪郭を描いています..."
+    "30":
+      en: "Ignoring the dramatic inhale..."
+      zh-TW: "正在幫這條主旋律做精細的音高拋光..."
+      ja: "劇的な息継ぎは見逃します..."
+    "31":
+      en: "Stamping velocities..."
+      zh-TW: "正在把主唱每一句旋律轉成可編輯音符..."
+      ja: "ベロシティのはんこを押しています..."
+    "32":
+      en: "Asking two pitch detectors to agree..."
+      zh-TW: "正在聽著主唱清唱並以光速點亮琴鍵..."
+      ja: "二つの音程検出器に合意してもらっています..."
+    "33":
+      en: "Catching the grace notes on tiptoe..."
+      zh-TW: "正在把假音轉換那一瞬間穩穩接住..."
+      ja: "装飾音を忍び足で捕獲中..."
+    "34":
+      en: "Translating singer into keyboard..."
+      zh-TW: "正在幫主唱 MIDI 確認每顆音都站在正確軌道..."
+      ja: "歌手を鍵盤に翻訳しています..."
+    "35":
+      en: "Lining up syllables with beats..."
+      zh-TW: "正在把黏成一坨的長音檢查有沒有換字凹谷..."
+      ja: "音節を拍に合わせています..."
+    "36":
+      en: "Removing ghost notes..."
+      zh-TW: "正在確認沒有把喘氣聲當成低音音符..."
+      ja: "幽霊ノートを取り除いています..."
+    "37":
+      en: "Holding the long note as long as it deserves..."
+      zh-TW: "正在替每個音符套上對齊好的 BPM 時間軸..."
+      ja: "ロングトーンはしっかり伸ばします..."
+    "38":
+      en: "Counting notes in the melismatic run..."
+      zh-TW: "正在把轉譜結果反覆校對到自己都滿意..."
+      ja: "こぶしの中の音を数えています..."
+    "39":
+      en: "Putting the falsetto on the right shelf..."
+      zh-TW: "正在幫主唱畫出一份超好照著練的導唱譜..."
+      ja: "裏声を正しい棚に置いています..."
+    "40":
+      en: "Inking the final draft..."
+      zh-TW: "正在把人聲的起承轉合化作 MIDI 旋律線..."
+      ja: "清書にペン入れしています..."
+    "41":
+      en: "Keeping the soul, losing the wobble..."
+      zh-TW: "正在幫偏掉一點點的半音做溫柔微調..."
+      ja: "魂は残して揺れだけ整えます..."
+    "42":
+      en: "Sorting quarter notes from eighth notes..."
+      zh-TW: "正在把主唱旋律變成 DAW 裡閃閃發亮的色塊..."
+      ja: "四分音符と八分音符を仕分けています..."
+    "43":
+      en: "Making the MIDI look tidy for your DAW..."
+      zh-TW: "正在順便結合主唱音符再次確認全曲調性..."
+      ja: "DAW 用に MIDI を身だしなみ中..."
+    "44":
+      en: "Peeking at the key to settle disputes..."
+      zh-TW: "正在把超難唱的轉音化繁為簡記進樂譜..."
+      ja: "キーを見て判定しています..."
+    "45":
+      en: "Rescuing a shy low note..."
+      zh-TW: "正在確保每顆主唱音符都乾淨俐落不打結..."
+      ja: "控えめな低音を救出中..."
+    "46":
+      en: "Drawing the melody dot to dot..."
+      zh-TW: "正在檢查有沒有離群亂跳的火星音符..."
+      ja: "点つなぎでメロディを描いています..."
+    "47":
+      en: "Proofreading the piano roll..."
+      zh-TW: "正在把主唱整首歌的旋律一筆一畫抄下來..."
+      ja: "ピアノロールを校正しています..."
+    "48":
+      en: "Negotiating with a very long glissando..."
+      zh-TW: "正在幫主唱 MIDI 做最後一次音準體檢..."
+      ja: "とても長いグリッサンドと交渉中..."
+    "49":
+      en: "Checking the last phrase ends politely..."
+      zh-TW: "正在把修得漂漂亮亮的主唱音符通通收進樂譜袋..."
+      ja: "最後のフレーズの終わりを確認中..."
+    "50":
+      en: "Turning a performance into sheet-ready notes..."
+      zh-TW: "正在幫主唱導唱軌畫上完美的休止符..."
+      ja: "演奏を譜面向きの音に整えています..."
+  backing_midi:
+    "1":
+      en: "Untangling harmonies like headphone cables..."
+      zh-TW: "正在幫交纏在一起的和聲排座位..."
+      ja: "絡まったハモリをほどいています..."
+    "2":
+      en: "Giving each harmony part its own sheet..."
+      zh-TW: "正在解開這團像耳機線一樣打結的和聲..."
+      ja: "パートごとに楽譜を配っています..."
+    "3":
+      en: "Seating the high notes up top..."
+      zh-TW: "正在把合音拆成各聲部排排站好..."
+      ja: "高い音には上の席を用意しています..."
+    "4":
+      en: "Listening left, then right..."
+      zh-TW: "正在幫每個和聲聲部各自發一張樂譜..."
+      ja: "左を聴いて、次に右を聴いています..."
+    "5":
+      en: "Chasing off imposter overtones..."
+      zh-TW: "正在防止和聲們唱到一半互相搶位子..."
+      ja: "紛れ込んだ倍音を追い出しています..."
+    "6":
+      en: "Writing parts for each harmony singer..."
+      zh-TW: "正在左耳聽一次、右耳聽一次把和聲撈乾淨..."
+      ja: "ハモリ各パートの譜面を書いています..."
+    "7":
+      en: "Stacking notes from high to low..."
+      zh-TW: "正在把偷溜進和聲軌的主唱漏音請回隔壁..."
+      ja: "高い順に音を積んでいます..."
+    "8":
+      en: "Listening for the quiet third..."
+      zh-TW: "正在抓出高八度裝熟的泛音假音符..."
+      ja: "静かな三度に耳を澄ませています..."
+    "9":
+      en: "Giving each voice its own lane..."
+      zh-TW: "正在猜這首歌副歌到底藏了幾部和聲..."
+      ja: "声ごとに専用レーンを用意中..."
+    "10":
+      en: "Catching chords one note at a time..."
+      zh-TW: "正在規定最高音坐一號位、低音坐下面..."
+      ja: "和音を一音ずつ捕まえています..."
+    "11":
+      en: "Untangling parallel lines..."
+      zh-TW: "正在把疊在一起的和弦人聲逐層剝開..."
+      ja: "平行する旋律をほどいています..."
+    "12":
+      en: "Jotting down every ooh..."
+      zh-TW: "正在合併左右聲道抓到的重複和聲音符..."
+      ja: "「ウー」を全部書き留めています..."
+    "13":
+      en: "Sorting altos from tenors..."
+      zh-TW: "正在確認這段是真雙聲部還是換字小重疊..."
+      ja: "アルトとテナーを仕分けています..."
+    "14":
+      en: "Drawing the harmony ladder..."
+      zh-TW: "正在替每條和聲聲部鋪好平順不亂跳的動線..."
+      ja: "ハモリのはしごを描いています..."
+    "15":
+      en: "Following the voice that never takes the lead..."
+      zh-TW: "正在分段偷看主歌幾軌和聲、副歌幾軌和聲..."
+      ja: "主役にならない声を追いかけています..."
+    "16":
+      en: "Deciding who owns that note..."
+      zh-TW: "正在把微弱但關鍵的和聲音符小心救出來..."
+      ja: "その音が誰のものか決めています..."
+    "17":
+      en: "Keeping the parts from crossing..."
+      zh-TW: "正在替合唱團成員分配各自的專屬音軌..."
+      ja: "パートが交差しないようにしています..."
+    "18":
+      en: "Transcribing the choir of one..."
+      zh-TW: "正在抓捕偷偷跑去別條軌串門子的聲部..."
+      ja: "一人合唱団を採譜中..."
+    "19":
+      en: "Counting layers like a cake..."
+      zh-TW: "正在把立體聲拉超寬的和聲分別聽寫下來..."
+      ja: "ケーキのように層を数えています..."
+    "20":
+      en: "Assigning lanes on the piano roll..."
+      zh-TW: "正在確認和聲疊音沒有把前一顆音硬截斷..."
+      ja: "ピアノロールの車線を割り当てています..."
+    "21":
+      en: "Rescuing harmonies buried under the lead..."
+      zh-TW: "正在過濾掉跟主唱重疊太弱的影子漏音..."
+      ja: "主旋律に埋もれたハモリを救出中..."
+    "22":
+      en: "Checking the fifth is really a fifth..."
+      zh-TW: "正在把熱鬧的大合唱整理成井然有序的分部..."
+      ja: "五度が本当に五度か確認中..."
+    "23":
+      en: "Collecting the aahs in order..."
+      zh-TW: "正在幫每個和聲音符找最順路的下一顆音..."
+      ja: "「アー」を順番に回収しています..."
+    "24":
+      en: "Labelling Backing Voice One..."
+      zh-TW: "正在讓第一聲部穩穩守住最高音王座..."
+      ja: "コーラス１番に名札を付けています..."
+    "25":
+      en: "Handing Voice Two its sheet..."
+      zh-TW: "正在清查高十二度泛音有沒有來亂入..."
+      ja: "２番の声に譜面を渡しています..."
+    "26":
+      en: "Smoothing the pads into long notes..."
+      zh-TW: "正在把藏在左右角落的合音通通請上譜面..."
+      ja: "白玉コーラスをなめらかにしています..."
+    "27":
+      en: "Listening between the lines..."
+      zh-TW: "正在衡量左右聲道寬度偷看編曲師的小巧思..."
+      ja: "行間の声を聴いています..."
+    "28":
+      en: "Picking apart a tight triad..."
+      zh-TW: "正在幫你把最難扒的和聲拆成好讀分軌..."
+      ja: "密集した三和音を分解中..."
+    "29":
+      en: "Making sure the echo is not a fourth singer..."
+      zh-TW: "正在確保不同聲部之間不會跳來跳去打架..."
+      ja: "反響が四人目の歌手でないか確認中..."
+    "30":
+      en: "Writing small notes for shy voices..."
+      zh-TW: "正在張開大網把所有多聲部和聲一網打盡..."
+      ja: "控えめな声には小さな音符を..."
+    "31":
+      en: "Lining harmonies up with the melody..."
+      zh-TW: "正在細數這首歌最華麗那段同時響了幾個音..."
+      ja: "ハモリを主旋律にそろえています..."
+    "32":
+      en: "Filtering out the ghosts..."
+      zh-TW: "正在替每個和聲聲部貼上編號名牌..."
+      ja: "幽霊をこし取っています..."
+    "33":
+      en: "Matching entries and exits..."
+      zh-TW: "正在把齊唱疊音跟主唱漏音仔細區分開來..."
+      ja: "入りと切りを合わせています..."
+    "34":
+      en: "Giving the low harmony some respect..."
+      zh-TW: "正在把多餘的雜訊假音從和聲譜裡挑出去..."
+      ja: "下ハモにも敬意を払っています..."
+    "35":
+      en: "Sketching the voicing..."
+      zh-TW: "正在整理每部和聲的旋律線讓你好照著唱..."
+      ja: "ボイシングをスケッチ中..."
+    "36":
+      en: "Asking the chord to spell itself..."
+      zh-TW: "正在幫立體聲左右耳辦一場和聲情報交換..."
+      ja: "和音に自己紹介してもらっています..."
+    "37":
+      en: "Threading each line through the chorus..."
+      zh-TW: "正在確認單聲道和聲不浪費時間重複辨識..."
+      ja: "サビに旋律を一本ずつ通しています..."
+    "38":
+      en: "Splitting a hum into parts..."
+      zh-TW: "正在幫副歌爆棚的三部和聲劃分清楚界線..."
+      ja: "ハミングをパートに分けています..."
+    "39":
+      en: "Placing every voice on its own track..."
+      zh-TW: "正在檢查每一條和聲軌有沒有保持高低秩序..."
+      ja: "声をそれぞれのトラックに置いています..."
+    "40":
+      en: "Sorting close harmony very carefully..."
+      zh-TW: "正在把零碎的和聲點點連成流暢的合音線..."
+      ja: "密なハーモニーを慎重に仕分け中..."
+    "41":
+      en: "Noting who sustains and who bails early..."
+      zh-TW: "正在讓和聲們各自就位準備合唱排練..."
+      ja: "伸ばす人と早く抜ける人をメモ中..."
+    "42":
+      en: "Building the choir score..."
+      zh-TW: "正在把同時起音的和弦人聲優雅分配下去..."
+      ja: "合唱譜を組み立てています..."
+    "43":
+      en: "Pairing thirds with their partners..."
+      zh-TW: "正在防止弱泛音假裝成多出來的第四聲部..."
+      ja: "三度の相方同士を組ませています..."
+    "44":
+      en: "Proofreading the backing parts..."
+      zh-TW: "正在把整首歌的和聲秘密翻譯成 MIDI..."
+      ja: "コーラスパートを校正中..."
+    "45":
+      en: "Tidying overlaps..."
+      zh-TW: "正在幫和聲聲部做最後一輪防交錯健檢..."
+      ja: "重なりを整えています..."
+    "46":
+      en: "Counting how many friends joined the chorus..."
+      zh-TW: "正在確認高音部跟低音部一路乖乖各唱各的..."
+      ja: "コーラスに何人参加したか数えています..."
+    "47":
+      en: "Separating sparkle from substance..."
+      zh-TW: "正在幫你省下反覆倒帶聽和聲的寶貴耳力..."
+      ja: "きらめきと中身を分けています..."
+    "48":
+      en: "Catching the last harmony tail..."
+      zh-TW: "正在把清點好的和聲分軌通通抄進合音譜裡..."
+      ja: "最後のハモリの余韻を捕まえています..."
+    "49":
+      en: "Arranging the voices by pitch..."
+      zh-TW: "正在幫和聲團排好謝幕隊形..."
+      ja: "声を音域順に並べています..."
+    "50":
+      en: "Bowing to the unsung singers..."
+      zh-TW: "正在為這份和聲扒譜底稿做最終收尾..."
+      ja: "縁の下の歌い手に一礼しています..."
+  pack_zip:
+    "1":
+      en: "Packing stems and MIDI into a lunch box..."
+      zh-TW: "正在把分軌、MIDI 跟樂譜通通塞進便當盒..."
+      ja: "ステムと MIDI をお弁当箱に詰めています..."
+    "2":
+      en: "Tying a ribbon on your cover pack..."
+      zh-TW: "正在幫你的翻唱素材包繫上蝴蝶結..."
+      ja: "素材パックにリボンをかけています..."
+    "3":
+      en: "Making sure nothing was left behind..."
+      zh-TW: "正在把所有成品壓縮裝箱準備出貨..."
+      ja: "忘れ物がないか確認しています..."
+    "4":
+      en: "Setting tracks in place in the project file..."
+      zh-TW: "正在最後點名確認沒有漏掉任何一條音軌..."
+      ja: "プロジェクトにトラックを並べています..."
+    "5":
+      en: "Sealing the last byte into the zip..."
+      zh-TW: "正在把整套翻唱大禮包封箱打包..."
+      ja: "最後のバイトを zip に入れています..."
+    "6":
+      en: "Folding the stems into a suitcase..."
+      zh-TW: "正在幫 DAW 專案檔把所有素材連結綁緊..."
+      ja: "ステムをスーツケースにたたんでいます..."
+    "7":
+      en: "Tucking MIDI files between the socks..."
+      zh-TW: "正在幫你把每個聲部排好隊等打包..."
+      ja: "靴下の間に MIDI を詰めています..."
+    "8":
+      en: "Writing the BPM on the lid..."
+      zh-TW: "正在幫五線譜畫上整齊的連結線與調號..."
+      ja: "ふたに BPM を書いています..."
+    "9":
+      en: "Sealing the envelope with care..."
+      zh-TW: "正在把歌曲 BPM、調性與摘要抄進資訊卡..."
+      ja: "封筒を丁寧に閉じています..."
+    "10":
+      en: "Stacking tracks in delivery order..."
+      zh-TW: "正在幫這份大包裹貼上「內有神曲素材」標籤..."
+      ja: "納品順にトラックを積んでいます..."
+    "11":
+      en: "Printing the song info sheet..."
+      zh-TW: "正在幫專案檔把每條音軌跟 MIDI 擺好位置..."
+      ja: "曲の情報シートを印刷中..."
+    "12":
+      en: "Sitting on the zip to close it..."
+      zh-TW: "正在幫編曲專案把軌道名稱跟位置整理好..."
+      ja: "上に乗って zip を閉めています..."
+    "13":
+      en: "Wrapping the project like a present..."
+      zh-TW: "正在把所有檔案收得整整齊齊準備交貨..."
+      ja: "プロジェクトを贈り物のように包んでいます..."
+    "14":
+      en: "Checking every track has its file..."
+      zh-TW: "正在做最後一輪品質抽檢準備放行..."
+      ja: "全トラックのファイルを確認中..."
+    "15":
+      en: "Squeezing the bytes a little tighter..."
+      zh-TW: "正在用力把拉鍊拉上（素材有點豐富）..."
+      ja: "バイトをもう少し詰めています..."
+    "16":
+      en: "Adding a packing list..."
+      zh-TW: "正在確認下載按鈕已經熱身完畢..."
+      ja: "梱包リストを入れています..."
+    "17":
+      en: "Sliding the DAW project into its sleeve..."
+      zh-TW: "正在把剛烤好的翻唱素材裝進保溫袋..."
+      ja: "DAW プロジェクトを袋に入れています..."
+    "18":
+      en: "Numbering the files from one..."
+      zh-TW: "正在幫伴奏和人聲檔案排得整整齊齊..."
+      ja: "ファイルに一から番号を振っています..."
+    "19":
+      en: "Loading the delivery van..."
+      zh-TW: "正在幫每個成品檔案依序貼好整齊編號..."
+      ja: "配送トラックに積み込んでいます..."
+    "20":
+      en: "Sprinkling a bit of metadata..."
+      zh-TW: "正在檢查有沒有少塞進去任何一個匯出格式..."
+      ja: "メタデータをぱらりと振っています..."
+    "21":
+      en: "Tying the bundle with string..."
+      zh-TW: "正在把一整桌分軌跟樂譜俐落收進提袋..."
+      ja: "荷物をひもで結んでいます..."
+    "22":
+      en: "Making the download button proud..."
+      zh-TW: "正在幫這份素材包寫一張貼心的使用小紙條..."
+      ja: "ダウンロードボタンを誇らしくしています..."
+    "23":
+      en: "Filling the lunchbox with waveforms..."
+      zh-TW: "正在把翻唱裝備全套裝箱送到你面前..."
+      ja: "お弁当箱に波形を詰めています..."
+    "24":
+      en: "Stamping ready on the crate..."
+      zh-TW: "正在幫壓縮包裹封上膠帶準備交給快遞員..."
+      ja: "木箱に「完了」の判を押しています..."
+    "25":
+      en: "Counting the files twice..."
+      zh-TW: "正在把所有成果彙整成一份漂亮報告..."
+      ja: "ファイルを二回数えています..."
+    "26":
+      en: "Placing the instrumental at the bottom for support..."
+      zh-TW: "正在確認每條音軌都在專案檔裡乖乖站好..."
+      ja: "土台として伴奏を一番下に..."
+    "27":
+      en: "Rolling up the score..."
+      zh-TW: "正在替你的下次錄音準備好一鍵開案懶人包..."
+      ja: "楽譜をくるくる巻いています..."
+    "28":
+      en: "Attaching the luggage tag..."
+      zh-TW: "正在把樂譜、MIDI 跟分軌一起打包帶走..."
+      ja: "荷札を付けています..."
+    "29":
+      en: "Boxing the harmonies carefully..."
+      zh-TW: "正在給這份翻唱大禮包噴上最後一點亮光漆..."
+      ja: "ハモリを丁寧に箱詰め中..."
+    "30":
+      en: "Closing the session notebook..."
+      zh-TW: "正在清點今天的戰利品準備結案..."
+      ja: "作業ノートを閉じています..."
+    "31":
+      en: "Polishing the final package..."
+      zh-TW: "正在把滿滿的翻唱靈感全塞進一個大禮包..."
+      ja: "最後の包みを磨いています..."
+    "32":
+      en: "Labelling fragile: falsetto inside..."
+      zh-TW: "正在準備把麥克風正式交棒給你..."
+      ja: "「裏声につき取扱注意」を貼っています..."
+    "33":
+      en: "Leaving a thank-you note..."
+      zh-TW: "正在幫成品蓋上「新鮮現做、馬上開唱」印章..."
+      ja: "お礼のメモを添えています..."
+    "34":
+      en: "Shrinking the parcel..."
+      zh-TW: "正在把最後一個位元組安全寫進壓縮檔..."
+      ja: "小包を小さくしています..."
+    "35":
+      en: "Lining the box with silence..."
+      zh-TW: "正在確認等等按下去就能秒速下載..."
+      ja: "箱の内側に静けさを敷いています..."
+    "36":
+      en: "Handing everything to the courier..."
+      zh-TW: "正在幫整個專案包綁上防撞氣泡紙..."
+      ja: "全部まとめて配達員に渡しています..."
+    "37":
+      en: "Checking the zip zips..."
+      zh-TW: "正在整理工作台順手把暫存垃圾清掉..."
+      ja: "zip がちゃんと閉まるか確認中..."
+    "38":
+      en: "Putting the cherry on top..."
+      zh-TW: "正在把翻唱所需的彈藥全部裝填完畢..."
+      ja: "仕上げのさくらんぼを乗せています..."
+    "39":
+      en: "Archiving a copy for later..."
+      zh-TW: "正在核對清單：分軌有、MIDI 有、專案檔也有..."
+      ja: "控えを保管しています..."
+    "40":
+      en: "Neatly coiling the cables..."
+      zh-TW: "正在替你的 DAW 準備一份免整理開案大餐..."
+      ja: "ケーブルをきれいに巻いています..."
+    "41":
+      en: "Turning off the red light..."
+      zh-TW: "正在把所有心血結晶裝進精緻禮盒..."
+      ja: "赤いランプを消しています..."
+    "42":
+      en: "Dusting the lid..."
+      zh-TW: "正在為這次處理畫下最完美的句點..."
+      ja: "ふたのほこりを払っています..."
+    "43":
+      en: "Matching names to tracks one last time..."
+      zh-TW: "正在檢查包裝有沒有漏風準備交件..."
+      ja: "名前とトラックを最後に照合中..."
+    "44":
+      en: "Gathering the crew for a bow..."
+      zh-TW: "正在幫素材包做最後一秒的體檢放行..."
+      ja: "一同整列してお辞儀しています..."
+    "45":
+      en: "Sliding the pack across the desk..."
+      zh-TW: "正在把剛出爐的素材端上你的桌面..."
+      ja: "机の上をすっとお届け中..."
+    "46":
+      en: "Making it drag-and-drop friendly..."
+      zh-TW: "正在準備亮出「全部處理完成」的大招牌..."
+      ja: "ドラッグしやすい形にしています..."
+    "47":
+      en: "Saving your afternoon into one file..."
+      zh-TW: "正在把最後一點細節收尾到無可挑剔..."
+      ja: "あなたの午後を一つのファイルに..."
+    "48":
+      en: "Adding the finishing staple..."
+      zh-TW: "正在把這份翻唱大禮包放上出貨滑水道..."
+      ja: "仕上げのホチキスを留めています..."
+    "49":
+      en: "Ringing the little done bell soon..."
+      zh-TW: "正在倒數三、二、一，準備交付成品..."
+      ja: "完成のベルを準備しています..."
+    "50":
+      en: "Wrapping up, literally..."
+      zh-TW: "正在把素材包雙手奉上，祝你翻唱順利..."
+      ja: "文字通り、包み終えます..."

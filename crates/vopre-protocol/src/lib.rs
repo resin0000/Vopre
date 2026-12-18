@@ -1,0 +1,770 @@
+//! Message types for the Vopre sidecar protocol: JSON-RPC 2.0, one JSON object per line,
+//! over the sidecar's stdin/stdout. The full description is in `docs/SIDECAR_PROTOCOL.md`;
+//! the Python side is `sidecar/src/vopre_sidecar/api.py`. Keep all three in step and bump
+//! [`PROTOCOL_VERSION`] on any incompatible change.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+pub const PROTOCOL_VERSION: u32 = 4;
+
+/// JSON-RPC error codes the sidecar uses.
+pub mod error_code {
+    pub const PARSE_ERROR: i64 = -32700;
+    pub const INVALID_REQUEST: i64 = -32600;
+    pub const METHOD_NOT_FOUND: i64 = -32601;
+    pub const INVALID_PARAMS: i64 = -32602;
+    pub const INTERNAL_ERROR: i64 = -32603;
+    /// Another exclusive job (processing or downloading) is already running.
+    pub const BUSY: i64 = -32001;
+    /// A method other than `ping`, `initialize`, `set_language` or `shutdown` was called first.
+    pub const NOT_INITIALIZED: i64 = -32002;
+    /// `job.run` needs models that aren't in the models folder; `data` is [`super::ModelsMissing`].
+    pub const MODELS_MISSING: i64 = -32003;
+    /// The request stopped because of `$/cancel`.
+    pub const REQUEST_CANCELLED: i64 = -32800;
+}
+
+/// A request: its method name, what it sends and what it gets back.
+pub trait Request {
+    const METHOD: &'static str;
+    type Params: Serialize;
+    type Result: DeserializeOwned;
+}
+
+macro_rules! request {
+    ($name:ident, $method:literal, $params:ty, $result:ty) => {
+        pub enum $name {}
+        impl Request for $name {
+            const METHOD: &'static str = $method;
+            type Params = $params;
+            type Result = $result;
+        }
+    };
+}
+
+/// Params for methods that take none.
+#[derive(Debug, Default, Clone, Serialize)]
+pub struct Empty {}
+
+request!(Ping, "ping", Empty, String);
+request!(Initialize, "initialize", InitializeParams, InitializeResult);
+request!(SetLanguage, "set_language", LanguageParams, Option<Value>);
+request!(ModelsCatalog, "models.catalog", Empty, ModelCatalog);
+request!(SongsList, "songs.list", Empty, SongsListResult);
+request!(JobRun, "job.run", JobRunParams, JobResult);
+request!(Shutdown, "shutdown", Empty, Option<Value>);
+
+/// Notification the client sends to cancel a running request.
+pub const CANCEL_METHOD: &str = "$/cancel";
+
+// ---------------------------------------------------------------------------
+// initialize / set_language
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Language {
+    #[serde(rename = "zhtw")]
+    ZhTw,
+    #[serde(rename = "en")]
+    En,
+    #[serde(rename = "ja")]
+    Ja,
+}
+
+impl Language {
+    pub const ALL: [Self; 3] = [Self::ZhTw, Self::En, Self::Ja];
+
+    /// BCP 47 tag, as used by the app's locale files (`zh-TW`, `en`, `ja`).
+    pub fn locale(self) -> &'static str {
+        match self {
+            Self::ZhTw => "zh-TW",
+            Self::En => "en",
+            Self::Ja => "ja",
+        }
+    }
+
+    pub fn from_locale(tag: &str) -> Option<Self> {
+        let tag = tag.to_ascii_lowercase();
+        if tag.starts_with("zh") {
+            Some(Self::ZhTw)
+        } else if tag.starts_with("ja") {
+            Some(Self::Ja)
+        } else if tag.starts_with("en") {
+            Some(Self::En)
+        } else {
+            None
+        }
+    }
+
+    /// The language's own name, for a language picker.
+    pub fn native_name(self) -> &'static str {
+        match self {
+            Self::ZhTw => "繁體中文",
+            Self::En => "English",
+            Self::Ja => "日本語",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct InitializeParams {
+    pub protocol: u32,
+    /// Language for text the sidecar writes (Song Info, summaries, error messages).
+    pub language: Option<Language>,
+}
+
+impl InitializeParams {
+    pub fn new(language: Option<Language>) -> Self {
+        Self {
+            protocol: PROTOCOL_VERSION,
+            language,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct LanguageParams {
+    pub language: Language,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct InitializeResult {
+    pub protocol: u32,
+    /// The interpreter's pid (on Windows the venv launcher that was spawned has another one).
+    pub pid: u32,
+    pub sidecar_version: String,
+    pub python: String,
+    pub torch: Option<String>,
+    pub onnxruntime: String,
+    pub device: DeviceInfo,
+    pub cpu_threads: u32,
+    pub paths: EnginePaths,
+    /// How long importing torch and the model libraries took.
+    pub load_seconds: f64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct DeviceInfo {
+    pub status: DeviceStatus,
+    pub use_gpu: bool,
+    pub gpu_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeviceStatus {
+    /// NVIDIA GPU in use.
+    Cuda,
+    /// The CPU build of torch is installed (a choice, not a fault).
+    CpuBuild,
+    /// The CUDA build is installed but no usable GPU was found (often an old driver).
+    NoGpu,
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct EnginePaths {
+    pub data: PathBuf,
+    pub models: PathBuf,
+    pub songs: PathBuf,
+}
+
+// ---------------------------------------------------------------------------
+// models
+// ---------------------------------------------------------------------------
+
+/// Every model file the engine can use and where it comes from. The sidecar builds this from
+/// audio-separator's own model list (plus the GAME and beat_this checkpoints); the frontend
+/// downloads the files. The sidecar itself never downloads models.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ModelCatalog {
+    /// Separation quality ("fast", "quality") → the model ids it needs.
+    pub sep_modes: BTreeMap<String, Vec<String>>,
+    /// De-reverb preset ("fast", "quality") → its model id. De-reverb is optional, so its
+    /// model isn't in [`Self::shared`].
+    #[serde(default)]
+    pub dereverb_modes: BTreeMap<String, String>,
+    /// Lead-vocal transcription size ("small", "medium", "large") → the model ids it needs.
+    pub game_sizes: BTreeMap<String, Vec<String>>,
+    /// Model ids that are always needed (beat detection, audio-separator's lists).
+    pub shared: Vec<String>,
+    /// Model id → its files. Has every id used anywhere in the catalog, including every
+    /// key of [`Self::separators`].
+    pub models: BTreeMap<String, ModelSpec>,
+    /// Every model the installed audio-separator can load (about 170), by model id (its
+    /// filename, e.g. `UVR_MDXNET_KARA_2.onnx`), for the model browser and the Custom
+    /// separation mode. Includes the ones the presets use.
+    #[serde(default)]
+    pub separators: BTreeMap<String, SeparatorInfo>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ModelSpec {
+    /// Display name, e.g. `Kim Vocal 2` or `GAME small`. Missing from older sidecars; use
+    /// [`ModelCatalog::display_name`], which falls back to the id.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Approximate download size, for "about 1.2 GB" before the download starts.
+    /// 0 when unknown (most audio-separator models); see `vopre_env::model_sizes`.
+    pub size_mb: u32,
+    pub files: Vec<ModelFile>,
+}
+
+/// What audio-separator says about one of its models.
+#[derive(Debug, Clone, Deserialize)]
+pub struct SeparatorInfo {
+    /// Display name without the architecture prefix, e.g. `UVR-MDX-NET Karaoke 2`.
+    pub name: String,
+    /// audio-separator's architecture group: `VR`, `MDX`, `MDXC` (includes RoFormer) or `Demucs`.
+    pub arch: String,
+    /// Output stems, lower case (`vocals`, `instrumental`, `drums`, ...). Empty when
+    /// audio-separator's list doesn't say.
+    pub stems: Vec<String>,
+    /// Benchmark SDR (dB, higher is better) per stem, when audio-separator has scores.
+    pub sdr: BTreeMap<String, f64>,
+    /// The Custom-mode steps this model fits. Empty: download only, not for jobs.
+    pub steps: Vec<SepStep>,
+}
+
+/// A step of the vocal processing: two separation steps, then optional de-reverb.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SepStep {
+    /// Step 1: song → vocals + instrumental.
+    Vocals,
+    /// Step 2: vocals → lead vocal + backing vocals (karaoke / BVE models).
+    Karaoke,
+    /// Step 3 (optional): lead and backing vocal → dry copies, used only for MIDI.
+    Dereverb,
+}
+
+impl SepStep {
+    pub const ALL: [Self; 3] = [Self::Vocals, Self::Karaoke, Self::Dereverb];
+
+    /// The protocol's name for the step (`vocals`, `karaoke`, `dereverb`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Vocals => "vocals",
+            Self::Karaoke => "karaoke",
+            Self::Dereverb => "dereverb",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ModelFile {
+    pub url: String,
+    /// Where the file goes, relative to the models folder, with `/` separators.
+    pub path: String,
+    /// Exact size in bytes, when known.
+    pub size: Option<u64>,
+    /// Lower-case hex SHA-256, when known.
+    pub sha256: Option<String>,
+}
+
+impl ModelCatalog {
+    /// Model ids a job needs, in download order. `custom` is only read for
+    /// [`SepMode::Custom`]; Custom without it needs no separation models. `dereverb` is the
+    /// de-reverb model ([`JobRunParams::dereverb`]); `None` when it is off.
+    pub fn required<'a>(
+        &'a self,
+        sep_mode: SepMode,
+        custom: Option<&'a CustomSep>,
+        dereverb: Option<&'a str>,
+        game_size: GameSize,
+    ) -> Vec<&'a str> {
+        let sep: Vec<&str> = match (sep_mode, custom) {
+            (SepMode::Custom, Some(c)) => vec![c.vocals.as_str(), c.karaoke.as_str()],
+            (SepMode::Custom, None) => Vec::new(),
+            _ => self
+                .sep_modes
+                .get(sep_mode.as_str())
+                .into_iter()
+                .flatten()
+                .map(String::as_str)
+                .collect(),
+        };
+        let game = self
+            .game_sizes
+            .get(game_size.as_str())
+            .into_iter()
+            .flatten()
+            .map(String::as_str);
+        let shared = self.shared.iter().map(String::as_str);
+        let mut ids: Vec<&str> = Vec::new();
+        for id in sep.into_iter().chain(dereverb).chain(game).chain(shared) {
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+        ids
+    }
+
+    /// Separator model ids that fit `step`, best benchmark first (models without a score last,
+    /// then by name).
+    pub fn separators_for(&self, step: SepStep) -> Vec<&str> {
+        let mut ids: Vec<(&str, &SeparatorInfo)> = self
+            .separators
+            .iter()
+            .filter(|(_, info)| info.steps.contains(&step))
+            .map(|(id, info)| (id.as_str(), info))
+            .collect();
+        let score = |info: &SeparatorInfo| info.sdr.get("vocals").copied();
+        ids.sort_by(|a, b| {
+            score(b.1)
+                .partial_cmp(&score(a.1))
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.1.name.cmp(&b.1.name))
+        });
+        ids.into_iter().map(|(id, _)| id).collect()
+    }
+
+    /// The model a preset ([`SepMode::Fast`] / [`SepMode::Quality`]) uses for one step.
+    /// `None` for [`SepMode::Custom`] or a preset the catalog doesn't list.
+    pub fn preset_model(&self, mode: SepMode, step: SepStep) -> Option<&str> {
+        let ix = match step {
+            SepStep::Vocals => 0,
+            SepStep::Karaoke => 1,
+            SepStep::Dereverb => {
+                return self.dereverb_modes.get(mode.as_str()).map(String::as_str);
+            }
+        };
+        self.sep_modes
+            .get(mode.as_str())
+            .and_then(|ids| ids.get(ix))
+            .map(String::as_str)
+    }
+
+    /// A model's display name: the catalog's name, else the separator's, else the id.
+    pub fn display_name<'a>(&'a self, id: &'a str) -> &'a str {
+        self.models
+            .get(id)
+            .and_then(|m| m.name.as_deref())
+            .or_else(|| self.separators.get(id).map(|s| s.name.as_str()))
+            .unwrap_or(id)
+    }
+}
+
+/// `data` of a [`error_code::MODELS_MISSING`] error.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ModelsMissing {
+    pub missing: Vec<String>,
+}
+
+// ---------------------------------------------------------------------------
+// songs
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SongsListResult {
+    pub songs: Vec<Song>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Song {
+    pub name: String,
+    pub dir: PathBuf,
+}
+
+// ---------------------------------------------------------------------------
+// job.run
+// ---------------------------------------------------------------------------
+
+/// Where the audio comes from. Serialized as `{"file": ...}`, `{"url": ...}` or `{"song": ...}`.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Source {
+    /// A local WAV / FLAC / MP3 file: separate it, then make MIDI.
+    File(PathBuf),
+    /// A YouTube link: download, separate, make MIDI.
+    Url(String),
+    /// A song processed before (its folder name): redo the MIDI only.
+    Song(String),
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SepMode {
+    #[default]
+    Fast,
+    Quality,
+    /// The user's own two models; [`JobRunParams::custom_sep`] says which.
+    Custom,
+}
+
+impl SepMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Fast => "fast",
+            Self::Quality => "quality",
+            Self::Custom => "custom",
+        }
+    }
+}
+
+/// The two models of [`SepMode::Custom`], by model id (keys of [`ModelCatalog::separators`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustomSep {
+    /// Step 1 model: song → vocals + instrumental.
+    pub vocals: String,
+    /// Step 2 model: vocals → lead + backing.
+    pub karaoke: String,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GameSize {
+    #[default]
+    Small,
+    Medium,
+    Large,
+}
+
+impl GameSize {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Small => "small",
+            Self::Medium => "medium",
+            Self::Large => "large",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExportFormat {
+    Dawproject,
+    Rpp,
+    Musicxml,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct MidiSettings {
+    pub game_model_size: GameSize,
+    pub auto_backing_voices: bool,
+    pub backing_voices: u32,
+    /// 0 = detect the BPM.
+    pub manual_bpm: f64,
+    pub quantize_strength: f64,
+    pub export_formats: Vec<ExportFormat>,
+}
+
+impl Default for MidiSettings {
+    fn default() -> Self {
+        Self {
+            game_model_size: GameSize::Small,
+            auto_backing_voices: true,
+            backing_voices: 2,
+            manual_bpm: 0.0,
+            quantize_strength: 0.5,
+            export_formats: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct JobRunParams {
+    pub source: Source,
+    pub sep_mode: SepMode,
+    /// Required when `sep_mode` is Custom, otherwise left out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub custom_sep: Option<CustomSep>,
+    /// De-reverb model id (a key of [`ModelCatalog::separators`] that fits
+    /// [`SepStep::Dereverb`]); `None` turns de-reverb off. Always sent: `null` means off.
+    /// It only changes the copies MIDI is made from, never the stems in the pack.
+    pub dereverb: Option<String>,
+    /// Reuse cached stems when the same song was separated before with the same models.
+    pub reuse_stem_cache: bool,
+    pub midi: MidiSettings,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct JobResult {
+    pub song: String,
+    pub song_dir: PathBuf,
+    pub reused_stems: bool,
+    /// Short Markdown summary in the session language.
+    pub summary_md: String,
+    pub zip: PathBuf,
+    pub bpm: String,
+    pub key: String,
+    pub pad_sec: f64,
+    pub backing_voices: u32,
+    pub stems: Stems,
+    pub midi: VocalMidi,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Stems {
+    pub instrumental: PathBuf,
+    pub main_vocal: PathBuf,
+    pub backing_vocal: PathBuf,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct VocalMidi {
+    pub main_vocal: PathBuf,
+    pub backing_vocal: PathBuf,
+}
+
+/// Processing stages, in order. The frontend owns their display text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Stage {
+    ProbeSource,
+    PrepareAudio,
+    SepVocals,
+    SepKaraoke,
+    Dereverb,
+    BeatGrid,
+    AnalyzeKey,
+    PadStems,
+    MainMidi,
+    BackingMidi,
+    PackZip,
+    #[serde(other)]
+    Unknown,
+}
+
+// ---------------------------------------------------------------------------
+// Notifications (sidecar → client)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct JobProgress {
+    /// The id of the `job.run` request.
+    pub request: Value,
+    /// Progress of the whole job, 0 to 1.
+    pub fraction: f64,
+    pub stage: Stage,
+    /// Progress inside `stage`, 0 to 1; `None` when the stage can't measure it.
+    #[serde(default)]
+    pub step_fraction: Option<f64>,
+}
+
+#[derive(Debug, Clone)]
+pub enum Notification {
+    JobProgress(JobProgress),
+    /// A notification this client doesn't know (newer sidecar); safe to ignore.
+    Other {
+        method: String,
+        params: Value,
+    },
+}
+
+impl Notification {
+    pub fn parse(method: &str, params: Value) -> Self {
+        let typed = match method {
+            "job.progress" => serde_json::from_value(params.clone()).map(Self::JobProgress),
+            _ => {
+                return Self::Other {
+                    method: method.to_owned(),
+                    params,
+                };
+            }
+        };
+        typed.unwrap_or_else(|_| Self::Other {
+            method: method.to_owned(),
+            params,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn source_is_externally_tagged() {
+        let p = JobRunParams {
+            source: Source::File("a.flac".into()),
+            sep_mode: SepMode::Fast,
+            custom_sep: None,
+            dereverb: None,
+            reuse_stem_cache: true,
+            midi: MidiSettings::default(),
+        };
+        let v = serde_json::to_value(&p).unwrap();
+        assert_eq!(v["source"], json!({"file": "a.flac"}));
+        assert_eq!(v["sep_mode"], "fast");
+        assert!(v.get("custom_sep").is_none());
+        // Off is sent as null: a missing key means the sidecar's default.
+        assert_eq!(v.get("dereverb"), Some(&Value::Null));
+        assert_eq!(v["midi"]["game_model_size"], "small");
+
+        let custom = JobRunParams {
+            sep_mode: SepMode::Custom,
+            custom_sep: Some(CustomSep {
+                vocals: "v.onnx".into(),
+                karaoke: "k.ckpt".into(),
+            }),
+            ..p
+        };
+        let v = serde_json::to_value(&custom).unwrap();
+        assert_eq!(v["sep_mode"], "custom");
+        assert_eq!(
+            v["custom_sep"],
+            json!({"vocals": "v.onnx", "karaoke": "k.ckpt"})
+        );
+    }
+
+    #[test]
+    fn unknown_stage_and_notification_are_tolerated() {
+        let n = Notification::parse(
+            "job.progress",
+            json!({"request": 3, "fraction": 0.5, "stage": "new_thing"}),
+        );
+        assert!(matches!(
+            n,
+            Notification::JobProgress(JobProgress {
+                stage: Stage::Unknown,
+                ..
+            })
+        ));
+        assert!(matches!(
+            Notification::parse("log", json!({})),
+            Notification::Other { .. }
+        ));
+    }
+
+    #[test]
+    fn step_fraction_is_optional() {
+        let parse = |params| match Notification::parse("job.progress", params) {
+            Notification::JobProgress(p) => p.step_fraction,
+            other => panic!("not progress: {other:?}"),
+        };
+        let base = json!({"request": 1, "fraction": 0.2, "stage": "sep_vocals"});
+        assert_eq!(parse(base.clone()), None);
+        let mut null = base.clone();
+        null["step_fraction"] = json!(null);
+        assert_eq!(parse(null), None);
+        let mut half = base;
+        half["step_fraction"] = json!(0.5);
+        assert_eq!(parse(half), Some(0.5));
+    }
+
+    #[test]
+    fn required_models_are_deduplicated_in_order() {
+        let catalog: ModelCatalog = serde_json::from_value(json!({
+            "sep_modes": {"fast": ["a", "b"]},
+            "game_sizes": {"small": ["game:small"]},
+            "shared": ["b", "beat_this"],
+            "models": {
+                "a": {"size_mb": 1, "files": [{"url": "https://x/a", "path": "a.onnx", "size": null, "sha256": null}]}
+            }
+        }))
+        .unwrap();
+        assert_eq!(
+            catalog.required(SepMode::Fast, None, None, GameSize::Small),
+            vec!["a", "b", "game:small", "beat_this"]
+        );
+        assert_eq!(catalog.models["a"].files[0].path, "a.onnx");
+        assert!(catalog.separators.is_empty());
+        assert!(catalog.dereverb_modes.is_empty());
+
+        let custom = CustomSep {
+            vocals: "v".into(),
+            karaoke: "b".into(),
+        };
+        assert_eq!(
+            catalog.required(SepMode::Custom, Some(&custom), None, GameSize::Small),
+            vec!["v", "b", "game:small", "beat_this"]
+        );
+        assert_eq!(
+            catalog.required(SepMode::Custom, None, None, GameSize::Small),
+            vec!["game:small", "b", "beat_this"]
+        );
+        // De-reverb comes right after separation (step 3).
+        assert_eq!(
+            catalog.required(SepMode::Fast, None, Some("dry.pth"), GameSize::Small),
+            vec!["a", "b", "dry.pth", "game:small", "beat_this"]
+        );
+    }
+
+    #[test]
+    fn separators_for_a_step_are_sorted_by_score() {
+        let catalog: ModelCatalog = serde_json::from_value(json!({
+            "sep_modes": {}, "game_sizes": {}, "shared": [], "models": {},
+            "separators": {
+                "low.onnx": {"name": "Low", "arch": "MDX", "stems": ["vocals", "instrumental"],
+                             "sdr": {"vocals": 8.0}, "steps": ["vocals"]},
+                "high.ckpt": {"name": "High", "arch": "MDXC", "stems": ["vocals", "instrumental"],
+                              "sdr": {"vocals": 11.5}, "steps": ["vocals"]},
+                "none.ckpt": {"name": "A unscored", "arch": "MDXC", "stems": [],
+                              "sdr": {}, "steps": ["vocals"]},
+                "kara.onnx": {"name": "Kara", "arch": "MDX", "stems": ["vocals", "instrumental"],
+                              "sdr": {}, "steps": ["karaoke"]},
+                "drums.th": {"name": "Drums", "arch": "Demucs", "stems": ["drums"],
+                             "sdr": {}, "steps": []}
+            }
+        }))
+        .unwrap();
+        assert_eq!(
+            catalog.separators_for(SepStep::Vocals),
+            ["high.ckpt", "low.onnx", "none.ckpt"]
+        );
+        assert_eq!(catalog.separators_for(SepStep::Karaoke), ["kara.onnx"]);
+    }
+
+    #[test]
+    fn preset_models_and_display_names() {
+        let catalog: ModelCatalog = serde_json::from_value(json!({
+            "sep_modes": {"fast": ["v.onnx", "k.onnx"]},
+            "dereverb_modes": {"fast": "d.pth"},
+            "game_sizes": {}, "shared": [],
+            "models": {
+                "game:small": {"name": "GAME small", "size_mb": 44, "files": []},
+                "v.onnx": {"size_mb": 0, "files": []}
+            },
+            "separators": {
+                "v.onnx": {"name": "Vocal V", "arch": "MDX", "stems": [], "sdr": {},
+                           "steps": ["vocals"]}
+            }
+        }))
+        .unwrap();
+        assert_eq!(
+            catalog.preset_model(SepMode::Fast, SepStep::Vocals),
+            Some("v.onnx")
+        );
+        assert_eq!(
+            catalog.preset_model(SepMode::Fast, SepStep::Karaoke),
+            Some("k.onnx")
+        );
+        assert_eq!(
+            catalog.preset_model(SepMode::Quality, SepStep::Vocals),
+            None
+        );
+        assert_eq!(catalog.preset_model(SepMode::Custom, SepStep::Vocals), None);
+        assert_eq!(
+            catalog.preset_model(SepMode::Fast, SepStep::Dereverb),
+            Some("d.pth")
+        );
+        assert_eq!(
+            catalog.preset_model(SepMode::Quality, SepStep::Dereverb),
+            None
+        );
+        assert_eq!(
+            serde_json::to_value(SepStep::Dereverb).unwrap(),
+            json!("dereverb")
+        );
+        // Catalog name, then separator name, then the id (older sidecars send no names).
+        assert_eq!(catalog.display_name("game:small"), "GAME small");
+        assert_eq!(catalog.display_name("v.onnx"), "Vocal V");
+        assert_eq!(catalog.display_name("beat_this"), "beat_this");
+    }
+
+    #[test]
+    fn language_locales_round_trip() {
+        for lang in Language::ALL {
+            assert_eq!(Language::from_locale(lang.locale()), Some(lang));
+        }
+        assert_eq!(Language::from_locale("zh-Hant-TW"), Some(Language::ZhTw));
+    }
+}

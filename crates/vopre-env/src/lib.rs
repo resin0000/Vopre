@@ -1,0 +1,659 @@
+//! Everything Vopre needs lives in one data folder the user picks. Nothing is installed
+//! system-wide: no registry entries, no PATH changes, no user-level caches.
+//!
+//! ```text
+//! <data>/
+//!   tools/uv-<ver>/uv(.exe)          pinned + SHA-256 checked (per OS/arch, see `tools/`)
+//!   tools/ffmpeg-<ver>/ffmpeg(.exe)  pinned + SHA-256 checked, with ffprobe
+//!   python/                          Python builds uv downloads (UV_PYTHON_INSTALL_DIR)
+//!   cache/uv, cache/torch, ...       every cache the Python stack would otherwise put in the user profile
+//!   sidecar/<source-hash>/           sidecar source, unpacked from this binary
+//!   envs/<variant>-<deps-hash>/      the Python environment (dependencies only)
+//!   models/                          model files, downloaded by [`models`] from the sidecar's catalog
+//!   songs/  logs/  tmp/
+//! ```
+//!
+//! The environment is keyed by `pyproject.toml` + `uv.lock` only and the source runs from
+//! `PYTHONPATH`, so an update that only changes Python code reuses the multi-GB environment.
+//!
+//! Everything here blocks; a GUI runs it on a background thread. All public types are `Send`,
+//! progress arrives through `&mut dyn FnMut(Progress)`, and a [`CancelToken`] stops a step.
+
+mod download;
+pub mod location;
+pub mod models;
+mod tools;
+
+use std::ffi::OsString;
+use std::io::{self, BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+use std::time::Duration;
+use std::{env, fs};
+
+pub use location::{default_data_dir, load_saved_data_dir, save_data_dir};
+pub use models::{
+    delete_model, download_models, download_size_mb, known_sizes, missing_models, model_sizes,
+};
+use sha2::{Digest, Sha256};
+pub use tools::UV_VERSION;
+pub use vopre_sidecar::SidecarCommand;
+
+pub mod embedded {
+    include!(concat!(env!("OUT_DIR"), "/embedded_sidecar.rs"));
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error(transparent)]
+    Io(#[from] io::Error),
+    #[error("download failed ({url}): {message}")]
+    Http { url: String, message: String },
+    #[error("{what}: checksum mismatch (expected {expected}, got {actual})")]
+    Checksum {
+        what: String,
+        expected: String,
+        actual: String,
+    },
+    #[error("`uv {step}` failed (exit code {code:?}):\n{tail}")]
+    Uv {
+        step: String,
+        code: Option<i32>,
+        tail: String,
+    },
+    #[error("{what}: wrong size (expected {expected} bytes, got {actual})")]
+    Size {
+        what: String,
+        expected: u64,
+        actual: u64,
+    },
+    /// The model catalog from the sidecar names an unknown model or an unsafe path or URL.
+    #[error("bad model catalog: {0}")]
+    Catalog(String),
+    #[error("{0}")]
+    Unsupported(String),
+    /// Stopped by a [`CancelToken`]. Nothing half-done is left looking finished.
+    #[error("cancelled")]
+    Cancelled,
+}
+
+/// Progress of a setup step or download, for a progress bar or log view.
+///
+/// - `Step`: a new step started (English text, e.g. "Downloading FFmpeg 9.1").
+/// - `Download`: bytes of the current file; `total` is 0 when unknown. Sent at most ~10 times
+///   a second, plus once when the file completes, so a GUI can forward each one.
+/// - `Log`: a line of uv's output while the Python environment is installed.
+#[derive(Debug, Clone)]
+pub enum Progress {
+    Step(String),
+    Download {
+        what: String,
+        done: u64,
+        total: u64,
+    },
+    /// A line of output from uv.
+    Log(String),
+}
+
+/// Asks a running step to stop. Clones share the flag, so keep one in the UI and pass
+/// another to the worker thread. Downloads check it between chunks; `uv` is killed.
+#[derive(Debug, Clone, Default)]
+pub struct CancelToken(Arc<AtomicBool>);
+
+impl CancelToken {
+    pub fn new() -> Self {
+        Self::default()
+    }
+    pub fn cancel(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+    pub fn is_cancelled(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Data folder
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone)]
+pub struct DataDir {
+    root: PathBuf,
+}
+
+impl DataDir {
+    pub fn open(root: impl AsRef<Path>) -> io::Result<Self> {
+        let root = std::path::absolute(root.as_ref())?;
+        let dir = Self { root };
+        for sub in [
+            dir.tools(),
+            dir.python(),
+            dir.cache(),
+            dir.envs(),
+            dir.sidecar_sources(),
+            dir.models(),
+            dir.songs(),
+            dir.logs(),
+            dir.tmp(),
+        ] {
+            fs::create_dir_all(sub)?;
+        }
+        Ok(dir)
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+    pub fn tools(&self) -> PathBuf {
+        self.root.join("tools")
+    }
+    pub fn python(&self) -> PathBuf {
+        self.root.join("python")
+    }
+    pub fn cache(&self) -> PathBuf {
+        self.root.join("cache")
+    }
+    pub fn envs(&self) -> PathBuf {
+        self.root.join("envs")
+    }
+    pub fn sidecar_sources(&self) -> PathBuf {
+        self.root.join("sidecar")
+    }
+    pub fn models(&self) -> PathBuf {
+        self.root.join("models")
+    }
+    pub fn songs(&self) -> PathBuf {
+        self.root.join("songs")
+    }
+    pub fn logs(&self) -> PathBuf {
+        self.root.join("logs")
+    }
+    pub fn tmp(&self) -> PathBuf {
+        self.root.join("tmp")
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Pinned tools
+// ---------------------------------------------------------------------------
+
+const EXE: &str = env::consts::EXE_SUFFIX;
+
+/// Download uv (once) and return the path to the binary.
+pub fn ensure_uv(
+    data: &DataDir,
+    cancel: &CancelToken,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<PathBuf, Error> {
+    let pins = tools::PINS
+        .ok_or_else(|| Error::Unsupported(format!("no uv build pinned for {}", tools::target())))?;
+    let dir = data.install_tool(&format!("uv-{UV_VERSION}"), |scratch| {
+        progress(Progress::Step(format!("Downloading uv {UV_VERSION}")));
+        tools::install_pins(scratch, "uv", &[pins.uv], cancel, progress)
+    })?;
+    Ok(dir.join(format!("uv{EXE}")))
+}
+
+/// The FFmpeg version pinned for this target, if any.
+pub fn ffmpeg_version() -> Option<&'static str> {
+    tools::PINS.map(|p| p.ffmpeg_version)
+}
+
+/// Download FFmpeg (once) and return the folder that holds `ffmpeg` and `ffprobe`.
+/// On a target without a pinned build, use the `ffmpeg` on PATH.
+pub fn ensure_ffmpeg(
+    data: &DataDir,
+    cancel: &CancelToken,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<PathBuf, Error> {
+    let Some(pins) = tools::PINS else {
+        return find_on_path("ffmpeg")
+            .and_then(|p| p.parent().map(Path::to_path_buf))
+            .ok_or_else(|| {
+                Error::Unsupported(format!(
+                    "no FFmpeg build is pinned for {} and none was found on PATH",
+                    tools::target()
+                ))
+            });
+    };
+    let version = pins.ffmpeg_version;
+    data.install_tool(&format!("ffmpeg-{version}"), |scratch| {
+        progress(Progress::Step(format!("Downloading FFmpeg {version}")));
+        tools::install_pins(scratch, "FFmpeg", pins.ffmpeg, cancel, progress)
+    })
+}
+
+fn find_on_path(name: &str) -> Option<PathBuf> {
+    env::split_paths(&env::var_os("PATH")?)
+        .map(|dir| dir.join(format!("{name}{EXE}")))
+        .find(|p| p.is_file())
+}
+
+// ---------------------------------------------------------------------------
+// Compute variant
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Variant {
+    /// CPU build of torch; on Apple Silicon this build also has MPS.
+    Cpu,
+    /// CUDA 12.8 build (NVIDIA driver 570 or newer; required for RTX 50 series).
+    Cu128,
+}
+
+impl Variant {
+    /// The `pyproject.toml` extra that selects this variant.
+    pub fn extra(self) -> &'static str {
+        match self {
+            Self::Cpu => "cpu",
+            Self::Cu128 => "cu128",
+        }
+    }
+
+    /// Pick a variant from the hardware, with the reason in plain words.
+    pub fn detect() -> (Self, String) {
+        if cfg!(target_os = "macos") {
+            return (
+                Self::Cpu,
+                "macOS uses the standard build (MPS on Apple Silicon)".into(),
+            );
+        }
+        let mut cmd = Command::new("nvidia-smi");
+        cmd.args(["--query-gpu=name,driver_version", "--format=csv,noheader"]);
+        hide_window(&mut cmd);
+        let Ok(out) = cmd.output() else {
+            return (Self::Cpu, "no NVIDIA driver found".into());
+        };
+        let text = String::from_utf8_lossy(&out.stdout);
+        let Some(line) = text.lines().next().filter(|_| out.status.success()) else {
+            return (Self::Cpu, "nvidia-smi found no GPU".into());
+        };
+        let (name, driver) = line
+            .split_once(',')
+            .map(|(a, b)| (a.trim(), b.trim()))
+            .unwrap_or((line, ""));
+        let major: u32 = driver
+            .split('.')
+            .next()
+            .and_then(|m| m.parse().ok())
+            .unwrap_or(0);
+        if major >= 570 {
+            (Self::Cu128, format!("{name}, driver {driver}"))
+        } else {
+            (
+                Self::Cpu,
+                format!(
+                    "{name} found, but driver {driver} is older than 570 (needed for CUDA 12.8)"
+                ),
+            )
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Sidecar source and Python environment
+// ---------------------------------------------------------------------------
+
+/// Where the sidecar's Python code comes from.
+#[derive(Debug, Clone)]
+pub enum SourceMode {
+    /// The copy built into this binary (normal use).
+    Embedded,
+    /// A checkout of `sidecar/` used in place, so Python edits apply on the next start.
+    Dev(PathBuf),
+}
+
+#[derive(Debug, Clone)]
+pub struct SidecarSource {
+    /// Holds pyproject.toml and uv.lock.
+    pub project_dir: PathBuf,
+    /// Goes on PYTHONPATH.
+    pub src_dir: PathBuf,
+    /// Names the environment: changes only when dependencies change.
+    pub deps_hash: String,
+    /// Shown in `initialize` as `sidecar_version`.
+    pub version: String,
+}
+
+pub fn prepare_source(data: &DataDir, mode: &SourceMode) -> Result<SidecarSource, Error> {
+    match mode {
+        SourceMode::Dev(dir) => {
+            let dir = std::path::absolute(dir)?;
+            let mut hasher = Sha256::new();
+            for name in ["pyproject.toml", "uv.lock"] {
+                let bytes: Vec<u8> = fs::read(dir.join(name))?
+                    .into_iter()
+                    .filter(|&b| b != b'\r')
+                    .collect();
+                hasher.update(name.as_bytes());
+                hasher.update([0]);
+                hasher.update(&bytes);
+                hasher.update([0]);
+            }
+            Ok(SidecarSource {
+                src_dir: dir.join("src"),
+                project_dir: dir,
+                deps_hash: hex::encode(&hasher.finalize()[..8]),
+                version: "dev".into(),
+            })
+        }
+        SourceMode::Embedded => {
+            let dir = data.sidecar_sources().join(embedded::SOURCE_HASH);
+            if !dir.join(".complete").is_file() {
+                let scratch = data
+                    .tmp()
+                    .join(format!("sidecar-{}", embedded::SOURCE_HASH));
+                let _ = fs::remove_dir_all(&scratch);
+                for (rel, bytes) in embedded::FILES {
+                    let path = scratch.join(rel);
+                    fs::create_dir_all(path.parent().unwrap())?;
+                    fs::write(path, bytes)?;
+                }
+                fs::write(scratch.join(".complete"), b"")?;
+                let _ = fs::remove_dir_all(&dir);
+                fs::rename(&scratch, &dir)?;
+            }
+            Ok(SidecarSource {
+                src_dir: dir.join("src"),
+                project_dir: dir,
+                deps_hash: embedded::DEPS_HASH.into(),
+                version: format!("{}+{}", env!("CARGO_PKG_VERSION"), embedded::SOURCE_HASH),
+            })
+        }
+    }
+}
+
+/// A ready-to-use Python environment.
+#[derive(Debug, Clone)]
+pub struct PythonEnv {
+    pub dir: PathBuf,
+    pub python: PathBuf,
+    pub variant: Variant,
+}
+
+const READY_MARKER: &str = ".vopre-ready";
+
+/// Environment variables that keep uv entirely inside the data folder.
+pub fn uv_env(data: &DataDir) -> Vec<(OsString, OsString)> {
+    let pairs: [(&str, OsString); 7] = [
+        ("UV_CACHE_DIR", data.cache().join("uv").into()),
+        ("UV_PYTHON_INSTALL_DIR", data.python().into()),
+        ("UV_PYTHON_BIN_DIR", data.python().join("bin").into()),
+        ("UV_PYTHON_PREFERENCE", "only-managed".into()),
+        // Don't register the Python build in the Windows registry (PEP 514)
+        ("UV_PYTHON_INSTALL_REGISTRY", "0".into()),
+        // Ignore the user's own uv.toml / environment
+        ("UV_NO_CONFIG", "1".into()),
+        ("UV_LINK_MODE", "hardlink".into()),
+    ];
+    pairs.into_iter().map(|(k, v)| (k.into(), v)).collect()
+}
+
+/// Create or reuse the environment for this source and variant.
+pub fn ensure_python_env(
+    data: &DataDir,
+    uv: &Path,
+    source: &SidecarSource,
+    variant: Variant,
+    cancel: &CancelToken,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<PythonEnv, Error> {
+    let dir = data
+        .envs()
+        .join(format!("{}-{}", variant.extra(), source.deps_hash));
+    let python = if cfg!(windows) {
+        dir.join("Scripts").join("python.exe")
+    } else {
+        dir.join("bin").join("python")
+    };
+    let env = PythonEnv {
+        dir: dir.clone(),
+        python,
+        variant,
+    };
+    if dir.join(READY_MARKER).is_file() && env.python.is_file() {
+        return Ok(env);
+    }
+
+    progress(Progress::Step(format!(
+        "Installing the Python environment ({})",
+        variant.extra()
+    )));
+    let mut cmd = Command::new(uv);
+    cmd.arg("sync")
+        .arg("--project")
+        .arg(&source.project_dir)
+        .args([
+            "--frozen",
+            "--no-install-project",
+            "--no-dev",
+            "--extra",
+            variant.extra(),
+        ])
+        .envs(uv_env(data))
+        .env("UV_PROJECT_ENVIRONMENT", &dir)
+        .env("TMP", data.tmp())
+        .env("TEMP", data.tmp());
+    run_streaming(cmd, "sync", cancel, progress)?;
+    fs::write(dir.join(READY_MARKER), variant.extra())?;
+    Ok(env)
+}
+
+/// Run a command, passing each stderr line to `progress`; keep the last lines for the error.
+/// On cancel the process is killed and [`Error::Cancelled`] returned.
+fn run_streaming(
+    mut cmd: Command,
+    step: &str,
+    cancel: &CancelToken,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<(), Error> {
+    hide_window(&mut cmd);
+    if cancel.is_cancelled() {
+        return Err(Error::Cancelled);
+    }
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    // Read stderr on a thread so this one can watch the cancel flag between lines.
+    let stderr = child.stderr.take().unwrap();
+    let (tx, rx) = mpsc::channel::<io::Result<String>>();
+    let reader = std::thread::spawn(move || {
+        for line in BufReader::new(stderr).lines() {
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let mut tail: Vec<String> = Vec::new();
+    loop {
+        if cancel.is_cancelled() {
+            let _ = child.kill();
+            let _ = child.wait();
+            // Not joined: a grandchild may still hold the pipe open; the thread ends with it.
+            drop(reader);
+            return Err(Error::Cancelled);
+        }
+        match rx.recv_timeout(Duration::from_millis(100)) {
+            Ok(Ok(line)) => {
+                progress(Progress::Log(line.clone()));
+                tail.push(line);
+                if tail.len() > 20 {
+                    tail.remove(0);
+                }
+            }
+            Ok(Err(_)) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
+    }
+    let _ = reader.join();
+    let status = child.wait()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(Error::Uv {
+            step: step.into(),
+            code: status.code(),
+            tail: tail.join("\n"),
+        })
+    }
+}
+
+/// How to start the sidecar from this data folder.
+pub fn sidecar_command(
+    data: &DataDir,
+    env: &PythonEnv,
+    source: &SidecarSource,
+    ffmpeg_dir: Option<&Path>,
+) -> SidecarCommand {
+    let cache = data.cache();
+    let mut path = Vec::new();
+    path.extend(ffmpeg_dir.map(Path::to_path_buf));
+    path.extend(
+        env::var_os("PATH")
+            .map(|p| env::split_paths(&p).collect::<Vec<_>>())
+            .unwrap_or_default(),
+    );
+
+    let vars: Vec<(&str, OsString)> = vec![
+        ("PYTHONPATH", source.src_dir.clone().into()),
+        ("PYTHONNOUSERSITE", "1".into()),
+        ("PYTHONUTF8", "1".into()),
+        ("VOPRE_DATA_DIR", data.root().into()),
+        ("VOPRE_MODELS_DIR", data.models().into()),
+        ("VOPRE_SONGS_DIR", data.songs().into()),
+        ("VOPRE_SIDECAR_VERSION", source.version.clone().into()),
+        ("TMP", data.tmp().into()),
+        ("TEMP", data.tmp().into()),
+        ("TMPDIR", data.tmp().into()),
+        // Caches the Python libraries would otherwise create in the user profile
+        ("XDG_CACHE_HOME", cache.clone().into()),
+        ("TORCH_HOME", cache.join("torch").into()),
+        ("HF_HOME", cache.join("huggingface").into()),
+        ("NUMBA_CACHE_DIR", cache.join("numba").into()),
+        ("MPLCONFIGDIR", cache.join("matplotlib").into()),
+        ("PATH", env::join_paths(path).unwrap_or_default()),
+    ];
+    SidecarCommand {
+        program: env.python.clone(),
+        args: vec!["-m".into(), "vopre_sidecar".into()],
+        env: vars.into_iter().map(|(k, v)| (k.into(), v)).collect(),
+        env_remove: vec![
+            "PYTHONHOME".into(),
+            "PYTHONSTARTUP".into(),
+            "VIRTUAL_ENV".into(),
+        ],
+        current_dir: Some(data.root().to_path_buf()),
+        log_file: Some(data.logs().join("sidecar.log")),
+    }
+}
+
+/// Everything needed to start the sidecar.
+#[derive(Debug, Clone)]
+pub struct Ready {
+    pub data: DataDir,
+    pub uv: PathBuf,
+    pub ffmpeg_dir: Option<PathBuf>,
+    pub source: SidecarSource,
+    pub env: PythonEnv,
+}
+
+impl Ready {
+    pub fn sidecar_command(&self) -> SidecarCommand {
+        sidecar_command(
+            &self.data,
+            &self.env,
+            &self.source,
+            self.ffmpeg_dir.as_deref(),
+        )
+    }
+}
+
+/// Run every setup step that isn't done yet. Safe to call on each start: finished steps are skipped.
+pub fn ensure_ready(
+    data: &DataDir,
+    mode: &SourceMode,
+    variant: Variant,
+    cancel: &CancelToken,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<Ready, Error> {
+    let uv = ensure_uv(data, cancel, progress)?;
+    let ffmpeg_dir = Some(ensure_ffmpeg(data, cancel, progress)?);
+    let source = prepare_source(data, mode)?;
+    let env = ensure_python_env(data, &uv, &source, variant, cancel, progress)?;
+    Ok(Ready {
+        data: data.clone(),
+        uv,
+        ffmpeg_dir,
+        source,
+        env,
+    })
+}
+
+fn hide_window(_cmd: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        _cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use super::*;
+
+    fn long_running() -> Command {
+        if cfg!(windows) {
+            let mut cmd = Command::new("ping");
+            cmd.args(["-n", "30", "127.0.0.1"]);
+            cmd
+        } else {
+            let mut cmd = Command::new("sleep");
+            cmd.arg("30");
+            cmd
+        }
+    }
+
+    #[test]
+    fn cancel_kills_a_running_command() {
+        let cancel = CancelToken::new();
+        let trigger = cancel.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            trigger.cancel();
+        });
+        let started = Instant::now();
+        let result = run_streaming(long_running(), "test", &cancel, &mut |_| {});
+        assert!(matches!(result, Err(Error::Cancelled)), "{result:?}");
+        assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn cancelled_token_stops_setup_before_it_starts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = DataDir::open(tmp.path()).unwrap();
+        let cancel = CancelToken::new();
+        cancel.cancel();
+        let result = ensure_uv(&data, &cancel, &mut |_| {});
+        assert!(matches!(result, Err(Error::Cancelled)), "{result:?}");
+        // The scratch folder is cleaned up and nothing looks installed.
+        assert!(!data.tools().join(format!("uv-{UV_VERSION}")).exists());
+        assert_eq!(fs::read_dir(data.tmp()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn public_types_are_send() {
+        fn is_send<T: Send + 'static>() {}
+        is_send::<CancelToken>();
+        is_send::<Error>();
+        is_send::<Progress>();
+        is_send::<Ready>();
+        is_send::<DataDir>();
+    }
+}

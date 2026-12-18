@@ -1,0 +1,70 @@
+"""
+Language of the text the sidecar writes (Song Info, result summary, error messages).
+
+The strings live in locales/messages.yml, in the same layout as the app's rust-i18n files
+(`key: {zh-TW: ..., en: ..., ja: ...}`). Code calls tr("summary.key", value=...); a key missing in
+the current language falls back to zh-TW, then to the key itself. UI text belongs to the app.
+The language comes from initialize / set_language; until then the system language is used.
+"""
+
+import locale
+import os
+import sys
+from functools import lru_cache
+from importlib import resources
+
+LANGUAGES = {"zhtw": "繁體中文", "en": "English", "ja": "日本語"}
+# Wire code → locale in messages.yml
+LOCALES = {"zhtw": "zh-TW", "en": "en", "ja": "ja"}
+FALLBACK_LOCALE = "zh-TW"
+_current = None
+
+
+def _system_language():
+    try:
+        if sys.platform == "win32":
+            import ctypes
+
+            code = locale.windows_locale.get(ctypes.windll.kernel32.GetUserDefaultUILanguage(), "")
+        else:
+            code = os.environ.get("LANG") or locale.getlocale()[0] or ""
+    except Exception:
+        return "zhtw"
+    if code.startswith("zh"):
+        return "zhtw"
+    return "ja" if code.startswith("ja") else "en"
+
+
+def language():
+    """The current language code (zhtw, en, ja)."""
+    global _current
+    if _current is None:
+        _current = _system_language()
+    return _current
+
+
+def set_language(code):
+    """Switch language; returns False for an unknown code."""
+    global _current
+    if code not in LANGUAGES:
+        return False
+    _current = code
+    return True
+
+
+@lru_cache(maxsize=1)
+def messages() -> dict[str, dict[str, str]]:
+    """{key: {locale: text}} from locales/messages.yml."""
+    import yaml
+
+    text = resources.files(__package__).joinpath("locales").joinpath("messages.yml").read_text(encoding="utf-8")
+    data = yaml.safe_load(text)
+    data.pop("_version", None)
+    return data
+
+
+def tr(key, **values):
+    """The text for `key` in the current language, with {name} placeholders filled from values."""
+    entry = messages().get(key) or {}
+    text = entry.get(LOCALES[language()]) or entry.get(FALLBACK_LOCALE) or key
+    return text.format(**values) if values else text

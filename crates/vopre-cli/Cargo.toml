@@ -1,0 +1,17 @@
+[package]
+name = "vopre-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["derive", "env"] }
+ctrlc = "3.5.4"
+env_logger = "0.11.13"
+flume = "0.12.0"
+log = "0.4.35"
+vopre-env = { version = "0.1.0", path = "../vopre-env" }
+vopre-protocol = { version = "0.1.0", path = "../vopre-protocol" }
+vopre-sidecar = { version = "0.1.0", path = "../vopre-sidecar" }
