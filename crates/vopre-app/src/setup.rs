@@ -25,7 +25,8 @@ use vopre_protocol::{GameSize, Language, SepMode};
 use vopre_sidecar::Event;
 
 use crate::download_progress::DownloadProgress;
-use crate::engine::Engine;
+use crate::engine::{self, Engine};
+use crate::model_list::{ModelList, ModelRow, ModelState};
 use crate::{Confirm, units, work};
 
 const MAX_LOG_LINES: usize = 400;
@@ -345,6 +346,7 @@ impl SetupView {
                 .child(Label::new(t!("setup.starting.body")).text_color(muted))
                 .into_any_element(),
             Phase::NeedModels { ids, size_mb } => {
+                let rows = self.model_rows(ids);
                 let ids = ids.clone();
                 v_flex()
                     .gap_3()
@@ -356,6 +358,14 @@ impl SetupView {
                     .child(
                         Label::new(t!("setup.models.body", size = units::megabytes(*size_mb)))
                             .text_color(muted),
+                    )
+                    .child(
+                        div()
+                            .p_3()
+                            .rounded(theme.radius)
+                            .border_1()
+                            .border_color(theme.border)
+                            .child(ModelList::new(rows)),
                     )
                     .child(
                         h_flex()
@@ -429,6 +439,26 @@ impl SetupView {
                 .child(self.render_recovery(cx))
                 .into_any_element(),
         }
+    }
+
+    /// The models about to be downloaded, by name, with their sizes.
+    fn model_rows(&self, ids: &[String]) -> Vec<ModelRow> {
+        let Some((engine, _)) = &self.engine else {
+            return Vec::new();
+        };
+        let id_refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+        let known = vopre_env::known_sizes(engine.data(), &engine.catalog, &id_refs);
+        ids.iter()
+            .map(|id| {
+                let (bytes, _) =
+                    engine::download_bytes(&engine.catalog, std::slice::from_ref(id), &known);
+                ModelRow {
+                    name: engine.catalog.display_name(id).to_string().into(),
+                    role: None,
+                    state: ModelState::Download { bytes },
+                }
+            })
+            .collect()
     }
 
     /// Step text plus either the download bar or an indeterminate bar.

@@ -23,6 +23,7 @@ mod first_run;
 mod i18n_check;
 mod job;
 mod locale;
+mod model_list;
 mod model_query;
 mod models;
 mod settings;

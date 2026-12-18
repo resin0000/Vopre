@@ -105,11 +105,11 @@ models:
       zh-TW: "全部"
       ja: "すべて"
     vocals:
-      en: "Step 1: vocals"
-      zh-TW: "第 1 步：人聲"
-      ja: "ステップ 1：ボーカル"
+      en: "Step 1: vocals and instrumental"
+      zh-TW: "第 1 步：人聲與伴奏"
+      ja: "ステップ 1：ボーカルと伴奏"
     karaoke:
-      en: "Step 2: lead and backing"
+      en: "Step 2: lead and backing vocals"
       zh-TW: "第 2 步：主唱與和聲"
       ja: "ステップ 2：メインとハモリ"
     other:
@@ -568,33 +568,42 @@ job:
       ja: "更新"
   sep:
     title:
-      en: "Separation quality"
-      zh-TW: "分軌品質"
-      ja: "分離の品質"
+      en: "Separation"
+      zh-TW: "分軌"
+      ja: "分離"
     fast:
       en: "Fast"
       zh-TW: "快速"
       ja: "高速"
-    fast_hint:
-      en: "Plenty if you only need the instrumental"
-      zh-TW: "速度快，只要伴奏的話很夠用"
-      ja: "伴奏だけならこれで十分"
     quality:
       en: "High quality"
       zh-TW: "高品質"
       ja: "高品質"
-    quality_hint:
-      en: "Cleaner harmony; takes over twice as long"
-      zh-TW: "和聲分得比較乾淨，時間約 2 倍多"
-      ja: "ハモリがよりきれいに。時間は 2 倍強"
     custom:
       en: "Custom"
       zh-TW: "自訂"
       ja: "カスタム"
     custom_hint:
-      en: "Pick the two models yourself from the model library"
-      zh-TW: "從模型庫自行挑選兩個步驟的模型"
-      ja: "モデルライブラリから 2 つのモデルを自分で選ぶ"
+      en: "Any downloaded model that fits this step"
+      zh-TW: "使用任何已下載、適合這一步的模型"
+      ja: "このステップに合うダウンロード済みのモデルを使う"
+    hint:
+      vocals_fast:
+        en: "Quick, and plenty if you only need the instrumental"
+        zh-TW: "速度快，只要伴奏的話很夠用"
+        ja: "高速。伴奏だけならこれで十分"
+      vocals_quality:
+        en: "Cleaner vocals and instrumental; slower"
+        zh-TW: "人聲與伴奏分得更乾淨，速度較慢"
+        ja: "ボーカルと伴奏がよりきれいに分かれる。遅め"
+      karaoke_fast:
+        en: "Quick; some harmony may stay in the lead"
+        zh-TW: "速度快，主唱裡可能殘留一些和聲"
+        ja: "高速。メインに少しハモリが残ることがある"
+      karaoke_quality:
+        en: "Cleaner split between lead and harmony; takes over twice as long"
+        zh-TW: "主唱與和聲分得更乾淨，時間約 2 倍多"
+        ja: "メインとハモリがよりきれいに分かれる。時間は 2 倍強"
   game:
     title:
       en: "Lead vocal transcription"
@@ -633,14 +642,6 @@ job:
     zh-TW: "需下載"
     ja: "要ダウンロード"
   custom:
-    vocals:
-      en: "Step 1 · Vocals and instrumental"
-      zh-TW: "第 1 步 · 分離人聲與伴奏"
-      ja: "ステップ 1 · ボーカルと伴奏"
-    karaoke:
-      en: "Step 2 · Lead and backing vocals"
-      zh-TW: "第 2 步 · 分開主唱與和聲"
-      ja: "ステップ 2 · メインとハモリ"
     choose:
       en: "Choose a model"
       zh-TW: "選擇模型"
@@ -653,18 +654,48 @@ job:
       en: "Browse models…"
       zh-TW: "瀏覽模型…"
       ja: "モデルを探す…"
-    manage:
-      en: "Manage models…"
-      zh-TW: "管理模型…"
-      ja: "モデルを管理…"
     not_downloaded:
       en: "%{name} (not downloaded)"
       zh-TW: "%{name}（尚未下載）"
       ja: "%{name}（未ダウンロード）"
-    need_both:
-      en: "Choose a model for both steps of custom separation"
-      zh-TW: "請為自訂分軌的兩個步驟各選一個模型"
-      ja: "カスタム分離の両ステップでモデルを選んでください"
+    need_model:
+      en: "Choose a model for each step set to Custom"
+      zh-TW: "請為設成「自訂」的步驟選擇模型"
+      ja: "「カスタム」にしたステップのモデルを選んでください"
+  models:
+    title:
+      en: "Models for this job (%{count})"
+      zh-TW: "這次會用到的模型（%{count}）"
+      ja: "この処理で使うモデル（%{count}）"
+    all_installed:
+      en: "All downloaded"
+      zh-TW: "都已下載"
+      ja: "すべてダウンロード済み"
+    to_download:
+      en: "%{size} to download first"
+      zh-TW: "開始前需下載 %{size}"
+      ja: "開始前に %{size} をダウンロード"
+    to_download_unknown:
+      en: "Some to download first"
+      zh-TW: "開始前需下載部分模型"
+      ja: "開始前に一部をダウンロード"
+    role:
+      vocals:
+        en: "Step 1"
+        zh-TW: "第 1 步"
+        ja: "ステップ 1"
+      karaoke:
+        en: "Step 2"
+        zh-TW: "第 2 步"
+        ja: "ステップ 2"
+      transcription:
+        en: "Transcription"
+        zh-TW: "主唱辨識"
+        ja: "認識"
+      shared:
+        en: "Always used"
+        zh-TW: "每次都會用到"
+        ja: "常に使用"
   blocked_by_library:
     en: "Models are being downloaded or removed. Start is available when that finishes."
     zh-TW: "正在下載或刪除模型，完成後才能開始處理。"
@@ -742,14 +773,6 @@ job:
     en: "to start"
     zh-TW: "開始"
     ja: "で開始"
-  download_first:
-    en: "About %{size} of models will be downloaded first."
-    zh-TW: "開始前會先下載約 %{size} 的模型。"
-    ja: "開始前に約 %{size} のモデルをダウンロードします。"
-  download_first_unknown:
-    en: "Some models will be downloaded first."
-    zh-TW: "開始前會先下載部分模型。"
-    ja: "開始前にいくつかのモデルをダウンロードします。"
   idle:
     title:
       en: "Nothing processed yet"

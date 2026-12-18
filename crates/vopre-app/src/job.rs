@@ -7,16 +7,16 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, IconName, IndexPath, Sizable as _,
+    ActiveTheme as _, Icon, IconName, IndexPath, Selectable as _, Sizable as _,
     alert::Alert,
-    button::{Button, ButtonVariants as _},
+    button::{Button, ButtonGroup, ButtonVariants as _},
     checkbox::Checkbox,
     h_flex,
     input::{Input, InputEvent, InputState, NumberInput},
     kbd::Kbd,
     label::Label,
     progress::Progress,
-    radio::{Radio, RadioGroup},
+    radio::RadioGroup,
     scroll::ScrollableElement as _,
     select::{Select, SelectEvent, SelectItem, SelectState},
     slider::{Slider, SliderEvent, SliderState},
@@ -32,14 +32,15 @@ use gpui_kit::*;
 use rust_i18n::t;
 use vopre_env::CancelToken;
 use vopre_protocol::{
-    Empty, JobProgress, JobResult, JobRun, JobRunParams, MidiSettings, ModelsMissing, SepMode,
-    SepStep, Song, SongsList, Source, Stage, error_code,
+    Empty, GameSize, JobProgress, JobResult, JobRun, JobRunParams, MidiSettings, ModelsMissing,
+    SepMode, SepStep, Song, SongsList, Source, Stage, error_code,
 };
 use vopre_sidecar::RequestId;
 
 use crate::activity::Activity;
 use crate::download_progress::DownloadProgress;
 use crate::engine::{self, Engine};
+use crate::model_list::{ModelList, ModelRow, ModelState, ModelStatus};
 use crate::settings::{
     GameChoice, JobOptions, MAX_BPM, MAX_HARMONY_VOICES, MAX_QUANTIZE, SepChoice,
 };
@@ -112,6 +113,35 @@ pub enum SourceKind {
 
 impl SourceKind {
     const ALL: [Self; 3] = [Self::File, Self::Url, Self::Song];
+}
+
+/// What a job uses a model for, shown in "Models for this job".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ModelRole {
+    Step(SepStep),
+    Transcription,
+    /// De-reverb, beat detection and audio-separator's lists: every job needs them.
+    Shared,
+}
+
+impl ModelRole {
+    fn label(self) -> SharedString {
+        match self {
+            Self::Step(SepStep::Vocals) => t!("job.models.role.vocals"),
+            Self::Step(SepStep::Karaoke) => t!("job.models.role.karaoke"),
+            Self::Transcription => t!("job.models.role.transcription"),
+            Self::Shared => t!("job.models.role.shared"),
+        }
+        .into_owned()
+        .into()
+    }
+}
+
+fn step_key(step: SepStep) -> &'static str {
+    match step {
+        SepStep::Vocals => "vocals",
+        SepStep::Karaoke => "karaoke",
+    }
 }
 
 enum Songs {
@@ -188,6 +218,8 @@ pub struct JobView {
     rotator: MessageRotator,
     ticks: u64,
     show_detail: bool,
+    /// "Models for this job" is expanded.
+    show_job_models: bool,
     focus: FocusHandle,
     window: AnyWindowHandle,
     _job: Option<Task<()>>,
@@ -337,6 +369,7 @@ impl JobView {
             rotator: MessageRotator::default(),
             ticks: 0,
             show_detail: false,
+            show_job_models: false,
             focus,
             window: window.window_handle(),
             _job: None,
@@ -440,41 +473,63 @@ impl JobView {
             return Some(t!("job.blocked_by_library").into_owned().into());
         }
         if self.source_kind != SourceKind::Song
-            && self.options.sep == SepChoice::Custom
-            && self.options.custom.complete().is_none()
+            && self.options.sep_request(&self.engine.catalog).is_none()
         {
-            return Some(t!("job.custom.need_both").into_owned().into());
+            return Some(t!("job.custom.need_model").into_owned().into());
         }
         None
     }
 
-    /// Models the current options need that aren't downloaded. Redoing MIDI keeps the stems,
-    /// so it needs no separation models.
-    fn required_missing(&self) -> (Vec<String>, u64, usize) {
+    /// The models the current options use, in download order (as `ModelCatalog::required`).
+    /// Redoing MIDI keeps the stems, so it needs no separation models.
+    fn job_models(&self) -> Vec<(String, ModelRole)> {
         let catalog = &self.engine.catalog;
-        let ids: Vec<String> = if self.source_kind == SourceKind::Song {
-            let game: vopre_protocol::GameSize = self.options.game.into();
-            catalog
-                .game_sizes
-                .get(game.as_str())
-                .into_iter()
-                .flatten()
-                .chain(&catalog.shared)
-                .cloned()
-                .collect()
-        } else {
-            let custom = self.options.custom.complete();
-            catalog
-                .required(
-                    self.options.sep.into(),
-                    custom.as_ref(),
-                    self.options.game.into(),
-                )
-                .into_iter()
-                .map(str::to_string)
-                .collect()
+        let mut out: Vec<(String, ModelRole)> = Vec::new();
+        let mut push = |id: &str, role: ModelRole| {
+            if !out.iter().any(|(x, _)| x == id) {
+                out.push((id.to_string(), role));
+            }
         };
+        if self.source_kind != SourceKind::Song {
+            for step in [SepStep::Vocals, SepStep::Karaoke] {
+                if let Some(id) = self.options.sep_model(catalog, step) {
+                    push(id, ModelRole::Step(step));
+                }
+            }
+        }
+        let game: GameSize = self.options.game.into();
+        for id in catalog.game_sizes.get(game.as_str()).into_iter().flatten() {
+            push(id, ModelRole::Transcription);
+        }
+        for id in &catalog.shared {
+            push(id, ModelRole::Shared);
+        }
+        out
+    }
+
+    /// Models the current options need that aren't downloaded.
+    fn required_missing(&self) -> (Vec<String>, u64, usize) {
+        let ids: Vec<String> = self.job_models().into_iter().map(|(id, _)| id).collect();
         self.missing_among(&ids)
+    }
+
+    fn model_state(&self, id: &str) -> ModelState {
+        if !self.missing.contains(id) {
+            return ModelState::Installed;
+        }
+        let (bytes, _) =
+            engine::download_bytes(&self.engine.catalog, &[id.to_string()], &self.known_sizes);
+        ModelState::Download { bytes }
+    }
+
+    /// Installed when all of `ids` are, else what downloading the missing ones costs.
+    fn models_state<'a>(&self, ids: impl IntoIterator<Item = &'a String>) -> ModelState {
+        let (missing, bytes, _) = self.missing_among(ids);
+        if missing.is_empty() {
+            ModelState::Installed
+        } else {
+            ModelState::Download { bytes }
+        }
     }
 
     // -- songs --------------------------------------------------------------------------
@@ -579,15 +634,15 @@ impl JobView {
 
     fn params(&self, source: Source) -> JobRunParams {
         let o = &self.options;
-        let sep_mode: SepMode = o.sep.into();
+        // Start is blocked while a Custom step has no model, except when redoing MIDI,
+        // which doesn't separate at all.
+        let (sep_mode, custom_sep) = o
+            .sep_request(&self.engine.catalog)
+            .unwrap_or((SepMode::Fast, None));
         JobRunParams {
             reuse_stem_cache: o.reuse_stems,
             sep_mode,
-            custom_sep: if sep_mode == SepMode::Custom {
-                o.custom.complete()
-            } else {
-                None
-            },
+            custom_sep,
             midi: MidiSettings {
                 game_model_size: o.game.into(),
                 auto_backing_voices: o.auto_harmony,
@@ -895,25 +950,16 @@ fn section_title(text: impl Into<SharedString>) -> Label {
     Label::new(text).text_sm().font_semibold()
 }
 
-/// "Download · 1.1 GB" next to an option whose models aren't installed.
-fn download_tag(bytes: u64, unknown: usize) -> Tag {
-    let text = if unknown > 0 && bytes == 0 {
-        t!("job.needs_download_unknown").into_owned()
-    } else {
-        t!("job.needs_download", size = units::bytes(bytes)).into_owned()
-    };
-    Tag::secondary().small().outline().child(text)
-}
-
-/// "About 1.1 GB of models will be downloaded first."
-fn download_first_text(bytes: u64, unknown: usize) -> SharedString {
-    if unknown > 0 {
-        t!("job.download_first_unknown").into_owned().into()
-    } else {
-        t!("job.download_first", size = units::bytes(bytes))
-            .into_owned()
-            .into()
-    }
+/// One option of a segmented choice (a `ButtonGroup`): the picked one is filled, the rest
+/// outlined, so the choice reads at a glance. `selected` also sets the pressed state for
+/// assistive technology.
+fn segment(id: impl Into<SharedString>, label: impl Into<SharedString>, selected: bool) -> Button {
+    Button::new(id.into())
+        .flex_1()
+        .label(label.into())
+        .selected(selected)
+        .when(selected, |b| b.primary())
+        .when(!selected, |b| b.outline())
 }
 
 impl JobView {
@@ -1030,213 +1076,309 @@ impl JobView {
             })
     }
 
-    fn render_quality(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let busy = self.is_busy();
-        let catalog = &self.engine.catalog;
-        let sep_missing = |choice: SepChoice| {
-            let ids: Vec<String> = match choice {
-                SepChoice::Custom => {
-                    let c = &self.options.custom;
-                    c.vocals.iter().chain(&c.karaoke).cloned().collect()
-                }
-                _ => {
-                    let mode: SepMode = choice.into();
-                    catalog
-                        .sep_modes
-                        .get(mode.as_str())
-                        .cloned()
-                        .unwrap_or_default()
-                }
-            };
-            let (_, bytes, unknown) = self.missing_among(&ids);
-            (bytes, unknown)
-        };
-        let sep_choices = [
-            (
-                SepChoice::Fast,
-                "sep-fast",
-                t!("job.sep.fast"),
-                t!("job.sep.fast_hint"),
-            ),
-            (
-                SepChoice::Quality,
-                "sep-quality",
-                t!("job.sep.quality"),
-                t!("job.sep.quality_hint"),
-            ),
-            (
-                SepChoice::Custom,
-                "sep-custom",
-                t!("job.sep.custom"),
-                t!("job.sep.custom_hint"),
-            ),
-        ];
-        let sep_index = sep_choices.iter().position(|c| c.0 == self.options.sep);
-        let game_index = GameChoice::ALL.iter().position(|g| *g == self.options.game);
-        let game_missing = |game: GameChoice| {
-            let size: vopre_protocol::GameSize = game.into();
-            catalog
-                .game_sizes
-                .get(size.as_str())
-                .map(|ids| {
-                    let (_, bytes, unknown) = self.missing_among(ids);
-                    (bytes, unknown)
-                })
-                .unwrap_or((0, 0))
-        };
-        let muted = theme.muted_foreground;
-        let show_custom =
-            self.source_kind != SourceKind::Song && self.options.sep == SepChoice::Custom;
-
+    /// Separation as two steps, worded like the model library's step filter.
+    fn render_separation(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let vocals = self.render_sep_step(SepStep::Vocals, false, cx);
+        let karaoke = self.render_sep_step(SepStep::Karaoke, true, cx);
         v_flex()
-            .gap_5()
-            .when(self.source_kind != SourceKind::Song, |el| {
-                el.child(
-                    v_flex()
-                        .gap_2()
-                        .child(section_title(t!("job.sep.title")))
-                        .child(
-                            RadioGroup::vertical("sep-mode")
-                                .disabled(busy)
-                                .children(sep_choices.into_iter().map(
-                                    |(choice, id, label, hint)| {
-                                        let (bytes, unknown) = sep_missing(choice);
-                                        let needs = bytes > 0 || unknown > 0;
-                                        Radio::new(id).label(label.into_owned()).child(
-                                            h_flex()
-                                                .gap_2()
-                                                .flex_wrap()
-                                                .child(Label::new(hint).text_xs().text_color(muted))
-                                                .when(needs, |el| {
-                                                    el.child(download_tag(bytes, unknown))
-                                                }),
-                                        )
-                                    },
-                                ))
-                                .selected_index(sep_index)
-                                .on_change(cx.listener(|this, ix: &usize, _, cx| {
-                                    let sep = SepChoice::ALL[*ix];
-                                    this.update_options(cx, |o| o.sep = sep);
-                                })),
-                        )
-                        .when(show_custom, |el| el.child(self.render_custom(cx))),
-                )
-            })
-            .child(
-                v_flex()
-                    .gap_2()
-                    .child(section_title(t!("job.game.title")))
-                    .child(
-                        RadioGroup::vertical("game-size")
-                            .disabled(busy)
-                            .children(GameChoice::ALL.into_iter().map(|game| {
-                                let (id, label, hint) = match game {
-                                    GameChoice::Small => (
-                                        "game-small",
-                                        t!("job.game.small"),
-                                        t!("job.game.small_hint"),
-                                    ),
-                                    GameChoice::Medium => (
-                                        "game-medium",
-                                        t!("job.game.medium"),
-                                        t!("job.game.medium_hint"),
-                                    ),
-                                    GameChoice::Large => (
-                                        "game-large",
-                                        t!("job.game.large"),
-                                        t!("job.game.large_hint"),
-                                    ),
-                                };
-                                let (bytes, unknown) = game_missing(game);
-                                Radio::new(id).label(label.into_owned()).child(
-                                    h_flex()
-                                        .gap_2()
-                                        .flex_wrap()
-                                        .child(Label::new(hint).text_xs().text_color(muted))
-                                        .when(bytes > 0 || unknown > 0, |el| {
-                                            el.child(download_tag(bytes, unknown))
-                                        }),
-                                )
-                            }))
-                            .selected_index(game_index)
-                            .on_change(cx.listener(|this, ix: &usize, _, cx| {
-                                let game = GameChoice::ALL[*ix];
-                                this.update_options(cx, |o| o.game = game);
-                            })),
-                    ),
-            )
+            .gap_3()
+            .child(section_title(t!("job.sep.title")))
+            .child(v_flex().child(vocals).child(karaoke))
     }
 
-    /// The two model pickers of the Custom separation.
-    fn render_custom(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
+    /// One separation step: a dot on the workflow rail, the step name, Fast / High quality /
+    /// Custom, then the model that runs (or the Custom picker) and what the choice means.
+    fn render_sep_step(&self, step: SepStep, last: bool, cx: &mut Context<Self>) -> AnyElement {
         let busy = self.is_busy();
-        let muted = theme.muted_foreground;
-        let picker = |step: SepStep,
-                      select: &Entity<SelectState<Vec<ModelOption>>>,
-                      cx: &mut Context<Self>| {
-            let (id, label) = match step {
-                SepStep::Vocals => ("custom-vocals", t!("job.custom.vocals")),
-                SepStep::Karaoke => ("custom-karaoke", t!("job.custom.karaoke")),
-            };
-            let chosen = match step {
-                SepStep::Vocals => self.options.custom.vocals.as_deref(),
-                SepStep::Karaoke => self.options.custom.karaoke.as_deref(),
-            };
-            let empty = !self
-                .engine
-                .catalog
-                .separators_for(step)
-                .into_iter()
-                .any(|id| !self.missing.contains(id) || Some(id) == chosen);
-            let body: AnyElement = if empty {
+        let choice = self.options.sep_choice(step);
+        let key = step_key(step);
+        let title = match step {
+            SepStep::Vocals => t!("models.step.vocals"),
+            SepStep::Karaoke => t!("models.step.karaoke"),
+        };
+        let hint = match (step, choice) {
+            (_, SepChoice::Custom) => t!("job.sep.custom_hint"),
+            (SepStep::Vocals, SepChoice::Fast) => t!("job.sep.hint.vocals_fast"),
+            (SepStep::Vocals, SepChoice::Quality) => t!("job.sep.hint.vocals_quality"),
+            (SepStep::Karaoke, SepChoice::Fast) => t!("job.sep.hint.karaoke_fast"),
+            (SepStep::Karaoke, SepChoice::Quality) => t!("job.sep.hint.karaoke_quality"),
+        };
+        let selector = ButtonGroup::new(SharedString::from(format!("sep-{key}")))
+            .small()
+            .w_full()
+            .disabled(busy)
+            .children(SepChoice::ALL.into_iter().map(|c| {
+                let (id, label) = match c {
+                    SepChoice::Fast => ("fast", t!("job.sep.fast")),
+                    SepChoice::Quality => ("quality", t!("job.sep.quality")),
+                    SepChoice::Custom => ("custom", t!("job.sep.custom")),
+                };
+                segment(format!("sep-{key}-{id}"), label, c == choice)
+            }))
+            .on_click(cx.listener(move |this, picked: &Vec<usize>, _, cx| {
+                if let Some(choice) = picked.first().and_then(|ix| SepChoice::ALL.get(*ix)) {
+                    let choice = *choice;
+                    this.update_options(cx, |o| o.set_sep_choice(step, choice));
+                }
+            }));
+        let model = match choice {
+            SepChoice::Custom => self.render_custom_picker(step, cx),
+            _ => match self.options.sep_model(&self.engine.catalog, step) {
+                Some(id) => self.render_model_line(id, cx),
+                None => div().into_any_element(),
+            },
+        };
+        let theme = cx.theme();
+        h_flex()
+            .items_stretch()
+            .gap_3()
+            .child(
+                v_flex()
+                    .flex_none()
+                    .w(rems(0.75))
+                    .items_center()
+                    .child(
+                        div()
+                            .flex_none()
+                            .mt(rems(0.375))
+                            .size(rems(0.5))
+                            .rounded_full()
+                            .bg(theme.primary),
+                    )
+                    .when(!last, |el| {
+                        el.child(div().flex_1().w_px().mt_1().bg(theme.border))
+                    }),
+            )
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_2()
+                    .when(!last, |el| el.pb_5())
+                    .child(Label::new(title).text_sm().font_medium())
+                    .child(selector)
+                    .child(model)
+                    .child(
+                        Label::new(hint)
+                            .text_xs()
+                            .text_color(theme.muted_foreground),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    /// The model a preset step runs: name, architecture, benchmark score, install state.
+    fn render_model_line(&self, id: &str, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme();
+        let catalog = &self.engine.catalog;
+        let info = catalog.separators.get(id);
+        let sdr = info.and_then(crate::model_query::vocals_sdr);
+        v_flex()
+            .gap_1()
+            .child(
                 h_flex()
                     .gap_2()
                     .child(
-                        div().flex_1().min_w_0().child(
-                            Label::new(t!("job.custom.none_installed"))
-                                .text_xs()
-                                .text_color(muted),
+                        div().flex_1().min_w_0().overflow_hidden().child(
+                            Label::new(catalog.display_name(id).to_string())
+                                .text_sm()
+                                .font_semibold(),
                         ),
                     )
-                    .child(
-                        Button::new(SharedString::from(format!("{id}-browse")))
-                            .small()
-                            .label(t!("job.custom.browse"))
-                            .on_click(
-                                cx.listener(move |this, _, _, cx| this.open_models(Some(step), cx)),
-                            ),
-                    )
-                    .into_any_element()
-            } else {
+                    .child(ModelStatus(self.model_state(id))),
+            )
+            .when(info.is_some(), |el| {
+                el.child(
+                    h_flex()
+                        .gap_2()
+                        .children(info.map(|info| {
+                            Tag::secondary().small().outline().child(info.arch.clone())
+                        }))
+                        .children(sdr.map(|sdr| {
+                            Label::new(format!("SDR {sdr:.2} dB"))
+                                .text_xs()
+                                .font_family(theme.mono_font_family.clone())
+                                .text_color(theme.muted_foreground)
+                        })),
+                )
+            })
+            .into_any_element()
+    }
+
+    /// A Custom step: pick one of the downloaded models that fit it, or go find one.
+    fn render_custom_picker(&self, step: SepStep, cx: &mut Context<Self>) -> AnyElement {
+        let busy = self.is_busy();
+        let muted = cx.theme().muted_foreground;
+        let key = step_key(step);
+        let (select, chosen, label) = match step {
+            SepStep::Vocals => (
+                &self.vocals_select,
+                self.options.custom.vocals.as_deref(),
+                t!("models.step.vocals"),
+            ),
+            SepStep::Karaoke => (
+                &self.karaoke_select,
+                self.options.custom.karaoke.as_deref(),
+                t!("models.step.karaoke"),
+            ),
+        };
+        let browse = Button::new(SharedString::from(format!("custom-{key}-browse")))
+            .ghost()
+            .xsmall()
+            .icon(IconName::HardDrive)
+            .label(t!("job.custom.browse"))
+            .on_click(cx.listener(move |this, _, _, cx| this.open_models(Some(step), cx)));
+        let empty = !self
+            .engine
+            .catalog
+            .separators_for(step)
+            .into_iter()
+            .any(|id| !self.missing.contains(id) || Some(id) == chosen);
+        if empty {
+            return v_flex()
+                .gap_1()
+                .child(
+                    Label::new(t!("job.custom.none_installed"))
+                        .text_sm()
+                        .text_color(muted),
+                )
+                .child(h_flex().child(browse))
+                .into_any_element();
+        }
+        v_flex()
+            .gap_1()
+            .child(
                 Select::new(select)
                     .small()
                     .disabled(busy)
                     .placeholder(t!("job.custom.choose").into_owned())
-                    .accessibility_label(label.clone().into_owned())
-                    .into_any_element()
-            };
-            v_flex()
-                .gap_1()
-                .child(Label::new(label).text_sm())
-                .child(body)
-        };
-        v_flex()
-            .gap_3()
-            .pl_6()
-            .child(picker(SepStep::Vocals, &self.vocals_select, cx))
-            .child(picker(SepStep::Karaoke, &self.karaoke_select, cx))
-            .child(
-                h_flex().child(
-                    Button::new("custom-manage-models")
-                        .ghost()
-                        .xsmall()
-                        .icon(IconName::Settings2)
-                        .label(t!("job.custom.manage"))
-                        .on_click(cx.listener(|this, _, _, cx| this.open_models(None, cx))),
-                ),
+                    .accessibility_label(label.into_owned()),
             )
+            .child(
+                h_flex()
+                    .gap_2()
+                    .justify_between()
+                    .child(browse)
+                    .children(chosen.map(|id| ModelStatus(self.model_state(id)))),
+            )
+            .into_any_element()
+    }
+
+    /// Lead-vocal transcription: one model (GAME) in three sizes.
+    fn render_transcription(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let busy = self.is_busy();
+        let game = self.options.game;
+        let hint = match game {
+            GameChoice::Small => t!("job.game.small_hint"),
+            GameChoice::Medium => t!("job.game.medium_hint"),
+            GameChoice::Large => t!("job.game.large_hint"),
+        };
+        let size: GameSize = game.into();
+        let state = self.models_state(
+            self.engine
+                .catalog
+                .game_sizes
+                .get(size.as_str())
+                .into_iter()
+                .flatten(),
+        );
+        let selector = ButtonGroup::new("game-size")
+            .small()
+            .w_full()
+            .disabled(busy)
+            .children(GameChoice::ALL.into_iter().map(|g| {
+                let (id, label) = match g {
+                    GameChoice::Small => ("game-small", t!("job.game.small")),
+                    GameChoice::Medium => ("game-medium", t!("job.game.medium")),
+                    GameChoice::Large => ("game-large", t!("job.game.large")),
+                };
+                segment(id, label, g == game)
+            }))
+            .on_click(cx.listener(|this, picked: &Vec<usize>, _, cx| {
+                if let Some(game) = picked.first().and_then(|ix| GameChoice::ALL.get(*ix)) {
+                    let game = *game;
+                    this.update_options(cx, |o| o.game = game);
+                }
+            }));
+        let muted = cx.theme().muted_foreground;
+        v_flex()
+            .gap_2()
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(section_title(t!("job.game.title")))
+                    // Every size is the same model (GAME by openvpi).
+                    .child(Tag::secondary().small().outline().child("GAME")),
+            )
+            .child(selector)
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(Label::new(hint).text_xs().text_color(muted)),
+                    )
+                    .child(ModelStatus(state)),
+            )
+    }
+
+    /// "Models for this job": every model the current options use, folded by default.
+    fn render_job_models(&self, cx: &mut Context<Self>) -> AnyElement {
+        let models = self.job_models();
+        let (_, bytes, unknown) = self.required_missing();
+        let state = self.models_state(models.iter().map(|(id, _)| id));
+        let summary: SharedString = match state {
+            ModelState::Installed => t!("job.models.all_installed").into_owned().into(),
+            ModelState::Download { .. } if unknown > 0 && bytes == 0 => {
+                t!("job.models.to_download_unknown").into_owned().into()
+            }
+            ModelState::Download { .. } => t!("job.models.to_download", size = units::bytes(bytes))
+                .into_owned()
+                .into(),
+        };
+        let rows: Vec<ModelRow> = models
+            .iter()
+            .map(|(id, role)| ModelRow {
+                name: self.engine.catalog.display_name(id).to_string().into(),
+                role: Some(role.label()),
+                state: self.model_state(id),
+            })
+            .collect();
+        let open = self.show_job_models;
+        let theme = cx.theme();
+        v_flex()
+            .gap_2()
+            .child(
+                h_flex()
+                    .gap_2()
+                    .justify_between()
+                    .child(
+                        Button::new("toggle-job-models")
+                            .ghost()
+                            .xsmall()
+                            .icon(if open {
+                                IconName::ChevronDown
+                            } else {
+                                IconName::ChevronRight
+                            })
+                            .label(t!("job.models.title", count = rows.len()))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.show_job_models = !this.show_job_models;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Label::new(summary)
+                            .text_xs()
+                            .text_color(theme.muted_foreground),
+                    ),
+            )
+            .when(open, |el| {
+                el.child(div().px_1().child(ModelList::new(rows)))
+            })
+            .into_any_element()
     }
 
     fn render_midi(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1391,39 +1533,31 @@ impl JobView {
     }
 
     fn render_start(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
         let busy = self.is_busy();
-        let (missing, bytes, unknown) = self.required_missing();
         let blocker = if busy { None } else { self.start_blocker(cx) };
         let label = if self.source_kind == SourceKind::Song {
             t!("job.start_redo")
         } else {
             t!("job.start")
         };
-        let note: Option<(SharedString, bool)> = match blocker.clone() {
-            Some(reason) => Some((reason, true)),
-            None if !missing.is_empty() && !busy => {
-                Some((download_first_text(bytes, unknown), false))
-            }
-            None => None,
-        };
+        let job_models = self.render_job_models(cx);
+        let theme = cx.theme();
         v_flex()
             .flex_none()
             .gap_2()
             .p_4()
             .border_t_1()
             .border_color(theme.border)
-            .when_some(note, |el, (text, blocked)| {
+            .child(job_models)
+            .when_some(blocker.clone(), |el, text| {
                 el.child(
                     h_flex()
                         .gap_1()
-                        .when(blocked, |el| {
-                            el.child(
-                                Icon::new(IconName::Info)
-                                    .small()
-                                    .text_color(theme.muted_foreground),
-                            )
-                        })
+                        .child(
+                            Icon::new(IconName::Info)
+                                .small()
+                                .text_color(theme.muted_foreground),
+                        )
                         .child(
                             Label::new(text)
                                 .text_xs()
@@ -1472,7 +1606,10 @@ impl JobView {
                     .p_4()
                     .gap_6()
                     .child(self.render_source(cx))
-                    .child(self.render_quality(cx))
+                    .when(self.source_kind != SourceKind::Song, |el| {
+                        el.child(self.render_separation(cx))
+                    })
+                    .child(self.render_transcription(cx))
                     .child(self.render_midi(cx))
                     .child(self.render_export(cx)),
             )

@@ -6,7 +6,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use vopre_protocol::{CustomSep, ExportFormat, GameSize, Language, SepMode};
+use vopre_protocol::{CustomSep, ExportFormat, GameSize, Language, ModelCatalog, SepMode, SepStep};
 
 pub const FILE_NAME: &str = "settings.toml";
 
@@ -18,14 +18,14 @@ pub enum ThemeChoice {
     Dark,
 }
 
-/// Separation quality as stored in the settings file.
+/// The model for one separation step, as stored in the settings file: a preset's model for
+/// that step, or the user's own ([`JobOptions::custom`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SepChoice {
     #[default]
     Fast,
     Quality,
-    /// The user's own two models ([`JobOptions::custom`]).
     Custom,
 }
 
@@ -43,7 +43,7 @@ impl From<SepChoice> for SepMode {
     }
 }
 
-/// The two models of the Custom separation, by model id. Either may be unset.
+/// The user's own models for the steps set to Custom, by model id. Either may be unset.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CustomModels {
@@ -51,16 +51,6 @@ pub struct CustomModels {
     pub vocals: Option<String>,
     /// Step 2: vocals → lead + backing.
     pub karaoke: Option<String>,
-}
-
-impl CustomModels {
-    /// Both models, when both are picked.
-    pub fn complete(&self) -> Option<CustomSep> {
-        Some(CustomSep {
-            vocals: self.vocals.clone().filter(|s| !s.is_empty())?,
-            karaoke: self.karaoke.clone().filter(|s| !s.is_empty())?,
-        })
-    }
 }
 
 /// Lead-vocal transcription size as stored in the settings file.
@@ -91,9 +81,16 @@ impl From<GameChoice> for GameSize {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct JobOptions {
-    pub sep: SepChoice,
-    /// Used when `sep` is Custom; kept when another choice is picked.
+    /// Step 1 (song → vocals + instrumental).
+    pub sep_vocals: SepChoice,
+    /// Step 2 (vocals → lead + backing).
+    pub sep_karaoke: SepChoice,
+    /// The models of the steps set to Custom; kept when another choice is picked.
     pub custom: CustomModels,
+    /// One choice for both steps, as files before per-step choices had it. Read once by
+    /// [`Self::sanitized`], never written.
+    #[serde(skip_serializing)]
+    pub sep: Option<SepChoice>,
     pub game: GameChoice,
     pub auto_harmony: bool,
     pub harmony_voices: u32,
@@ -108,8 +105,10 @@ pub struct JobOptions {
 impl Default for JobOptions {
     fn default() -> Self {
         Self {
-            sep: SepChoice::Fast,
+            sep_vocals: SepChoice::Fast,
+            sep_karaoke: SepChoice::Fast,
             custom: CustomModels::default(),
+            sep: None,
             game: GameChoice::Small,
             auto_harmony: true,
             harmony_voices: 1,
@@ -128,8 +127,13 @@ pub const MAX_BPM: f64 = 400.0;
 pub const MAX_QUANTIZE: f64 = 0.8;
 
 impl JobOptions {
-    /// Clamp values a hand-edited file could put out of range.
+    /// Clamp values a hand-edited file could put out of range, and move an old single
+    /// separation choice onto both steps.
     pub fn sanitized(mut self) -> Self {
+        if let Some(sep) = self.sep.take() {
+            self.sep_vocals = sep;
+            self.sep_karaoke = sep;
+        }
         self.harmony_voices = self.harmony_voices.min(MAX_HARMONY_VOICES);
         self.bpm = if self.bpm.is_finite() {
             self.bpm.clamp(0.0, MAX_BPM)
@@ -142,6 +146,46 @@ impl JobOptions {
             0.0
         };
         self
+    }
+
+    pub fn sep_choice(&self, step: SepStep) -> SepChoice {
+        match step {
+            SepStep::Vocals => self.sep_vocals,
+            SepStep::Karaoke => self.sep_karaoke,
+        }
+    }
+
+    pub fn set_sep_choice(&mut self, step: SepStep, choice: SepChoice) {
+        match step {
+            SepStep::Vocals => self.sep_vocals = choice,
+            SepStep::Karaoke => self.sep_karaoke = choice,
+        }
+    }
+
+    /// The model id a step runs: the preset's model for that step, or the custom pick.
+    /// `None` when the step is Custom with nothing picked.
+    pub fn sep_model<'a>(&'a self, catalog: &'a ModelCatalog, step: SepStep) -> Option<&'a str> {
+        match self.sep_choice(step) {
+            SepChoice::Custom => match step {
+                SepStep::Vocals => self.custom.vocals.as_deref(),
+                SepStep::Karaoke => self.custom.karaoke.as_deref(),
+            }
+            .filter(|id| !id.is_empty()),
+            preset => catalog.preset_model(preset.into(), step),
+        }
+    }
+
+    /// What `job.run` gets for separation: a preset when both steps use the same one,
+    /// otherwise the two models as a custom pair. `None` while a Custom step has no model.
+    pub fn sep_request(&self, catalog: &ModelCatalog) -> Option<(SepMode, Option<CustomSep>)> {
+        if self.sep_vocals == self.sep_karaoke && self.sep_vocals != SepChoice::Custom {
+            return Some((self.sep_vocals.into(), None));
+        }
+        let pair = CustomSep {
+            vocals: self.sep_model(catalog, SepStep::Vocals)?.to_string(),
+            karaoke: self.sep_model(catalog, SepStep::Karaoke)?.to_string(),
+        };
+        Some((SepMode::Custom, Some(pair)))
     }
 
     pub fn export_formats(&self) -> Vec<ExportFormat> {
@@ -232,11 +276,13 @@ mod tests {
             language: Some("ja".into()),
             theme: ThemeChoice::Dark,
             job: JobOptions {
-                sep: SepChoice::Custom,
+                sep_vocals: SepChoice::Custom,
+                sep_karaoke: SepChoice::Quality,
                 custom: CustomModels {
                     vocals: Some("model_bs_roformer_ep_317_sdr_12.9755.ckpt".into()),
                     karaoke: Some("UVR_MDXNET_KARA_2.onnx".into()),
                 },
+                sep: None,
                 game: GameChoice::Large,
                 auto_harmony: false,
                 harmony_voices: 3,
@@ -265,7 +311,8 @@ mod tests {
         let s = Settings::load(&dir);
         assert_eq!(s.theme, ThemeChoice::Dark);
         assert_eq!(s.job.bpm, MAX_BPM);
-        assert_eq!(s.job.sep, SepChoice::Fast);
+        assert_eq!(s.job.sep_vocals, SepChoice::Fast);
+        assert_eq!(s.job.sep_karaoke, SepChoice::Fast);
 
         std::fs::write(Settings::path(&dir), "this is = = not toml").unwrap();
         assert_eq!(Settings::load(&dir), Settings::default());
@@ -285,7 +332,9 @@ mod tests {
         .unwrap();
         let s = Settings::load(&dir);
         assert_eq!(s.language(), Some(Language::ZhTw));
-        assert_eq!(s.job.sep, SepChoice::Quality);
+        assert_eq!(s.job.sep_vocals, SepChoice::Quality);
+        assert_eq!(s.job.sep_karaoke, SepChoice::Quality);
+        assert_eq!(s.job.sep, None);
         assert_eq!(s.job.game, GameChoice::Large);
         assert_eq!(s.job.custom, CustomModels::default());
         assert!(!s.job.reuse_stems);
@@ -293,34 +342,98 @@ mod tests {
     }
 
     #[test]
-    fn custom_choice_with_one_model_round_trips() {
-        let dir = temp_dir("custom-partial");
-        let mut settings = Settings::default();
-        settings.job.sep = SepChoice::Custom;
-        settings.job.custom.karaoke = Some("kara.onnx".into());
-        settings.save(&dir).unwrap();
-        let loaded = Settings::load(&dir);
-        assert_eq!(loaded, settings);
-        assert_eq!(SepMode::from(loaded.job.sep), SepMode::Custom);
-        assert_eq!(loaded.job.custom.complete(), None);
+    fn single_custom_choice_moves_to_both_steps_and_is_not_written_back() {
+        let dir = temp_dir("old-custom");
+        std::fs::write(
+            Settings::path(&dir),
+            "[job]\nsep = \"custom\"\n[job.custom]\nkaraoke = \"kara.onnx\"\n",
+        )
+        .unwrap();
+        let s = Settings::load(&dir);
+        assert_eq!(
+            (s.job.sep_vocals, s.job.sep_karaoke),
+            (SepChoice::Custom, SepChoice::Custom)
+        );
+        assert_eq!(s.job.custom.karaoke.as_deref(), Some("kara.onnx"));
+        s.save(&dir).unwrap();
+        let text = std::fs::read_to_string(Settings::path(&dir)).unwrap();
+        assert!(!text.contains("sep ="), "{text}");
+        assert_eq!(Settings::load(&dir), s);
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    fn catalog() -> ModelCatalog {
+        serde_json::from_value(serde_json::json!({
+            "sep_modes": {"fast": ["kim.onnx", "kara2.onnx"], "quality": ["bs.ckpt", "mel.ckpt"]},
+            "game_sizes": {}, "shared": [], "models": {}
+        }))
+        .unwrap()
+    }
+
     #[test]
-    fn custom_models_are_complete_only_with_both() {
-        let mut c = CustomModels::default();
-        assert_eq!(c.complete(), None);
-        c.vocals = Some("v.ckpt".into());
-        assert_eq!(c.complete(), None);
-        c.karaoke = Some(String::new());
-        assert_eq!(c.complete(), None);
-        c.karaoke = Some("k.onnx".into());
+    fn each_step_resolves_to_a_model() {
+        let catalog = catalog();
+        let mut job = JobOptions {
+            sep_vocals: SepChoice::Quality,
+            sep_karaoke: SepChoice::Custom,
+            ..JobOptions::default()
+        };
+        assert_eq!(job.sep_model(&catalog, SepStep::Vocals), Some("bs.ckpt"));
+        assert_eq!(job.sep_model(&catalog, SepStep::Karaoke), None);
+        job.custom.karaoke = Some(String::new());
+        assert_eq!(job.sep_model(&catalog, SepStep::Karaoke), None);
+        job.custom.karaoke = Some("mine.onnx".into());
+        assert_eq!(job.sep_model(&catalog, SepStep::Karaoke), Some("mine.onnx"));
+        // The custom pick is kept but unused while the step is on a preset.
+        job.set_sep_choice(SepStep::Karaoke, SepChoice::Fast);
         assert_eq!(
-            c.complete(),
-            Some(CustomSep {
-                vocals: "v.ckpt".into(),
-                karaoke: "k.onnx".into()
-            })
+            job.sep_model(&catalog, SepStep::Karaoke),
+            Some("kara2.onnx")
+        );
+    }
+
+    #[test]
+    fn same_preset_on_both_steps_is_sent_as_that_preset() {
+        let catalog = catalog();
+        let mut job = JobOptions::default();
+        assert_eq!(job.sep_request(&catalog), Some((SepMode::Fast, None)));
+        job.sep_vocals = SepChoice::Quality;
+        job.sep_karaoke = SepChoice::Quality;
+        assert_eq!(job.sep_request(&catalog), Some((SepMode::Quality, None)));
+    }
+
+    #[test]
+    fn mixed_or_custom_steps_are_sent_as_a_custom_pair() {
+        let catalog = catalog();
+        let mut job = JobOptions {
+            sep_vocals: SepChoice::Fast,
+            sep_karaoke: SepChoice::Quality,
+            ..JobOptions::default()
+        };
+        assert_eq!(
+            job.sep_request(&catalog),
+            Some((
+                SepMode::Custom,
+                Some(CustomSep {
+                    vocals: "kim.onnx".into(),
+                    karaoke: "mel.ckpt".into()
+                })
+            ))
+        );
+        job.sep_vocals = SepChoice::Custom;
+        job.sep_karaoke = SepChoice::Custom;
+        job.custom.vocals = Some("v.ckpt".into());
+        assert_eq!(job.sep_request(&catalog), None, "step 2 has no model yet");
+        job.custom.karaoke = Some("k.onnx".into());
+        assert_eq!(
+            job.sep_request(&catalog),
+            Some((
+                SepMode::Custom,
+                Some(CustomSep {
+                    vocals: "v.ckpt".into(),
+                    karaoke: "k.onnx".into()
+                })
+            ))
         );
     }
 

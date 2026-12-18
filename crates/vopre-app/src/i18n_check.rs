@@ -9,7 +9,8 @@ use crate::stage_text::{self, MESSAGES_PER_STAGE};
 
 const LOCALES: [&str; 3] = ["en", "zh-TW", "ja"];
 
-const SOURCES: [(&str, &str); 14] = [
+const SOURCES: [(&str, &str); 15] = [
+    ("model_list.rs", include_str!("model_list.rs")),
     ("main.rs", include_str!("main.rs")),
     ("shell.rs", include_str!("shell.rs")),
     ("first_run.rs", include_str!("first_run.rs")),
