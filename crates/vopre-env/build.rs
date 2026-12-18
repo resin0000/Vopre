@@ -1,7 +1,9 @@
 //! Embeds the sidecar's Python source into the binary.
 //!
-//! Only a whitelist is embedded (pyproject.toml, uv.lock, .python-version and the .py files
-//! under src/), so a local .venv or __pycache__ never ends up in the exe. Two hashes are
+//! Only a whitelist is embedded (pyproject.toml, uv.lock, .python-version, and the .py and
+//! .yml/.yaml files under src/, e.g. the sidecar's locales), so a local .venv or __pycache__
+//! never ends up in the exe. Files are sorted by their /-separated relative path and line
+//! endings are normalised, so the hashes are the same on every machine. Two hashes are
 //! generated:
 //! - SOURCE_HASH: everything, names the extracted source folder
 //! - DEPS_HASH:   pyproject.toml + uv.lock only, names the Python environment, so a code-only
@@ -14,6 +16,8 @@ use sha2::{Digest, Sha256};
 
 const TOP_LEVEL: &[&str] = &["pyproject.toml", "uv.lock", ".python-version"];
 const DEPS: &[&str] = &["pyproject.toml", "uv.lock"];
+/// File types embedded from src/.
+const SRC_EXTENSIONS: &[&str] = &[".py", ".yml", ".yaml"];
 
 fn main() {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
@@ -23,7 +27,7 @@ fn main() {
         .expect("sidecar/ folder next to crates/");
 
     let mut files: Vec<String> = TOP_LEVEL.iter().map(|s| s.to_string()).collect();
-    collect_py(&sidecar, &sidecar.join("src"), &mut files);
+    collect_src(&sidecar, &sidecar.join("src"), &mut files);
     files.sort();
 
     let mut source = Sha256::new();
@@ -60,15 +64,15 @@ fn main() {
     fs::write(out, code).unwrap();
 }
 
-fn collect_py(root: &Path, dir: &Path, out: &mut Vec<String>) {
+fn collect_src(root: &Path, dir: &Path, out: &mut Vec<String>) {
     for entry in fs::read_dir(dir).unwrap().flatten() {
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().into_owned();
         if path.is_dir() {
             if name != "__pycache__" && !name.starts_with('.') {
-                collect_py(root, &path, out);
+                collect_src(root, &path, out);
             }
-        } else if name.ends_with(".py") {
+        } else if SRC_EXTENSIONS.iter().any(|ext| name.ends_with(ext)) {
             let rel = path
                 .strip_prefix(root)
                 .unwrap()

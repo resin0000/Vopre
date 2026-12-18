@@ -1,0 +1,166 @@
+# Text the sidecar writes: error messages, 06_Song_Info.txt and the result summary (summary_md).
+# UI text belongs to the app. Same layout as the app's rust-i18n files; read by vopre_sidecar/i18n.py.
+# Placeholders are Python str.format fields: {value}, {count}, ...
+_version: 2
+
+# Errors
+error.no_source:
+  zh-TW: "請輸入 YouTube 網址或上傳本地音訊檔案！"
+  en: "Enter a YouTube link or upload an audio file."
+  ja: "YouTube のリンクを入力するか、音声ファイルをアップロードしてください。"
+error.youtube_no_wav:
+  zh-TW: "YouTube 音訊下載後未找到 WAV 檔案，請確認 FFmpeg 與網址是否正常。"
+  en: "No WAV file after the YouTube download. Check FFmpeg and the link."
+  ja: "YouTube からの取得後に WAV が見つかりません。FFmpeg とリンクを確認してください。"
+error.stem_missing:
+  zh-TW: "分離結果中找不到 ({stem}) 分軌：{files}"
+  en: "The ({stem}) stem is missing from the output: {files}"
+  ja: "分離結果に ({stem}) がありません：{files}"
+error.song_stems_missing:
+  zh-TW: "找不到該曲目的分軌音檔，請重新執行完整流程"
+  en: "Stems for this song are missing. Please process it again."
+  ja: "この曲の分離データが見つかりません。最初から処理し直してください。"
+
+# Punctuation
+punct.list_separator:
+  zh-TW: "，"
+  en: ", "
+  ja: "、"
+punct.parenthesized:
+  zh-TW: "（{value}）"
+  en: " ({value})"
+  ja: "（{value}）"
+
+# Tempo
+bpm.source.manual:
+  zh-TW: "手動指定"
+  en: "manual"
+  ja: "手動指定"
+bpm.source.detected:
+  zh-TW: "自動偵測"
+  en: "detected"
+  ja: "自動検出"
+bpm.source.default:
+  zh-TW: "預設值"
+  en: "default"
+  ja: "初期値"
+bpm.half_time:
+  zh-TW: "半速參考 {bpm}"
+  en: "half-time {bpm}"
+  ja: "半分のテンポ {bpm}"
+bpm.double_time:
+  zh-TW: "倍速參考 {bpm}"
+  en: "double-time {bpm}"
+  ja: "倍のテンポ {bpm}"
+bpm.unsteady:
+  zh-TW: "偵測到速度不固定，格線只能大致對齊"
+  en: "tempo varies, grid alignment is approximate"
+  ja: "テンポが一定でないため、グリッドはおおよそです"
+
+# Key
+key.major:
+  zh-TW: "Major (大調)"
+  en: "Major"
+  ja: "Major (長調)"
+key.minor:
+  zh-TW: "Minor (小調)"
+  en: "Minor"
+  ja: "Minor (短調)"
+
+# Lead-in silence
+pad.seconds:
+  zh-TW: "{sec} 秒"
+  en: "{sec} s"
+  ja: "{sec} 秒"
+pad.none:
+  zh-TW: "無（第一拍原本就在格線上）"
+  en: "none (the first beat is already on the grid)"
+  ja: "なし（1拍目が最初からグリッド上）"
+
+# 06_Song_Info.txt
+info.title:
+  zh-TW: "曲名：{value}"
+  en: "Title: {value}"
+  ja: "曲名：{value}"
+info.key:
+  zh-TW: "調性：{value}"
+  en: "Key: {value}"
+  ja: "キー：{value}"
+info.time_signature:
+  zh-TW: "拍號：4/4（固定）"
+  en: "Time signature: 4/4 (fixed)"
+  ja: "拍子：4/4（固定）"
+info.lead_in:
+  zh-TW: "前置對齊空白：{value}"
+  en: "Lead-in silence: {value}"
+  ja: "冒頭の無音：{value}"
+info.lead_in_note_1:
+  zh-TW: "  所有 WAV 與 MIDI 最前面都補了同樣長度的靜音，讓第一小節對齊 DAW 格線；"
+  en: "  All WAV and MIDI files start with the same silence so bar 1 lines up with the DAW grid;"
+  ja: "  すべての WAV と MIDI の冒頭に同じ長さの無音を加え、1小節目を DAW のグリッドに合わせています。"
+info.lead_in_note_2:
+  zh-TW: "  全部從 0 秒開始擺放即可對齊。"
+  en: "  place every file at 0:00."
+  ja: "  すべて 0 秒の位置に置いてください。"
+info.harmony_parts:
+  zh-TW: "和聲聲部：{count} 軌"
+  en: "Harmony parts: {count}"
+  ja: "ハモリ：{count} パート"
+info.harmony_bleed:
+  zh-TW: "疑似混入和聲區段（建議確認）：{value}"
+  en: "Possible harmony bleed (please check): {value}"
+  ja: "ハモリ混入の可能性（要確認）：{value}"
+info.file.dawproject:
+  zh-TW: "DAW 一鍵開案檔"
+  en: "DAW project"
+  ja: "DAW プロジェクト"
+info.file.rpp:
+  zh-TW: "REAPER 專案檔"
+  en: "REAPER project"
+  ja: "REAPER プロジェクト"
+info.file.musicxml:
+  zh-TW: "MusicXML 樂譜檔"
+  en: "MusicXML score"
+  ja: "MusicXML 楽譜"
+
+# Result summary (summary_md)
+badge.done:
+  zh-TW: "完成"
+  en: "Done"
+  ja: "完了"
+badge.made:
+  zh-TW: "製備完成"
+  en: "Done"
+  ja: "完了"
+badge.reused_stems:
+  zh-TW: "沿用分離快取"
+  en: "Reused stems"
+  ja: "分離データを再利用"
+badge.midi_only:
+  zh-TW: "只重做 MIDI"
+  en: "Redo MIDI only"
+  ja: "MIDI だけ作り直す"
+summary.key:
+  zh-TW: "- **調性**：{value}"
+  en: "- **Key**: {value}"
+  ja: "- **キー**：{value}"
+summary.bpm:
+  zh-TW: "- **BPM**：{value}，固定 4/4 拍"
+  en: "- **BPM**: {value}, fixed 4/4"
+  ja: "- **BPM**：{value}、4/4 拍子固定"
+summary.lead_in:
+  zh-TW: "- **前置對齊空白**：{value}"
+  en: "- **Lead-in silence**: {value}"
+  ja: "- **冒頭の無音**：{value}"
+summary.harmony_parts:
+  zh-TW: "- **和聲聲部**：{count} 軌"
+  en: "- **Harmony parts**: {count}"
+  ja: "- **ハモリ**：{count} パート"
+summary.harmony_none:
+  zh-TW: "- **和聲聲部**：無（0 軌）"
+  en: "- **Harmony parts**: none"
+  ja: "- **ハモリ**：なし"
+summary.harmony_bleed:
+  zh-TW: "- **疑似和聲混入主唱**：{value}"
+  en: "- **Possible harmony bleed into lead**: {value}"
+  ja: "- **メインへのハモリ混入の可能性**：{value}"

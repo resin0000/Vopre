@@ -189,7 +189,7 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
 
     # 5. 匯出與打包
     report_stage(progress, 0.95, "pack_zip")
-    mode_badge = tr(badge or ("沿用分離快取" if reused_stems else "製備完成"))
+    mode_badge = tr(badge or ("badge.reused_stems" if reused_stems else "badge.made"))
     summary_md, zip_path = write_info_and_pack_zip(
         paths,
         paths.song_name,
@@ -258,11 +258,11 @@ def run_midi_only_pipeline(song_name, settings, temp_dir, progress, cancel_event
     paths = SongPaths(song_name)
     migrate_legacy_layout(paths)
     if not paths.has_raw_stems():
-        raise FileNotFoundError(tr("找不到該曲目的分軌音檔，請重新執行完整流程"))
+        raise FileNotFoundError(tr("error.song_stems_missing"))
 
     use_gpu, _ = resolve_compute_device()
     with compute_device_context(use_gpu), gpu_throttle(GPU_LIMIT_PCT if use_gpu else 100):
         return _produce_outputs(
             paths, settings, use_gpu, temp_dir, progress, reused_stems=True, cancel_event=cancel_event,
-            badge="只重做 MIDI",
+            badge="badge.midi_only",
         )

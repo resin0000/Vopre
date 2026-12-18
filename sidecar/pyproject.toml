@@ -30,6 +30,8 @@ dependencies = [
     "onnxruntime-gpu==1.24.4; sys_platform != 'darwin'",
     "onnxruntime==1.24.4; sys_platform == 'darwin'",
     "requests",
+    # Reads locales/messages.yml (audio-separator already depends on it)
+    "pyyaml",
     # resampy (used by basic-pitch) imports pkg_resources. `python -m venv` used to ship setuptools,
     # uv environments don't; pkg_resources is removed from setuptools 81 on.
     "setuptools<81",

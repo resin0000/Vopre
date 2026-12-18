@@ -44,7 +44,7 @@ class KeyInfo:
     def label(self):
         if not self.known:
             return "Unknown"
-        return f"{PITCH_NAMES[self.tonic]} {tr('Major (大調)' if self.is_major else 'Minor (小調)')}"
+        return f"{PITCH_NAMES[self.tonic]} {tr('key.major' if self.is_major else 'key.minor')}"
 
     @property
     def scale_pitch_classes(self):

@@ -140,12 +140,12 @@ def bpm_hint(bpm, confidence=1.0):
     """附加說明：太快或太慢附上半速／倍速參考；速度不固定時提醒格線僅供參考。"""
     notes = []
     if bpm >= 146:
-        notes.append(tr("半速參考 {bpm}", bpm=f"{bpm / 2.0:.2f}"))
+        notes.append(tr("bpm.half_time", bpm=f"{bpm / 2.0:.2f}"))
     elif bpm <= 78:
-        notes.append(tr("倍速參考 {bpm}", bpm=f"{bpm * 2.0:.2f}"))
+        notes.append(tr("bpm.double_time", bpm=f"{bpm * 2.0:.2f}"))
     if confidence < STEADY_TEMPO_MIN_CONFIDENCE:
-        notes.append(tr("偵測到速度不固定，格線只能大致對齊"))
-    return tr("，").join(notes)
+        notes.append(tr("bpm.unsteady"))
+    return tr("punct.list_separator").join(notes)
 
 
 # ---------------------------------------------------------------------------
