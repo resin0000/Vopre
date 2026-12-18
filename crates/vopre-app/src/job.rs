@@ -120,7 +120,7 @@ impl SourceKind {
 enum ModelRole {
     Step(SepStep),
     Transcription,
-    /// De-reverb, beat detection and audio-separator's lists: every job needs them.
+    /// Beat detection and audio-separator's lists: every job needs them.
     Shared,
 }
 
@@ -129,6 +129,7 @@ impl ModelRole {
         match self {
             Self::Step(SepStep::Vocals) => t!("job.models.role.vocals"),
             Self::Step(SepStep::Karaoke) => t!("job.models.role.karaoke"),
+            Self::Step(SepStep::Dereverb) => t!("job.models.role.dereverb"),
             Self::Transcription => t!("job.models.role.transcription"),
             Self::Shared => t!("job.models.role.shared"),
         }
@@ -137,11 +138,15 @@ impl ModelRole {
     }
 }
 
-fn step_key(step: SepStep) -> &'static str {
+/// A step's title, worded like the model library's step filter.
+fn step_title(step: SepStep) -> SharedString {
     match step {
-        SepStep::Vocals => "vocals",
-        SepStep::Karaoke => "karaoke",
+        SepStep::Vocals => t!("models.step.vocals"),
+        SepStep::Karaoke => t!("models.step.karaoke"),
+        SepStep::Dereverb => t!("models.step.dereverb"),
     }
+    .into_owned()
+    .into()
 }
 
 enum Songs {
@@ -210,8 +215,8 @@ pub struct JobView {
     missing: HashSet<String>,
     /// Exact download sizes where known without the network (`vopre_env::known_sizes`).
     known_sizes: BTreeMap<String, u64>,
-    vocals_select: Entity<SelectState<Vec<ModelOption>>>,
-    karaoke_select: Entity<SelectState<Vec<ModelOption>>>,
+    /// The Custom picker of each step, in [`SepStep::ALL`] order.
+    custom_selects: [Entity<SelectState<Vec<ModelOption>>>; 3],
     activity: Entity<Activity>,
     models_revision: u64,
     run: Run,
@@ -246,10 +251,8 @@ impl JobView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let vocals_select =
-            cx.new(|cx| SelectState::new(Vec::<ModelOption>::new(), None, window, cx));
-        let karaoke_select =
-            cx.new(|cx| SelectState::new(Vec::<ModelOption>::new(), None, window, cx));
+        let custom_selects = SepStep::ALL
+            .map(|_| cx.new(|cx| SelectState::new(Vec::<ModelOption>::new(), None, window, cx)));
         let url = cx
             .new(|cx| InputState::new(window, cx).placeholder("https://www.youtube.com/watch?v=…"));
         let song_select =
@@ -276,7 +279,7 @@ impl JobView {
                 .default_value(options.quantize as f32)
         });
 
-        let subscriptions = vec![
+        let mut subscriptions = vec![
             cx.subscribe_in(
                 &url,
                 window,
@@ -315,24 +318,6 @@ impl JobView {
                     cx.notify();
                 },
             ),
-            cx.subscribe_in(
-                &vocals_select,
-                window,
-                |this, _, event: &SelectEvent<Vec<ModelOption>>, _, cx| {
-                    let SelectEvent::Confirm(id) = event;
-                    let id = id.as_ref().map(|s| s.to_string());
-                    this.update_options(cx, |o| o.custom.vocals = id);
-                },
-            ),
-            cx.subscribe_in(
-                &karaoke_select,
-                window,
-                |this, _, event: &SelectEvent<Vec<ModelOption>>, _, cx| {
-                    let SelectEvent::Confirm(id) = event;
-                    let id = id.as_ref().map(|s| s.to_string());
-                    this.update_options(cx, |o| o.custom.karaoke = id);
-                },
-            ),
             cx.observe_in(&activity, window, |this, activity, window, cx| {
                 let revision = activity.read(cx).models_revision();
                 if revision != this.models_revision {
@@ -343,6 +328,17 @@ impl JobView {
                 cx.notify();
             }),
         ];
+        for (step, select) in SepStep::ALL.into_iter().zip(&custom_selects) {
+            subscriptions.push(cx.subscribe_in(
+                select,
+                window,
+                move |this, _, event: &SelectEvent<Vec<ModelOption>>, _, cx| {
+                    let SelectEvent::Confirm(id) = event;
+                    let id = id.as_ref().map(|s| s.to_string());
+                    this.update_options(cx, |o| o.set_custom_model(step, id));
+                },
+            ));
+        }
         let models_revision = activity.read(cx).models_revision();
 
         let focus = cx.focus_handle();
@@ -361,8 +357,7 @@ impl JobView {
             source_error: None,
             missing: HashSet::new(),
             known_sizes: BTreeMap::new(),
-            vocals_select,
-            karaoke_select,
+            custom_selects,
             activity,
             models_revision,
             run: Run::Idle,
@@ -394,18 +389,8 @@ impl JobView {
     fn rebuild_custom_pickers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let catalog = &self.engine.catalog;
         let missing = &self.missing;
-        for (step, select, chosen) in [
-            (
-                SepStep::Vocals,
-                self.vocals_select.clone(),
-                self.options.custom.vocals.clone(),
-            ),
-            (
-                SepStep::Karaoke,
-                self.karaoke_select.clone(),
-                self.options.custom.karaoke.clone(),
-            ),
-        ] {
+        for (step, select) in SepStep::ALL.into_iter().zip(&self.custom_selects) {
+            let chosen = self.options.custom_model(step).map(str::to_owned);
             let items =
                 custom_options(catalog, step, |id| !missing.contains(id), chosen.as_deref());
             select.update(cx, |select, cx| {
@@ -472,16 +457,18 @@ impl JobView {
         if self.activity.read(cx).is_library_busy() {
             return Some(t!("job.blocked_by_library").into_owned().into());
         }
-        if self.source_kind != SourceKind::Song
-            && self.options.sep_request(&self.engine.catalog).is_none()
-        {
+        let catalog = &self.engine.catalog;
+        let sep_unset =
+            self.source_kind != SourceKind::Song && self.options.sep_request(catalog).is_none();
+        if sep_unset || self.options.dereverb_request(catalog).is_none() {
             return Some(t!("job.custom.need_model").into_owned().into());
         }
         None
     }
 
     /// The models the current options use, in download order (as `ModelCatalog::required`).
-    /// Redoing MIDI keeps the stems, so it needs no separation models.
+    /// Redoing MIDI keeps the stems, so it needs no separation models; de-reverb applies to
+    /// every source while it's on.
     fn job_models(&self) -> Vec<(String, ModelRole)> {
         let catalog = &self.engine.catalog;
         let mut out: Vec<(String, ModelRole)> = Vec::new();
@@ -496,6 +483,9 @@ impl JobView {
                     push(id, ModelRole::Step(step));
                 }
             }
+        }
+        if let Some(Some(id)) = self.options.dereverb_request(catalog) {
+            push(&id, ModelRole::Step(SepStep::Dereverb));
         }
         let game: GameSize = self.options.game.into();
         for id in catalog.game_sizes.get(game.as_str()).into_iter().flatten() {
@@ -643,6 +633,8 @@ impl JobView {
             reuse_stem_cache: o.reuse_stems,
             sep_mode,
             custom_sep,
+            // Start is blocked while de-reverb is on with no model.
+            dereverb: o.dereverb_request(&self.engine.catalog).flatten(),
             midi: MidiSettings {
                 game_model_size: o.game.into(),
                 auto_backing_voices: o.auto_harmony,
@@ -1076,33 +1068,55 @@ impl JobView {
             })
     }
 
-    /// Separation as two steps, worded like the model library's step filter.
+    /// Separation as two steps plus optional de-reverb, worded like the model library's step
+    /// filter. Redoing MIDI keeps the stems, so it shows only de-reverb.
     fn render_separation(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let vocals = self.render_sep_step(SepStep::Vocals, false, cx);
-        let karaoke = self.render_sep_step(SepStep::Karaoke, true, cx);
+        let steps: &[SepStep] = if self.source_kind == SourceKind::Song {
+            &[SepStep::Dereverb]
+        } else {
+            &SepStep::ALL
+        };
+        let rows: Vec<AnyElement> = steps
+            .iter()
+            .enumerate()
+            .map(|(ix, step)| self.render_sep_step(*step, ix + 1 == steps.len(), cx))
+            .collect();
         v_flex()
             .gap_3()
             .child(section_title(t!("job.sep.title")))
-            .child(v_flex().child(vocals).child(karaoke))
+            .child(v_flex().children(rows))
     }
 
-    /// One separation step: a dot on the workflow rail, the step name, Fast / High quality /
-    /// Custom, then the model that runs (or the Custom picker) and what the choice means.
+    /// One step: a dot on the workflow rail, the step name, Fast / High quality / Custom, then
+    /// the model that runs (or the Custom picker) and what the choice means. De-reverb has an
+    /// on/off switch next to its name and shows only what "off" means while it's off.
     fn render_sep_step(&self, step: SepStep, last: bool, cx: &mut Context<Self>) -> AnyElement {
         let busy = self.is_busy();
         let choice = self.options.sep_choice(step);
-        let key = step_key(step);
-        let title = match step {
-            SepStep::Vocals => t!("models.step.vocals"),
-            SepStep::Karaoke => t!("models.step.karaoke"),
-        };
+        let key = step.as_str();
+        let title = step_title(step);
+        let enabled = step != SepStep::Dereverb || self.options.dereverb;
         let hint = match (step, choice) {
+            (SepStep::Dereverb, _) if !enabled => t!("job.sep.hint.dereverb_off"),
             (_, SepChoice::Custom) => t!("job.sep.custom_hint"),
             (SepStep::Vocals, SepChoice::Fast) => t!("job.sep.hint.vocals_fast"),
             (SepStep::Vocals, SepChoice::Quality) => t!("job.sep.hint.vocals_quality"),
             (SepStep::Karaoke, SepChoice::Fast) => t!("job.sep.hint.karaoke_fast"),
             (SepStep::Karaoke, SepChoice::Quality) => t!("job.sep.hint.karaoke_quality"),
+            (SepStep::Dereverb, SepChoice::Fast) => t!("job.sep.hint.dereverb_fast"),
+            (SepStep::Dereverb, SepChoice::Quality) => t!("job.sep.hint.dereverb_quality"),
         };
+        let toggle = (step == SepStep::Dereverb).then(|| {
+            Switch::new("dereverb-on")
+                .small()
+                .checked(enabled)
+                .disabled(busy)
+                .accessibility_label(t!("job.sep.dereverb_toggle").into_owned())
+                .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                    let checked = *checked;
+                    this.update_options(cx, |o| o.dereverb = checked);
+                }))
+        });
         let selector = ButtonGroup::new(SharedString::from(format!("sep-{key}")))
             .small()
             .w_full()
@@ -1122,6 +1136,7 @@ impl JobView {
                 }
             }));
         let model = match choice {
+            _ if !enabled => div().into_any_element(),
             SepChoice::Custom => self.render_custom_picker(step, cx),
             _ => match self.options.sep_model(&self.engine.catalog, step) {
                 Some(id) => self.render_model_line(id, cx),
@@ -1129,6 +1144,19 @@ impl JobView {
             },
         };
         let theme = cx.theme();
+        // An off step keeps its place on the rail as a hollow dot.
+        let dot = div()
+            .flex_none()
+            .mt(rems(0.375))
+            .size(rems(0.5))
+            .rounded_full()
+            .map(|d| {
+                if enabled {
+                    d.bg(theme.primary)
+                } else {
+                    d.border_1().border_color(theme.muted_foreground)
+                }
+            });
         h_flex()
             .items_stretch()
             .gap_3()
@@ -1137,14 +1165,7 @@ impl JobView {
                     .flex_none()
                     .w(rems(0.75))
                     .items_center()
-                    .child(
-                        div()
-                            .flex_none()
-                            .mt(rems(0.375))
-                            .size(rems(0.5))
-                            .rounded_full()
-                            .bg(theme.primary),
-                    )
+                    .child(dot)
                     .when(!last, |el| {
                         el.child(div().flex_1().w_px().mt_1().bg(theme.border))
                     }),
@@ -1155,9 +1176,19 @@ impl JobView {
                     .min_w_0()
                     .gap_2()
                     .when(!last, |el| el.pb_5())
-                    .child(Label::new(title).text_sm().font_medium())
-                    .child(selector)
-                    .child(model)
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .justify_between()
+                            .child(
+                                Label::new(title)
+                                    .text_sm()
+                                    .font_medium()
+                                    .when(!enabled, |l| l.text_color(theme.muted_foreground)),
+                            )
+                            .children(toggle),
+                    )
+                    .when(enabled, |el| el.child(selector).child(model))
                     .child(
                         Label::new(hint)
                             .text_xs()
@@ -1209,19 +1240,11 @@ impl JobView {
     fn render_custom_picker(&self, step: SepStep, cx: &mut Context<Self>) -> AnyElement {
         let busy = self.is_busy();
         let muted = cx.theme().muted_foreground;
-        let key = step_key(step);
-        let (select, chosen, label) = match step {
-            SepStep::Vocals => (
-                &self.vocals_select,
-                self.options.custom.vocals.as_deref(),
-                t!("models.step.vocals"),
-            ),
-            SepStep::Karaoke => (
-                &self.karaoke_select,
-                self.options.custom.karaoke.as_deref(),
-                t!("models.step.karaoke"),
-            ),
-        };
+        let key = step.as_str();
+        let ix = SepStep::ALL.iter().position(|s| *s == step).unwrap_or(0);
+        let select = &self.custom_selects[ix];
+        let chosen = self.options.custom_model(step);
+        let label = step_title(step);
         let browse = Button::new(SharedString::from(format!("custom-{key}-browse")))
             .ghost()
             .xsmall()
@@ -1252,7 +1275,7 @@ impl JobView {
                     .small()
                     .disabled(busy)
                     .placeholder(t!("job.custom.choose").into_owned())
-                    .accessibility_label(label.into_owned()),
+                    .accessibility_label(label),
             )
             .child(
                 h_flex()
@@ -1606,9 +1629,7 @@ impl JobView {
                     .p_4()
                     .gap_6()
                     .child(self.render_source(cx))
-                    .when(self.source_kind != SourceKind::Song, |el| {
-                        el.child(self.render_separation(cx))
-                    })
+                    .child(self.render_separation(cx))
                     .child(self.render_transcription(cx))
                     .child(self.render_midi(cx))
                     .child(self.render_export(cx)),

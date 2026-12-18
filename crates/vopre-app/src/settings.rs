@@ -51,6 +51,8 @@ pub struct CustomModels {
     pub vocals: Option<String>,
     /// Step 2: vocals → lead + backing.
     pub karaoke: Option<String>,
+    /// Step 3: de-reverb.
+    pub dereverb: Option<String>,
 }
 
 /// Lead-vocal transcription size as stored in the settings file.
@@ -85,6 +87,10 @@ pub struct JobOptions {
     pub sep_vocals: SepChoice,
     /// Step 2 (vocals → lead + backing).
     pub sep_karaoke: SepChoice,
+    /// Step 3 (de-reverb the vocal copies MIDI is made from) is on.
+    pub dereverb: bool,
+    /// Step 3's model; kept while the step is off.
+    pub sep_dereverb: SepChoice,
     /// The models of the steps set to Custom; kept when another choice is picked.
     pub custom: CustomModels,
     /// One choice for both steps, as files before per-step choices had it. Read once by
@@ -107,6 +113,8 @@ impl Default for JobOptions {
         Self {
             sep_vocals: SepChoice::Fast,
             sep_karaoke: SepChoice::Fast,
+            dereverb: true,
+            sep_dereverb: SepChoice::Fast,
             custom: CustomModels::default(),
             sep: None,
             game: GameChoice::Small,
@@ -152,6 +160,7 @@ impl JobOptions {
         match step {
             SepStep::Vocals => self.sep_vocals,
             SepStep::Karaoke => self.sep_karaoke,
+            SepStep::Dereverb => self.sep_dereverb,
         }
     }
 
@@ -159,20 +168,43 @@ impl JobOptions {
         match step {
             SepStep::Vocals => self.sep_vocals = choice,
             SepStep::Karaoke => self.sep_karaoke = choice,
+            SepStep::Dereverb => self.sep_dereverb = choice,
+        }
+    }
+
+    pub fn custom_model(&self, step: SepStep) -> Option<&str> {
+        match step {
+            SepStep::Vocals => self.custom.vocals.as_deref(),
+            SepStep::Karaoke => self.custom.karaoke.as_deref(),
+            SepStep::Dereverb => self.custom.dereverb.as_deref(),
+        }
+    }
+
+    pub fn set_custom_model(&mut self, step: SepStep, id: Option<String>) {
+        match step {
+            SepStep::Vocals => self.custom.vocals = id,
+            SepStep::Karaoke => self.custom.karaoke = id,
+            SepStep::Dereverb => self.custom.dereverb = id,
         }
     }
 
     /// The model id a step runs: the preset's model for that step, or the custom pick.
-    /// `None` when the step is Custom with nothing picked.
+    /// `None` when the step is Custom with nothing picked. Ignores whether de-reverb is on.
     pub fn sep_model<'a>(&'a self, catalog: &'a ModelCatalog, step: SepStep) -> Option<&'a str> {
         match self.sep_choice(step) {
-            SepChoice::Custom => match step {
-                SepStep::Vocals => self.custom.vocals.as_deref(),
-                SepStep::Karaoke => self.custom.karaoke.as_deref(),
-            }
-            .filter(|id| !id.is_empty()),
+            SepChoice::Custom => self.custom_model(step).filter(|id| !id.is_empty()),
             preset => catalog.preset_model(preset.into(), step),
         }
+    }
+
+    /// What `job.run` gets for de-reverb: `Some(None)` when it's off, `Some(Some(id))` when
+    /// on, and `None` while it's on and set to Custom with no model.
+    pub fn dereverb_request(&self, catalog: &ModelCatalog) -> Option<Option<String>> {
+        if !self.dereverb {
+            return Some(None);
+        }
+        self.sep_model(catalog, SepStep::Dereverb)
+            .map(|id| Some(id.to_string()))
     }
 
     /// What `job.run` gets for separation: a preset when both steps use the same one,
@@ -278,9 +310,12 @@ mod tests {
             job: JobOptions {
                 sep_vocals: SepChoice::Custom,
                 sep_karaoke: SepChoice::Quality,
+                dereverb: false,
+                sep_dereverb: SepChoice::Custom,
                 custom: CustomModels {
                     vocals: Some("model_bs_roformer_ep_317_sdr_12.9755.ckpt".into()),
                     karaoke: Some("UVR_MDXNET_KARA_2.onnx".into()),
+                    dereverb: Some("MDX23C-De-Reverb-aufr33-jarredou.ckpt".into()),
                 },
                 sep: None,
                 game: GameChoice::Large,
@@ -338,6 +373,9 @@ mod tests {
         assert_eq!(s.job.game, GameChoice::Large);
         assert_eq!(s.job.custom, CustomModels::default());
         assert!(!s.job.reuse_stems);
+        // Every job used to de-reverb with the model the Fast preset has now.
+        assert!(s.job.dereverb);
+        assert_eq!(s.job.sep_dereverb, SepChoice::Fast);
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -365,9 +403,35 @@ mod tests {
     fn catalog() -> ModelCatalog {
         serde_json::from_value(serde_json::json!({
             "sep_modes": {"fast": ["kim.onnx", "kara2.onnx"], "quality": ["bs.ckpt", "mel.ckpt"]},
+            "dereverb_modes": {"fast": "vr.pth", "quality": "mbr.ckpt"},
             "game_sizes": {}, "shared": [], "models": {}
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn dereverb_is_off_on_a_preset_or_a_custom_model() {
+        let catalog = catalog();
+        let mut job = JobOptions::default();
+        assert_eq!(job.dereverb_request(&catalog), Some(Some("vr.pth".into())));
+        job.sep_dereverb = SepChoice::Quality;
+        assert_eq!(
+            job.dereverb_request(&catalog),
+            Some(Some("mbr.ckpt".into()))
+        );
+        job.sep_dereverb = SepChoice::Custom;
+        assert_eq!(job.dereverb_request(&catalog), None, "no model picked yet");
+        // Off needs no model, even a Custom one that isn't picked.
+        job.dereverb = false;
+        assert_eq!(job.dereverb_request(&catalog), Some(None));
+        job.dereverb = true;
+        job.set_custom_model(SepStep::Dereverb, Some("mine.ckpt".into()));
+        assert_eq!(
+            job.dereverb_request(&catalog),
+            Some(Some("mine.ckpt".into()))
+        );
+        // De-reverb never changes what separation sends.
+        assert_eq!(job.sep_request(&catalog), Some((SepMode::Fast, None)));
     }
 
     #[test]

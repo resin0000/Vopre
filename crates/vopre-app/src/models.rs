@@ -147,6 +147,10 @@ impl ModelsView {
                             .sep_modes
                             .get(m.as_str())
                             .is_some_and(|ids| ids.iter().any(|x| x == id))
+                            || catalog
+                                .dereverb_modes
+                                .get(m.as_str())
+                                .is_some_and(|x| x == id)
                     })
                     .collect(),
             })
@@ -673,6 +677,7 @@ impl ModelsView {
                         t!("models.step.all").into_owned(),
                         t!("models.step.vocals").into_owned(),
                         t!("models.step.karaoke").into_owned(),
+                        t!("models.step.dereverb").into_owned(),
                         t!("models.step.other").into_owned(),
                     ])
                     .selected_index(step_ix)

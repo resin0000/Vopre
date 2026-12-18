@@ -112,6 +112,10 @@ models:
       en: "Step 2: lead and backing vocals"
       zh-TW: "第 2 步：主唱與和聲"
       ja: "ステップ 2：メインとハモリ"
+    dereverb:
+      en: "Step 3: remove reverb for MIDI"
+      zh-TW: "第 3 步：去混響（供轉 MIDI）"
+      ja: "ステップ 3：リバーブ除去（MIDI 用）"
     other:
       en: "Other"
       zh-TW: "其他"
@@ -604,6 +608,22 @@ job:
         en: "Cleaner split between lead and harmony; takes over twice as long"
         zh-TW: "主唱與和聲分得更乾淨，時間約 2 倍多"
         ja: "メインとハモリがよりきれいに分かれる。時間は 2 倍強"
+      dereverb_fast:
+        en: "Quick; takes most reverb and echo off the vocals. The stems you get stay as separated"
+        zh-TW: "速度快，去掉人聲大部分的殘響與回音。輸出的分軌不受影響"
+        ja: "高速。ボーカルの残響とエコーをほぼ取り除く。書き出すステムはそのまま"
+      dereverb_quality:
+        en: "Drier vocals, so the notes come out cleaner; slower"
+        zh-TW: "人聲更乾，轉出的音符更乾淨，速度較慢"
+        ja: "ボーカルがより乾いて、音符がきれいに取れる。遅め"
+      dereverb_off:
+        en: "MIDI is made from the vocals as separated. Fine for dry vocals; heavy reverb can add stray notes"
+        zh-TW: "直接用分離後的人聲轉 MIDI。人聲較乾時很夠用，殘響重的話可能多出雜音符"
+        ja: "分離したボーカルをそのまま MIDI にする。ドライな声なら十分。残響が多いと余計な音符が出ることがある"
+    dereverb_toggle:
+      en: "Remove reverb before MIDI"
+      zh-TW: "轉 MIDI 前先去混響"
+      ja: "MIDI の前にリバーブを除去"
   game:
     title:
       en: "Lead vocal transcription"
@@ -688,6 +708,10 @@ job:
         en: "Step 2"
         zh-TW: "第 2 步"
         ja: "ステップ 2"
+      dereverb:
+        en: "Step 3"
+        zh-TW: "第 3 步"
+        ja: "ステップ 3"
       transcription:
         en: "Transcription"
         zh-TW: "主唱辨識"

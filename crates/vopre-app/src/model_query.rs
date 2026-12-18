@@ -15,17 +15,26 @@ pub enum StepFilter {
     Vocals,
     /// Step 2: vocals → lead + backing.
     Karaoke,
-    /// Fits neither step (drums, bass, de-reverb, ...): download only.
+    /// Step 3: de-reverb.
+    Dereverb,
+    /// Fits no step (drums, bass, denoise, ...): download only.
     Other,
 }
 
 impl StepFilter {
-    pub const ALL: [Self; 4] = [Self::All, Self::Vocals, Self::Karaoke, Self::Other];
+    pub const ALL: [Self; 5] = [
+        Self::All,
+        Self::Vocals,
+        Self::Karaoke,
+        Self::Dereverb,
+        Self::Other,
+    ];
 
     pub fn for_step(step: SepStep) -> Self {
         match step {
             SepStep::Vocals => Self::Vocals,
             SepStep::Karaoke => Self::Karaoke,
+            SepStep::Dereverb => Self::Dereverb,
         }
     }
 
@@ -34,6 +43,7 @@ impl StepFilter {
             Self::All => true,
             Self::Vocals => steps.contains(&SepStep::Vocals),
             Self::Karaoke => steps.contains(&SepStep::Karaoke),
+            Self::Dereverb => steps.contains(&SepStep::Dereverb),
             Self::Other => steps.is_empty(),
         }
     }
@@ -258,6 +268,20 @@ mod tests {
         assert!(!StepFilter::Other.accepts(&vocals.steps));
         assert!(StepFilter::All.accepts(&other.steps));
         assert_eq!(StepFilter::for_step(SepStep::Karaoke), StepFilter::Karaoke);
+        let dry = info(
+            "De-Reverb",
+            "VR",
+            &["no reverb"],
+            None,
+            &[SepStep::Dereverb],
+        );
+        assert!(StepFilter::Dereverb.accepts(&dry.steps));
+        assert!(!StepFilter::Other.accepts(&dry.steps));
+        assert!(!StepFilter::Dereverb.accepts(&both.steps));
+        assert_eq!(
+            StepFilter::for_step(SepStep::Dereverb),
+            StepFilter::Dereverb
+        );
 
         let f = Filter {
             query: "drum".into(),

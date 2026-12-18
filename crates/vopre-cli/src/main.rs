@@ -65,6 +65,8 @@ enum Cmd {
         game: GameArg,
         #[command(flatten)]
         custom: CustomArgs,
+        #[command(flatten)]
+        dereverb: DereverbArgs,
         /// List every separation model audio-separator offers.
         #[arg(long)]
         list: bool,
@@ -96,6 +98,8 @@ enum Cmd {
         game: GameArg,
         #[command(flatten)]
         custom: CustomArgs,
+        #[command(flatten)]
+        dereverb: DereverbArgs,
         /// Also export these project formats.
         #[arg(long, value_enum, value_delimiter = ',')]
         formats: Vec<FormatArg>,
@@ -141,26 +145,88 @@ impl CustomArgs {
             (_, None, None) => return Ok(None),
             _ => bail!("--vocals-model and --karaoke-model only go with --sep custom"),
         };
-        for (id, step) in [(&vocals, SepStep::Vocals), (&karaoke, SepStep::Karaoke)] {
-            let Some(info) = catalog.separators.get(id) else {
-                bail!("unknown separation model {id:?} (see `models --list`)");
-            };
-            if !info.steps.contains(&step) {
-                bail!(
-                    "{id} doesn't fit the {} step (see `models --list --step {}`)",
-                    step_name(step),
-                    step_name(step)
-                );
-            }
-        }
+        check_step(catalog, &vocals, SepStep::Vocals)?;
+        check_step(catalog, &karaoke, SepStep::Karaoke)?;
         Ok(Some(CustomSep { vocals, karaoke }))
     }
+}
+
+/// Step 3: de-reverb the vocal copies MIDI is made from.
+#[derive(clap::Args)]
+struct DereverbArgs {
+    /// De-reverb preset for the vocal copies MIDI is made from, or `off` to use the stems as
+    /// separated.
+    #[arg(long, value_enum, default_value = "fast")]
+    dereverb: DereverbArg,
+    /// Your own de-reverb model instead of the preset (see `models --list --step dereverb`).
+    #[arg(long, value_name = "ID")]
+    dereverb_model: Option<String>,
+}
+
+impl DereverbArgs {
+    /// The de-reverb model id, `None` when off; checks a model of your own fits the step.
+    fn resolve(&self, catalog: &ModelCatalog) -> Result<Option<String>> {
+        let preset = match (self.dereverb, &self.dereverb_model) {
+            (DereverbArg::Off, Some(_)) => bail!("--dereverb-model doesn't go with --dereverb off"),
+            (DereverbArg::Off, None) => return Ok(None),
+            (_, Some(id)) => {
+                check_step(catalog, id, SepStep::Dereverb)?;
+                return Ok(Some(id.clone()));
+            }
+            (DereverbArg::Fast, None) => SepMode::Fast,
+            (DereverbArg::Quality, None) => SepMode::Quality,
+        };
+        match catalog.preset_model(preset, SepStep::Dereverb) {
+            Some(id) => Ok(Some(id.to_owned())),
+            None => bail!(
+                "this engine's catalog has no {} de-reverb model (update the sidecar)",
+                preset.as_str()
+            ),
+        }
+    }
+
+    /// The flags that pick the same model, for a "download them with" hint.
+    fn hint(&self) -> String {
+        match &self.dereverb_model {
+            Some(id) => format!("--dereverb-model {id}"),
+            None => format!(
+                "--dereverb {}",
+                self.dereverb
+                    .to_possible_value()
+                    .map(|v| v.get_name().to_owned())
+                    .unwrap_or_default()
+            ),
+        }
+    }
+}
+
+/// A model of your own must exist and fit its step.
+fn check_step(catalog: &ModelCatalog, id: &str, step: SepStep) -> Result<()> {
+    let Some(info) = catalog.separators.get(id) else {
+        bail!("unknown separation model {id:?} (see `models --list`)");
+    };
+    if !info.steps.contains(&step) {
+        bail!(
+            "{id} doesn't fit the {} step (see `models --list --step {}`)",
+            step.as_str(),
+            step.as_str()
+        );
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum DereverbArg {
+    Fast,
+    Quality,
+    Off,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
 enum StepArg {
     Vocals,
     Karaoke,
+    Dereverb,
 }
 
 impl From<StepArg> for SepStep {
@@ -168,14 +234,8 @@ impl From<StepArg> for SepStep {
         match a {
             StepArg::Vocals => SepStep::Vocals,
             StepArg::Karaoke => SepStep::Karaoke,
+            StepArg::Dereverb => SepStep::Dereverb,
         }
-    }
-}
-
-fn step_name(step: SepStep) -> &'static str {
-    match step {
-        SepStep::Vocals => "vocals",
-        SepStep::Karaoke => "karaoke",
     }
 }
 
@@ -292,6 +352,7 @@ fn run(cli: Cli) -> Result<()> {
             sep,
             game,
             custom,
+            dereverb,
             list,
             search,
             step,
@@ -327,13 +388,20 @@ fn run(cli: Cli) -> Result<()> {
                 return list_separators(&data, &catalog, &filter, sizes, &interrupt.cancel);
             }
             let custom = custom.resolve(sep, &catalog)?;
-            let required = catalog.required(sep.into(), custom.as_ref(), game.into());
+            let dereverb_model = dereverb.resolve(&catalog)?;
+            let required = catalog.required(
+                sep.into(),
+                custom.as_ref(),
+                dereverb_model.as_deref(),
+                game.into(),
+            );
             if ensure_models(&data, &catalog, &required, cli.verbose, &interrupt.cancel)? {
                 println!("done");
             } else {
                 println!(
-                    "all models for {} / {} are installed",
+                    "all models for {} / {} / {} are installed",
                     SepMode::from(sep).as_str(),
+                    dereverb.hint(),
                     GameSize::from(game).as_str()
                 );
             }
@@ -349,6 +417,7 @@ fn run(cli: Cli) -> Result<()> {
             sep,
             game,
             custom,
+            dereverb,
             formats,
             no_cache,
         } => {
@@ -361,11 +430,18 @@ fn run(cli: Cli) -> Result<()> {
             // Like the app: fetch what this job needs first, so it doesn't fail halfway.
             let catalog = sidecar.call::<ModelsCatalog>(&Empty {})?;
             let custom_sep = custom.resolve(sep, &catalog)?;
-            let required = catalog.required(sep.into(), custom_sep.as_ref(), game.into());
+            let dereverb_model = dereverb.resolve(&catalog)?;
+            let required = catalog.required(
+                sep.into(),
+                custom_sep.as_ref(),
+                dereverb_model.as_deref(),
+                game.into(),
+            );
             ensure_models(&data, &catalog, &required, cli.verbose, &interrupt.cancel)?;
             let mut download_hint = format!(
-                "--sep {} --game {}",
+                "--sep {} {} --game {}",
                 SepMode::from(sep).as_str(),
+                dereverb.hint(),
                 GameSize::from(game).as_str()
             );
             if let Some(c) = &custom_sep {
@@ -377,6 +453,7 @@ fn run(cli: Cli) -> Result<()> {
                 source,
                 sep_mode: sep.into(),
                 custom_sep,
+                dereverb: dereverb_model,
                 reuse_stem_cache: !no_cache,
                 midi: MidiSettings {
                     game_model_size: game.into(),
@@ -436,6 +513,13 @@ fn print_catalog(data: &DataDir, catalog: &ModelCatalog) {
     };
     for (group, ids) in catalog.sep_modes.iter().chain(&catalog.game_sizes) {
         println!("  {group:<8} {}", line(ids));
+    }
+    for (preset, id) in &catalog.dereverb_modes {
+        println!(
+            "  {:<8} {}",
+            format!("{preset} de-reverb"),
+            line(std::slice::from_ref(id))
+        );
     }
     println!("  shared   {}", line(&catalog.shared));
     if !catalog.separators.is_empty() {
@@ -803,6 +887,7 @@ mod tests {
     fn catalog() -> ModelCatalog {
         ModelCatalog {
             sep_modes: BTreeMap::new(),
+            dereverb_modes: BTreeMap::from([("fast".to_owned(), "r.pth".to_owned())]),
             game_sizes: BTreeMap::new(),
             shared: Vec::new(),
             models: BTreeMap::new(),
@@ -811,6 +896,10 @@ mod tests {
                 (
                     "k.onnx",
                     info("Karaoke 2", &["vocals"], &[SepStep::Karaoke]),
+                ),
+                (
+                    "r.pth",
+                    info("DeReverb", &["no reverb"], &[SepStep::Dereverb]),
                 ),
                 ("d.th", info("Drums", &["drums"], &[])),
             ]
@@ -831,7 +920,8 @@ mod tests {
                 .map(|(id, _)| id.as_str())
                 .collect()
         };
-        assert_eq!(hits(f(None, None)).len(), 3);
+        assert_eq!(hits(f(None, None)).len(), 4);
+        assert_eq!(hits(f(None, Some(SepStep::Dereverb))), ["r.pth"]);
         assert_eq!(hits(f(Some("KARAOKE onnx"), None)), ["k.onnx"]);
         assert_eq!(hits(f(Some("mdx drums"), None)), ["d.th"]);
         assert_eq!(hits(f(Some("vocals"), Some(SepStep::Vocals))), ["v.onnx"]);
@@ -869,6 +959,30 @@ mod tests {
         ] {
             assert!(args(v, k).resolve(sep, &cat).is_err());
         }
+
+        let dereverb = |preset, model: Option<&str>| DereverbArgs {
+            dereverb: preset,
+            dereverb_model: model.map(Into::into),
+        };
+        let resolve = |args: DereverbArgs| args.resolve(&cat);
+        assert_eq!(
+            resolve(dereverb(DereverbArg::Fast, None))
+                .unwrap()
+                .as_deref(),
+            Some("r.pth")
+        );
+        assert_eq!(resolve(dereverb(DereverbArg::Off, None)).unwrap(), None);
+        assert_eq!(
+            resolve(dereverb(DereverbArg::Fast, Some("r.pth")))
+                .unwrap()
+                .as_deref(),
+            Some("r.pth")
+        );
+        assert!(resolve(dereverb(DereverbArg::Quality, None)).is_err()); // not in this catalog
+        assert!(resolve(dereverb(DereverbArg::Off, Some("r.pth"))).is_err());
+        assert!(resolve(dereverb(DereverbArg::Fast, Some("v.onnx"))).is_err());
+        assert_eq!(dereverb(DereverbArg::Off, None).hint(), "--dereverb off");
+
         assert_eq!(format_size(52_786_726), "50 MB");
         assert_eq!(format_size(2_273), "3 KB");
         assert_eq!(format_size(639_331_213 * 2), "1.19 GB");

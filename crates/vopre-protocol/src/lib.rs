@@ -10,7 +10,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub const PROTOCOL_VERSION: u32 = 3;
+pub const PROTOCOL_VERSION: u32 = 4;
 
 /// JSON-RPC error codes the sidecar uses.
 pub mod error_code {
@@ -186,9 +186,13 @@ pub struct EnginePaths {
 pub struct ModelCatalog {
     /// Separation quality ("fast", "quality") → the model ids it needs.
     pub sep_modes: BTreeMap<String, Vec<String>>,
+    /// De-reverb preset ("fast", "quality") → its model id. De-reverb is optional, so its
+    /// model isn't in [`Self::shared`].
+    #[serde(default)]
+    pub dereverb_modes: BTreeMap<String, String>,
     /// Lead-vocal transcription size ("small", "medium", "large") → the model ids it needs.
     pub game_sizes: BTreeMap<String, Vec<String>>,
-    /// Model ids that are always needed (de-reverb, beat detection).
+    /// Model ids that are always needed (beat detection, audio-separator's lists).
     pub shared: Vec<String>,
     /// Model id → its files. Has every id used anywhere in the catalog, including every
     /// key of [`Self::separators`].
@@ -228,7 +232,7 @@ pub struct SeparatorInfo {
     pub steps: Vec<SepStep>,
 }
 
-/// A step of the two-step vocal separation.
+/// A step of the vocal processing: two separation steps, then optional de-reverb.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SepStep {
@@ -236,6 +240,21 @@ pub enum SepStep {
     Vocals,
     /// Step 2: vocals → lead vocal + backing vocals (karaoke / BVE models).
     Karaoke,
+    /// Step 3 (optional): lead and backing vocal → dry copies, used only for MIDI.
+    Dereverb,
+}
+
+impl SepStep {
+    pub const ALL: [Self; 3] = [Self::Vocals, Self::Karaoke, Self::Dereverb];
+
+    /// The protocol's name for the step (`vocals`, `karaoke`, `dereverb`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Vocals => "vocals",
+            Self::Karaoke => "karaoke",
+            Self::Dereverb => "dereverb",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -251,11 +270,13 @@ pub struct ModelFile {
 
 impl ModelCatalog {
     /// Model ids a job needs, in download order. `custom` is only read for
-    /// [`SepMode::Custom`]; Custom without it needs no separation models.
+    /// [`SepMode::Custom`]; Custom without it needs no separation models. `dereverb` is the
+    /// de-reverb model ([`JobRunParams::dereverb`]); `None` when it is off.
     pub fn required<'a>(
         &'a self,
         sep_mode: SepMode,
         custom: Option<&'a CustomSep>,
+        dereverb: Option<&'a str>,
         game_size: GameSize,
     ) -> Vec<&'a str> {
         let sep: Vec<&str> = match (sep_mode, custom) {
@@ -277,7 +298,7 @@ impl ModelCatalog {
             .map(String::as_str);
         let shared = self.shared.iter().map(String::as_str);
         let mut ids: Vec<&str> = Vec::new();
-        for id in sep.into_iter().chain(game).chain(shared) {
+        for id in sep.into_iter().chain(dereverb).chain(game).chain(shared) {
             if !ids.contains(&id) {
                 ids.push(id);
             }
@@ -310,6 +331,9 @@ impl ModelCatalog {
         let ix = match step {
             SepStep::Vocals => 0,
             SepStep::Karaoke => 1,
+            SepStep::Dereverb => {
+                return self.dereverb_modes.get(mode.as_str()).map(String::as_str);
+            }
         };
         self.sep_modes
             .get(mode.as_str())
@@ -451,6 +475,10 @@ pub struct JobRunParams {
     /// Required when `sep_mode` is Custom, otherwise left out.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub custom_sep: Option<CustomSep>,
+    /// De-reverb model id (a key of [`ModelCatalog::separators`] that fits
+    /// [`SepStep::Dereverb`]); `None` turns de-reverb off. Always sent: `null` means off.
+    /// It only changes the copies MIDI is made from, never the stems in the pack.
+    pub dereverb: Option<String>,
     /// Reuse cached stems when the same song was separated before with the same models.
     pub reuse_stem_cache: bool,
     pub midi: MidiSettings,
@@ -555,6 +583,7 @@ mod tests {
             source: Source::File("a.flac".into()),
             sep_mode: SepMode::Fast,
             custom_sep: None,
+            dereverb: None,
             reuse_stem_cache: true,
             midi: MidiSettings::default(),
         };
@@ -562,6 +591,8 @@ mod tests {
         assert_eq!(v["source"], json!({"file": "a.flac"}));
         assert_eq!(v["sep_mode"], "fast");
         assert!(v.get("custom_sep").is_none());
+        // Off is sent as null: a missing key means the sidecar's default.
+        assert_eq!(v.get("dereverb"), Some(&Value::Null));
         assert_eq!(v["midi"]["game_model_size"], "small");
 
         let custom = JobRunParams {
@@ -611,23 +642,29 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(
-            catalog.required(SepMode::Fast, None, GameSize::Small),
+            catalog.required(SepMode::Fast, None, None, GameSize::Small),
             vec!["a", "b", "game:small", "beat_this"]
         );
         assert_eq!(catalog.models["a"].files[0].path, "a.onnx");
         assert!(catalog.separators.is_empty());
+        assert!(catalog.dereverb_modes.is_empty());
 
         let custom = CustomSep {
             vocals: "v".into(),
             karaoke: "b".into(),
         };
         assert_eq!(
-            catalog.required(SepMode::Custom, Some(&custom), GameSize::Small),
+            catalog.required(SepMode::Custom, Some(&custom), None, GameSize::Small),
             vec!["v", "b", "game:small", "beat_this"]
         );
         assert_eq!(
-            catalog.required(SepMode::Custom, None, GameSize::Small),
+            catalog.required(SepMode::Custom, None, None, GameSize::Small),
             vec!["game:small", "b", "beat_this"]
+        );
+        // De-reverb comes right after separation (step 3).
+        assert_eq!(
+            catalog.required(SepMode::Fast, None, Some("dry.pth"), GameSize::Small),
+            vec!["a", "b", "dry.pth", "game:small", "beat_this"]
         );
     }
 
@@ -660,6 +697,7 @@ mod tests {
     fn preset_models_and_display_names() {
         let catalog: ModelCatalog = serde_json::from_value(json!({
             "sep_modes": {"fast": ["v.onnx", "k.onnx"]},
+            "dereverb_modes": {"fast": "d.pth"},
             "game_sizes": {}, "shared": [],
             "models": {
                 "game:small": {"name": "GAME small", "size_mb": 44, "files": []},
@@ -684,6 +722,18 @@ mod tests {
             None
         );
         assert_eq!(catalog.preset_model(SepMode::Custom, SepStep::Vocals), None);
+        assert_eq!(
+            catalog.preset_model(SepMode::Fast, SepStep::Dereverb),
+            Some("d.pth")
+        );
+        assert_eq!(
+            catalog.preset_model(SepMode::Quality, SepStep::Dereverb),
+            None
+        );
+        assert_eq!(
+            serde_json::to_value(SepStep::Dereverb).unwrap(),
+            json!("dereverb")
+        );
         // Catalog name, then separator name, then the id (older sidecars send no names).
         assert_eq!(catalog.display_name("game:small"), "GAME small");
         assert_eq!(catalog.display_name("v.onnx"), "Vocal V");

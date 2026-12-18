@@ -456,6 +456,7 @@ mod tests {
     fn catalog(files: Vec<(&str, Vec<ModelFile>)>) -> ModelCatalog {
         ModelCatalog {
             sep_modes: BTreeMap::new(),
+            dereverb_modes: BTreeMap::new(),
             game_sizes: BTreeMap::new(),
             shared: Vec::new(),
             separators: BTreeMap::new(),

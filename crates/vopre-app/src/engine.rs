@@ -9,7 +9,7 @@ use rust_i18n::t;
 use vopre_env::{CancelToken, DataDir, Progress, Ready};
 use vopre_protocol::{
     DeviceInfo, DeviceStatus, Empty, GameSize, Initialize, InitializeParams, InitializeResult,
-    Language, ModelCatalog, ModelsCatalog, SepMode,
+    Language, ModelCatalog, ModelsCatalog, SepMode, SepStep,
 };
 use vopre_sidecar::{Event, Sidecar};
 
@@ -52,9 +52,11 @@ impl Engine {
         &self.ready.data
     }
 
-    /// Model ids a preset (Fast / Quality) needs that aren't installed yet.
+    /// Model ids a preset (Fast / Quality, with de-reverb on as by default) needs that aren't
+    /// installed yet.
     pub fn missing_for(&self, sep: SepMode, game: GameSize) -> Vec<String> {
-        let ids = self.catalog.required(sep, None, game);
+        let dereverb = self.catalog.preset_model(sep, SepStep::Dereverb);
+        let ids = self.catalog.required(sep, None, dereverb, game);
         self.missing(&ids)
     }
 
