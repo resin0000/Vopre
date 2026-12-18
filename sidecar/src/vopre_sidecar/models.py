@@ -15,6 +15,10 @@ MDXC/RoFormer yaml config and the small JSON lists audio-separator reads at load
 Only one piece of that lookup reads a file that isn't bundled with audio-separator: UVR's
 `download_checks.json`, the list that says which models exist and what files they need. When it
 isn't in the models folder yet, building the catalog fetches it (about 30 KB, in memory only).
+
+`separators` describes every model audio-separator can load (`Separator.list_supported_model_files`),
+for the model browser and the Custom separation mode. `classify_steps` decides which step of the
+two-step separation each one fits; it is a name heuristic, see its docstring.
 """
 
 from __future__ import annotations
@@ -22,12 +26,16 @@ from __future__ import annotations
 import logging
 import os
 import posixpath
+import re
 import shutil
 import tempfile
 import threading
 
 from .config import BEAT_THIS_CHECKPOINT, DEREVERB_MODEL_NAME, MODEL_DIR, SEP_MODES
 from .game_engine import GAME_MODEL_VARIANTS, game_zip_name, is_game_model_installed
+
+STEP_VOCALS = "vocals"  # step 1: song → vocals + instrumental
+STEP_KARAOKE = "karaoke"  # step 2: vocals → lead + backing
 
 # Approximate download sizes (MB), only for "about 1.2 GB" hints before a download
 _SIZE_MB = {
@@ -75,10 +83,15 @@ def catalog(allow_network: bool = True) -> dict:
         return _cached
 
 
-def required(sep_mode: str | None, game_size: str) -> list[str]:
-    """Model ids a job needs, in download order. sep_mode=None: no separation (MIDI from cached stems)."""
+def required(sep_mode: str | None, game_size: str, custom_sep: dict | None = None) -> list[str]:
+    """
+    Model ids a job needs, in download order. sep_mode=None: no separation (MIDI from cached
+    stems). sep_mode="custom" takes the two models from custom_sep ({"vocals": id, "karaoke": id}).
+    """
     ids = []
-    if sep_mode is not None:
+    if sep_mode == "custom":
+        ids += [custom_sep[STEP_VOCALS], custom_sep[STEP_KARAOKE]]
+    elif sep_mode is not None:
         info = SEP_MODES[sep_mode]
         ids += [info["stage1"], info["stage2"]]
     ids.append(f"game:{game_size}")
@@ -119,8 +132,108 @@ def _local(rel_path: str) -> str:
     return os.path.join(MODEL_DIR, *rel_path.split("/"))
 
 
+def custom_sep_shape_error(custom_sep) -> str | None:
+    """What's wrong with the shape of job.run's custom_sep, or None. Doesn't look at the catalog."""
+    if not isinstance(custom_sep, dict) or not all(
+        isinstance(custom_sep.get(s), str) and custom_sep[s] for s in _STEPS
+    ):
+        return 'custom_sep must be {"vocals": model id, "karaoke": model id} when sep_mode is "custom"'
+    unknown = set(custom_sep) - set(_STEPS)
+    if unknown:
+        return f"unknown custom_sep keys: {sorted(unknown)}; allowed: {list(_STEPS)}"
+    return None
+
+
+def custom_sep_error(custom_sep) -> str | None:
+    """
+    Why custom_sep can't be used for a Custom job, or None when it can: both ids must be
+    separators whose steps include the matching step. Never touches the network; raises
+    ListsNotInstalled when the catalog can't be built offline.
+    """
+    shape = custom_sep_shape_error(custom_sep)
+    if shape:
+        return shape
+    separators = catalog(allow_network=False)["separators"]
+    for step in _STEPS:
+        model_id = custom_sep[step]
+        info = separators.get(model_id)
+        if info is None:
+            return f"custom_sep.{step}: {model_id!r} is not a separator model in models.catalog"
+        if step not in info["steps"]:
+            fits = ", ".join(info["steps"]) or "no step"
+            return f"custom_sep.{step}: {model_id!r} ({info['name']}) does not fit the {step} step (it fits: {fits})"
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Which step a separator model fits (a heuristic on audio-separator's names and stems)
+_STEPS = (STEP_VOCALS, STEP_KARAOKE)
+_KARAOKE = re.compile(r"karaoke|kara|bve", re.I)
+# Models that separate something other than the voice from the music
+_NOT_VOCALS = re.compile(
+    r"reverb|echo|denoise|crowd|drum|bass|guitar|piano|wind|aspiration|bleed(?!less)|(?<![a-z])(?:fe)?male",
+    re.I,
+)
+# Names of vocal / instrumental models whose stems audio-separator doesn't list
+# ("Kim" and "Big Beta" are fine-tunes of Kimberley Jensen's vocal Mel-RoFormer)
+_VOCAL_HINT = re.compile(r"vocal|inst|kim|big.?beta", re.I)
+_NAME_PREFIX = re.compile(r"^[^:|]*:\s*")
+
+
+def _is_vip(friendly_name: str) -> bool:
+    """
+    UVR's VIP models ("... Model VIP: ..."), meant for Anjok07's paying subscribers. They come from
+    a separate repo where some files are gone (404), so the catalog leaves them all out.
+    audio-separator marks them the same way (`"VIP" in model_friendly_name`).
+    """
+    return "VIP" in friendly_name
+
+
+def display_name(friendly_name: str) -> str:
+    """audio-separator's display name without its "<Arch> Model[ VIP]: " prefix."""
+    return _NAME_PREFIX.sub("", friendly_name, count=1).strip() or friendly_name
+
+
+def classify_steps(name: str, filename: str, stems: list[str]) -> list[str]:
+    """
+    The Custom-mode steps a model fits, from its name, filename and lower-case stems:
+    - karaoke / BVE models → ["karaoke"] (they split a vocal track into lead and the rest);
+    - anything for reverb, echo, noise, crowd, single instruments, aspiration, bleed, male/female → [];
+    - known stems: exactly two, one of them "vocals" → ["vocals"]; anything else (multi-stem) → [];
+    - unknown stems: vocal / instrumental models by name → ["vocals"], the rest → [].
+    """
+    text = f"{name} {filename}"
+    if _KARAOKE.search(text):
+        return [STEP_KARAOKE]
+    if _NOT_VOCALS.search(text):
+        return []
+    if stems:
+        return [STEP_VOCALS] if len(stems) == 2 and "vocals" in stems else []
+    return [STEP_VOCALS] if _VOCAL_HINT.search(text) else []
+
+
+def _separator_info(arch: str, friendly_name: str, info: dict) -> dict:
+    stems = [str(s).lower() for s in info.get("stems") or []]
+    sdr = {}
+    for stem, score in (info.get("scores") or {}).items():
+        value = score.get("SDR") if isinstance(score, dict) else None
+        if isinstance(value, (int, float)):
+            sdr[str(stem).lower()] = float(value)
+    name = display_name(friendly_name)
+    return {
+        "name": name,
+        "arch": arch,
+        "stems": stems,
+        "sdr": sdr,
+        "steps": classify_steps(name, info["filename"], stems),
+    }
+
+
 def _build_catalog(allow_network: bool) -> dict:
-    sep_files, list_files = _separator_files(separator_models(), allow_network)
+    separators, sep_files, list_files = _separator_files(allow_network)
+    missing_presets = set(separator_models()) - set(sep_files)
+    if missing_presets:
+        raise ValueError(f"the installed audio-separator doesn't list {sorted(missing_presets)}")
     models = {model_id: {"size_mb": _SIZE_MB.get(model_id, 0), "files": files} for model_id, files in sep_files.items()}
     models[SEPARATOR_LISTS] = {"size_mb": 1, "files": list_files}
     for size, info in GAME_MODEL_VARIANTS.items():
@@ -146,6 +259,7 @@ def _build_catalog(allow_network: bool) -> dict:
         "game_sizes": {size: [f"game:{size}"] for size in GAME_MODEL_VARIANTS},
         "shared": _shared(),
         "models": models,
+        "separators": separators,
     }
 
 
@@ -157,10 +271,11 @@ def _relative(path: str, root: str) -> str:
     return os.path.relpath(path, root).replace(os.sep, "/")
 
 
-def _separator_files(model_filenames: list[str], allow_network: bool) -> tuple[dict[str, list[dict]], list[dict]]:
+def _separator_files(allow_network: bool) -> tuple[dict[str, dict], dict[str, list[dict]], list[dict]]:
     """
-    Run audio-separator's own download lookup without downloading. Returns
-    ({model filename: its files}, the JSON list files every model load reads).
+    Run audio-separator's own model list and download lookup without downloading. Returns
+    ({model filename: SeparatorInfo}, {model filename: its files}, the JSON list files every
+    model load reads).
     """
     from audio_separator.separator import Separator
 
@@ -206,20 +321,41 @@ def _separator_files(model_filenames: list[str], allow_network: bool) -> tuple[d
         stub.download_file_from_first_available = model_file
         stub.get_model_hash = lambda _path: ""
 
-        result = {}
-        for filename in model_filenames:
-            recorded.clear()
-            need_content["value"] = True
-            _, _, _, model_path, yaml_config = Separator.download_model_files(stub, filename)
-            if yaml_config is None and not model_path.lower().endswith(".yaml"):
-                # load_model looks MDX / VR parameters up by hash in UVR's model-data lists
-                need_content["value"] = False
-                try:
-                    Separator.load_model_data_using_hash(stub, model_path)
-                except ValueError:
-                    pass
-            result[filename] = list(recorded)
-    return result, list(lists.values())
+        # Reads download_checks.json (the one list whose content matters) plus the bundled lists.
+        # download_model_files calls it again for every model; one parse is enough.
+        groups = Separator.list_supported_model_files(stub)
+        stub.list_supported_model_files = lambda: groups
+        need_content["value"] = False
+
+        separators: dict[str, dict] = {}
+        files: dict[str, list[dict]] = {}
+        skipped: set[str] = set()
+        hash_lists_seen = False
+        for arch, entries in groups.items():
+            for friendly_name, info in entries.items():
+                filename = info["filename"]
+                if filename in separators or filename in skipped:
+                    continue  # listed twice (UVR's list and audio-separator's); load_model takes the first
+                if _is_vip(friendly_name):
+                    skipped.add(filename)
+                    continue
+                recorded.clear()
+                _, _, found_name, model_path, yaml_config = Separator.download_model_files(stub, filename)
+                if found_name != friendly_name:
+                    # Another model lists this file among its own; load_model would load that one
+                    logging.getLogger(__name__).warning("skipping %s: resolves to %s", filename, found_name)
+                    continue
+                if not hash_lists_seen and yaml_config is None and not model_path.lower().endswith(".yaml"):
+                    # load_model looks MDX / VR parameters up by hash in UVR's model-data lists. The
+                    # hash lookup is expected to find nothing here; only the lists' URLs matter.
+                    hash_lists_seen = True
+                    try:
+                        Separator.load_model_data_using_hash(stub, model_path)
+                    except ValueError:
+                        pass
+                separators[filename] = _separator_info(arch, friendly_name, info)
+                files[filename] = list(recorded)
+    return separators, files, list(lists.values())
 
 
 def _fetch_to(url: str, path: str) -> None:

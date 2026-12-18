@@ -12,10 +12,10 @@ error.youtube_no_wav:
   zh-TW: "YouTube 音訊下載後未找到 WAV 檔案，請確認 FFmpeg 與網址是否正常。"
   en: "No WAV file after the YouTube download. Check FFmpeg and the link."
   ja: "YouTube からの取得後に WAV が見つかりません。FFmpeg とリンクを確認してください。"
-error.stem_missing:
-  zh-TW: "分離結果中找不到 ({stem}) 分軌：{files}"
-  en: "The ({stem}) stem is missing from the output: {files}"
-  ja: "分離結果に ({stem}) がありません：{files}"
+error.sep_outputs:
+  zh-TW: "分離模型 {model} 的輸出不是預期的「人聲 (Vocals) + 另一個分軌」：{files}"
+  en: "The separation model {model} did not produce the expected (Vocals) file and one other stem: {files}"
+  ja: "分離モデル {model} の出力が想定した「ボーカル (Vocals) + もう 1 つのステム」ではありません：{files}"
 error.song_stems_missing:
   zh-TW: "找不到該曲目的分軌音檔，請重新執行完整流程"
   en: "Stems for this song are missing. Please process it again."

@@ -1,4 +1,4 @@
-# Sidecar protocol (version 2)
+# Sidecar protocol (version 3)
 
 The app talks to the Python sidecar with **JSON-RPC 2.0** over the sidecar's stdin/stdout:
 one UTF-8 JSON object per line. Implementations:
@@ -36,7 +36,7 @@ at a time: a second call gets `BUSY` right away rather than waiting in a hidden 
 | Method | Before `initialize` | Exclusive | Params | Result |
 |---|---|---|---|---|
 | `ping` | ✓ | | – | `"pong"` |
-| `initialize` | ✓ | | `{protocol: 2, language?: "zhtw"\|"en"\|"ja"}` | engine info, see below |
+| `initialize` | ✓ | | `{protocol: 3, language?: "zhtw"\|"en"\|"ja"}` | engine info, see below |
 | `set_language` | ✓ | | `{language}` | `null` |
 | `models.catalog` | | | – | every model file and where it comes from, see [Models](#models) |
 | `songs.list` | | | – | `{songs: [{name, dir}]}` |
@@ -46,7 +46,7 @@ at a time: a second call gets `BUSY` right away rather than waiting in a hidden 
 `initialize` result:
 
 ```json
-{"protocol": 2, "pid": 1234, "sidecar_version": "0.1.0+0fea0815", "python": "3.11.18",
+{"protocol": 3, "pid": 1234, "sidecar_version": "0.1.0+0fea0815", "python": "3.11.18",
  "torch": "2.7.1+cu128", "onnxruntime": "1.24.4",
  "device": {"status": "cuda", "use_gpu": true, "gpu_name": "NVIDIA GeForce RTX 5080"},
  "cpu_threads": 16, "paths": {"data": "…", "models": "…", "songs": "…"}, "load_seconds": 2.8}
@@ -66,6 +66,14 @@ sidecar writes (Song Info, `summary_md`, error messages). UI text belongs to the
           "manual_bpm": 0, "quantize_strength": 0.5, "export_formats": ["dawproject", "rpp", "musicxml"]}}
 ```
 
+`sep_mode` is `fast`, `quality` (presets) or `custom`. Custom needs
+`"custom_sep": {"vocals": id, "karaoke": id}`, two keys of the catalog's `separators`: `vocals`
+is the step 1 model (song → vocals + instrumental) and must have `"vocals"` in its `steps`,
+`karaoke` is the step 2 model (vocals → lead + backing) and must have `"karaoke"`. Anything else
+is `INVALID_PARAMS` with a message saying which id is wrong and why. Leave `custom_sep` out for
+the presets (it is ignored). Cached stems are reused only when they were made by the same two
+models (a custom pair equal to a preset counts as that preset).
+
 `source` is exactly one of `{"file": path}`, `{"url": youtube_url}` or `{"song": folder_name}`.
 The last one redoes the MIDI from cached stems. The result holds `song`, `song_dir`, `reused_stems`,
 `summary_md`, `zip`, `bpm`, `key`, `pad_sec`, `backing_voices`,
@@ -73,8 +81,17 @@ The last one redoes the MIDI from cached stems. The result holds `song`, `song_d
 Audio never travels over the protocol, only paths in the data folder.
 
 Before any work, `job.run` checks that the models it needs are in the models folder: the
-`sep_mode` pair (not for `{"song": …}`, which reuses cached stems), `game:<game_model_size>` and
-`shared`. If any is missing it fails with `MODELS_MISSING` and `data: {"missing": [id]}`.
+`sep_mode` pair or the two `custom_sep` ids (not for `{"song": …}`, which reuses cached stems),
+`game:<game_model_size>` and `shared`. If any is missing it fails with `MODELS_MISSING` and
+`data: {"missing": [id]}`. In Custom mode without `audio-separator:lists` installed the ids can't be
+checked, so the error lists `audio-separator:lists` and both custom ids.
+
+If a separation model writes something other than one vocal output plus one other output, the
+job fails with an internal error whose message (in the session language) names the model and the
+files it wrote. Step 1 takes the `(Vocals)` output as vocals and the other as the instrumental
+(`(Instrumental)`, `(Other)`, `(No Vocals)`…). Step 2 takes `(Vocals)` as the lead vocal and the
+other output as the backing vocals: every karaoke / BVE model audio-separator lists labels them
+`Vocals` and `Instrumental`.
 
 ## Models
 
@@ -93,11 +110,31 @@ the models folder, then calls `job.run`.
    "game:small": {"size_mb": 44, "files": [
      {"url": "https://github.com/openvpi/GAME/releases/download/v1.0.3/GAME-1.0.3-small-onnx.zip",
       "path": "GAME-1.0.3-small-onnx.zip", "size": 45676364, "sha256": "00ba0c64…"}]},
+   "…": {}},
+ "separators": {
+   "UVR_MDXNET_KARA_2.onnx": {"name": "UVR-MDX-NET Karaoke 2", "arch": "MDX",
+     "stems": ["instrumental", "vocals"], "sdr": {"instrumental": 14.77, "vocals": 5.43}, "steps": ["karaoke"]},
+   "htdemucs_ft.yaml": {"name": "htdemucs_ft", "arch": "Demucs",
+     "stems": ["vocals", "drums", "bass", "other"], "sdr": {"vocals": 10.79, "drums": 10.02, "bass": 12.02}, "steps": []},
    "…": {}}}
 ```
 
-- A job needs `sep_modes[sep_mode] + game_sizes[size] + shared` (`ModelCatalog::required` in Rust).
+- A job needs `sep_modes[sep_mode] + game_sizes[size] + shared`, or for Custom the two
+  `custom_sep` ids instead of the `sep_modes` pair (`ModelCatalog::required` in Rust).
   A model is installed when all its `files` exist.
+- `separators` lists the models the installed audio-separator can load (from
+  `Separator.list_supported_model_files`), keyed by model id (its filename; Demucs models by their
+  yaml). Every key is also in `models` with its files; `size_mb` is 0 for most (unknown).
+  `name` is the display name without the `<Arch> Model:` prefix, `arch` is `VR`, `MDX`, `MDXC`
+  (MDX23C and RoFormer) or `Demucs`, `stems` the lower-case output stems (empty when
+  audio-separator doesn't say), `sdr` the benchmark SDR per stem when scored.
+- UVR's VIP models ("Model VIP" in the display name, meant for UVR's paying subscribers) are left
+  out of both `separators` and `models`: they come from a separate repo where some files are gone.
+  That leaves about 158 of audio-separator's 169.
+- `steps` says which Custom step a model fits, by a heuristic on its name and stems: karaoke /
+  BVE models → `["karaoke"]`; two-stem models with a `vocals` stem, or unlisted stems and a
+  vocal / instrumental name → `["vocals"]`; de-reverb, de-echo, de-noise, crowd, single
+  instruments, multi-stem Demucs, male/female and similar → `[]` (download only).
 - `path` is relative to the models folder, with `/` separators. Download to a temporary name
   and rename when complete. `size` and `sha256` are `null` when unknown; check them when given.
   audio-separator checks the SHA-256 of separation models again when it loads them.

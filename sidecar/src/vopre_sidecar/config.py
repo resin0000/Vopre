@@ -116,6 +116,22 @@ def get_sep_mode_info(sep_mode):
     return SEP_MODES[normalize_sep_mode(sep_mode)]
 
 
+def resolve_sep_mode(sep_mode, custom_sep=None):
+    """
+    {"stage1", "stage2", "quality_name"} for a preset, or for sep_mode "custom" the user's pair
+    custom_sep = {"vocals": model id, "karaoke": model id}. quality_name is the stem-cache key, so it
+    names both models: another pair never reuses old stems. A custom pair equal to a preset reuses
+    that preset's key (and its cached stems).
+    """
+    if sep_mode != "custom":
+        return get_sep_mode_info(sep_mode)
+    stage1, stage2 = custom_sep["vocals"], custom_sep["karaoke"]
+    for info in SEP_MODES.values():
+        if (info["stage1"], info["stage2"]) == (stage1, stage2):
+            return info
+    return {"quality_name": f"Custom ({stage1} + {stage2})", "stage1": stage1, "stage2": stage2}
+
+
 def is_sep_mode_installed(sep_mode, model_dir=MODEL_DIR):
     info = get_sep_mode_info(sep_mode)
     return (

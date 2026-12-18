@@ -36,9 +36,9 @@ from .beat_grid import (
 )
 from .config import (
     compute_device_context,
-    get_sep_mode_info,
     gpu_throttle,
     resolve_compute_device,
+    resolve_sep_mode,
 )
 from .i18n import tr
 from .midi_transcribe import transcribe_backing_vocal, transcribe_main_vocal
@@ -84,10 +84,9 @@ def _checkpoint(cancel_event, finished_stage):
 # ---------------------------------------------------------------------------
 # 處理步驟
 # ---------------------------------------------------------------------------
-def _separate_new_stems(paths, source_id, url, source_file, use_gpu, device_label, temp_dir, progress, sep_mode,
+def _separate_new_stems(paths, source_id, url, source_file, use_gpu, device_label, temp_dir, progress, mode_info,
                         cancel_event):
-    """下載／轉檔並重新分離三軌；舊的去混響與分析結果一併作廢。"""
-    mode_info = get_sep_mode_info(sep_mode)
+    """下載／轉檔並重新分離三軌；舊的去混響與分析結果一併作廢。mode_info 見 config.resolve_sep_mode。"""
     meta = {"source_id": source_id, "sep_quality": None}  # 分離到一半失敗時，下次會重新分離
     save_meta(paths, meta)
     for stale in (paths.dry_main, paths.dry_backing):
@@ -99,7 +98,7 @@ def _separate_new_stems(paths, source_id, url, source_file, use_gpu, device_labe
     _checkpoint(cancel_event, "prepare_audio")
     separate_three_stems(
         source_wav, temp_dir, paths,
-        use_gpu=use_gpu, device_label=device_label, progress=progress, sep_mode=sep_mode,
+        use_gpu=use_gpu, device_label=device_label, progress=progress, sep_info=mode_info,
     )
 
     meta["sep_quality"] = mode_info["quality_name"]
@@ -224,9 +223,11 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
 # ---------------------------------------------------------------------------
 # 兩條流程
 # ---------------------------------------------------------------------------
-def run_full_pipeline(url, source_file, sep_mode, reuse_stem_cache, settings, temp_dir, progress, cancel_event):
+def run_full_pipeline(url, source_file, sep_mode, reuse_stem_cache, settings, temp_dir, progress, cancel_event,
+                      custom_sep=None):
+    """sep_mode: "fast" / "quality", or "custom" with custom_sep = {"vocals": model id, "karaoke": model id}."""
     use_gpu, device_label = resolve_compute_device()
-    mode_info = get_sep_mode_info(sep_mode)
+    mode_info = resolve_sep_mode(sep_mode, custom_sep)
     with compute_device_context(use_gpu), gpu_throttle(GPU_LIMIT_PCT if use_gpu else 100):
         report_stage(progress, 0.02, "probe_source")
         title, source_id = probe_source(url, source_file)
@@ -246,7 +247,7 @@ def run_full_pipeline(url, source_file, sep_mode, reuse_stem_cache, settings, te
         if not stems_ready:
             _separate_new_stems(
                 paths, source_id, url, source_file, use_gpu, device_label, temp_dir, progress,
-                sep_mode=sep_mode, cancel_event=cancel_event,
+                mode_info=mode_info, cancel_event=cancel_event,
             )
 
         return _produce_outputs(

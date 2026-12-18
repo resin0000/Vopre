@@ -19,7 +19,7 @@ from dataclasses import fields
 from .i18n import LANGUAGES, set_language
 from .rpc import MODELS_MISSING, REQUEST_CANCELLED, InvalidParams, Request, RpcError, Server
 
-PROTOCOL_VERSION = 2
+PROTOCOL_VERSION = 3
 
 
 def register(server: Server) -> None:
@@ -68,11 +68,19 @@ def register(server: Server) -> None:
             raise InvalidParams('source must be exactly one of {"file": path}, {"url": url}, {"song": name}')
         settings = _midi_settings(pipeline.MidiSettings, req.params.get("midi") or {})
         sep_mode = req.params.get("sep_mode", "fast")
-        if sep_mode not in config.SEP_MODES:
-            raise InvalidParams(f"sep_mode must be one of {sorted(config.SEP_MODES)}")
+        sep_modes = [*config.SEP_MODES, "custom"]
+        if sep_mode not in sep_modes:
+            raise InvalidParams(f"sep_mode must be one of {sorted(sep_modes)}")
         if settings.game_model_size not in game_engine.GAME_MODEL_VARIANTS:
             raise InvalidParams(f"midi.game_model_size must be one of {sorted(game_engine.GAME_MODEL_VARIANTS)}")
-        lacking = models.missing(models.required(None if "song" in source else sep_mode, settings.game_model_size))
+        custom_sep = req.params.get("custom_sep")
+        if "song" in source:
+            sep_mode = custom_sep = None  # MIDI only, from the stems cached before
+        elif sep_mode == "custom":
+            custom_sep = _custom_sep(models, custom_sep)
+        else:
+            custom_sep = None
+        lacking = models.missing(models.required(sep_mode, settings.game_model_size, custom_sep))
         if lacking:
             raise RpcError(MODELS_MISSING, f"models not installed: {', '.join(lacking)}", {"missing": lacking})
 
@@ -95,6 +103,7 @@ def register(server: Server) -> None:
                 temp_dir,
                 progress,
                 req.cancel,
+                custom_sep=custom_sep,
             )
         except pipeline.PipelineCancelled as exc:
             raise RpcError(REQUEST_CANCELLED, "cancelled", {"after_stage": exc.stage}) from None
@@ -132,6 +141,22 @@ def _load_engine() -> dict:
         "paths": {"data": config.APP_HOME, "models": config.MODEL_DIR, "songs": config.BASE_OUTPUT_DIR},
         "load_seconds": round(time.monotonic() - started, 2),
     }
+
+
+def _custom_sep(models, raw) -> dict:
+    """Check job.run's custom_sep against the catalog's separators; returns {"vocals": id, "karaoke": id}."""
+    problem = models.custom_sep_shape_error(raw)
+    if problem:
+        raise InvalidParams(problem)
+    try:
+        problem = models.custom_sep_error(raw)
+    except models.ListsNotInstalled:
+        # Without UVR's model list nothing can be checked (or loaded): report the list as missing
+        lacking = [models.SEPARATOR_LISTS, *dict.fromkeys([raw["vocals"], raw["karaoke"]])]
+        raise RpcError(MODELS_MISSING, f"models not installed: {', '.join(lacking)}", {"missing": lacking}) from None
+    if problem:
+        raise InvalidParams(problem)
+    return {"vocals": raw["vocals"], "karaoke": raw["karaoke"]}
 
 
 def _midi_settings(cls, raw: dict):

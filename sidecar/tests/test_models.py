@@ -51,14 +51,15 @@ def _install(catalog, model_ids, root):
 
 def test_catalog_shape(models_dir):
     cat = models.catalog()
-    assert set(cat) == {"sep_modes", "game_sizes", "shared", "models"}
+    assert set(cat) == {"sep_modes", "game_sizes", "shared", "models", "separators"}
     assert set(cat["sep_modes"]) == {"fast", "quality"}
     assert set(cat["game_sizes"]) == {"small", "medium", "large"}
     referenced = {i for ids in [*cat["sep_modes"].values(), *cat["game_sizes"].values(), cat["shared"]] for i in ids}
-    assert referenced == set(cat["models"])
+    assert referenced | set(cat["separators"]) == set(cat["models"])
     assert {"Kim_Vocal_2.onnx", "game:small", "beat_this", config.DEREVERB_MODEL_NAME} <= referenced
     for model_id, spec in cat["models"].items():
-        assert isinstance(spec["size_mb"], int) and spec["size_mb"] > 0, model_id
+        assert isinstance(spec["size_mb"], int) and spec["size_mb"] >= 0, model_id
+        assert spec["size_mb"] > 0 or model_id not in referenced, model_id
         assert spec["files"], model_id
         for f in spec["files"]:
             assert set(f) == {"url", "path", "size", "sha256"}
@@ -89,6 +90,163 @@ def test_catalog_follows_audio_separator(models_dir):
     assert files["game:small"] == ["GAME-1.0.3-small-onnx.zip"]
     # Building it wrote nothing to the models folder
     assert sorted(os.listdir(models_dir)) == ["download_checks.json"]
+
+
+PRESET_STEPS = {
+    "Kim_Vocal_2.onnx": ["vocals"],
+    "model_bs_roformer_ep_317_sdr_12.9755.ckpt": ["vocals"],
+    "UVR_MDXNET_KARA_2.onnx": ["karaoke"],
+    "mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt": ["karaoke"],
+    config.DEREVERB_MODEL_NAME: [],
+}
+
+
+def test_separators_in_catalog(models_dir):
+    seps = models.catalog()["separators"]
+    for model_id, steps in PRESET_STEPS.items():
+        assert seps[model_id]["steps"] == steps, model_id
+    kim = seps["Kim_Vocal_2.onnx"]
+    assert kim["name"] == "Kim Vocal 2" and kim["arch"] == "MDX"
+    assert kim["stems"] == ["vocals", "instrumental"] and kim["sdr"]["vocals"] > 5
+    assert seps["model_bs_roformer_ep_317_sdr_12.9755.ckpt"]["arch"] == "MDXC"
+    for info in seps.values():
+        assert set(info) == {"name", "arch", "stems", "sdr", "steps"}
+        assert info["arch"] in {"VR", "MDX", "MDXC", "Demucs"}
+        assert info["name"] and ":" not in info["name"]
+        assert all(s == s.lower() for s in info["stems"])
+        assert all(isinstance(v, float) for v in info["sdr"].values())
+        assert set(info["steps"]) <= {"vocals", "karaoke"}
+    # Demucs: four checkpoints and the yaml that names them, all straight into the models folder
+    demucs = [f["path"] for f in models.catalog()["models"]["htdemucs_ft.yaml"]["files"]]
+    assert len(demucs) == 5 and demucs[-1] == "htdemucs_ft.yaml" and all("/" not in p for p in demucs)
+    assert seps["htdemucs_ft.yaml"]["steps"] == []
+    assert sorted(os.listdir(models_dir)) == ["download_checks.json"]
+
+
+@pytest.mark.parametrize(
+    ("name", "filename", "stems", "steps"),
+    [
+        ("Kim Vocal 2", "Kim_Vocal_2.onnx", ["vocals", "instrumental"], ["vocals"]),
+        ("UVR-MDX-NET Inst HQ 3", "UVR-MDX-NET-Inst_HQ_3.onnx", ["instrumental", "vocals"], ["vocals"]),
+        (
+            "MelBand Roformer | Vocals by Kimberley Jensen",
+            "vocals_mel_band_roformer.ckpt",
+            ["vocals", "other"],
+            ["vocals"],
+        ),
+        ("UVR-MDX-NET Karaoke 2", "UVR_MDXNET_KARA_2.onnx", ["instrumental", "vocals"], ["karaoke"]),
+        ("5_HP-Karaoke-UVR", "5_HP-Karaoke-UVR.pth", ["instrumental", "vocals"], ["karaoke"]),
+        ("UVR-BVE-4B_SN-44100-2", "UVR-BVE-4B_SN-44100-2.pth", [], ["karaoke"]),
+        ("MelBand Roformer | Karaoke by becruily", "mel_band_roformer_karaoke_becruily.ckpt", [], ["karaoke"]),
+        # no stems listed: decided by name
+        ("MelBand Roformer | Vocals FV4 by Gabox", "mel_band_roformer_vocals_fv4_gabox.ckpt", [], ["vocals"]),
+        ("MelBand Roformer | INSTV7 by Gabox", "mel_band_roformer_instrumental_instv7_gabox.ckpt", [], ["vocals"]),
+        ("MelBand Roformer Kim | FT 3 by unwa", "mel_band_roformer_kim_ft3_unwa.ckpt", [], ["vocals"]),
+        (
+            "MelBand Roformer | Instrumental Bleedless V2 by Gabox",
+            "mel_band_roformer_instrumental_bleedless_v2_gabox.ckpt",
+            [],
+            ["vocals"],
+        ),
+        (
+            "MelBand Roformer | Instrumental Fullness Noisy V4 by Gabox",
+            "mel_band_roformer_instrumental_fullness_noise_v4_gabox.ckpt",
+            [],
+            ["vocals"],
+        ),
+        ("BS Roformer SW by jarredou", "BS-Roformer-SW.ckpt", [], []),
+        # not voice vs music
+        ("UVR-DeEcho-DeReverb by FoxJoy", "UVR-DeEcho-DeReverb.pth", ["no reverb", "reverb"], []),
+        ("UVR-DeNoise by FoxJoy", "UVR-DeNoise.pth", ["noise", "no noise"], []),
+        ("MelBand Roformer | De-Reverb Big by Sucial", "dereverb_big_mbr_ep_362.ckpt", [], []),
+        ("MelBand Roformer | Denoise-Debleed by Gabox", "mel_band_roformer_denoise_debleed_gabox.ckpt", [], []),
+        ("BS Roformer | Male-Female by aufr33", "bs_roformer_male_female_by_aufr33_sdr_7.2889.ckpt", [], []),
+        (
+            "MelBand Roformer | Aspiration by Sucial",
+            "aspiration_mel_band_roformer_sdr_18.9845.ckpt",
+            ["aspiration", "other"],
+            [],
+        ),
+        ("MelBand Roformer | Bleed Suppressor V1 by unwa-97chris", "x.ckpt", ["instrumental", "bleed"], []),
+        ("UVR-MDX-NET Crowd HQ 1 By Aufr33", "UVR-MDX-NET_Crowd_HQ_1.onnx", ["no crowd", "crowd"], []),
+        ("kuielab_a_drums", "kuielab_a_drums.onnx", ["drums", "no drums"], []),
+        ("htdemucs_6s", "htdemucs_6s.yaml", ["vocals", "drums", "bass", "guitar", "piano", "other"], []),
+        ("htdemucs", "htdemucs.yaml", ["vocals", "drums", "bass", "other"], []),
+    ],
+)
+def test_classify_steps(name, filename, stems, steps):
+    assert models.classify_steps(name, filename, stems) == steps
+
+
+def test_vip_models_are_left_out(models_dir):
+    """UVR's VIP models come from a repo where some files are gone (404): neither listed nor downloadable."""
+    cat = models.catalog()
+    for vip in ("UVR-MDX-NET_Main_340.onnx", "MDX23C_D1581.ckpt"):
+        assert vip not in cat["separators"] and vip not in cat["models"]
+    urls = [f["url"] for spec in cat["models"].values() for f in spec["files"]]
+    assert not any("Anjok0109" in url for url in urls)  # the VIP repo
+
+
+def test_display_name():
+    assert models.display_name("MDX-Net Model VIP: UVR-MDX-NET_Main_340") == "UVR-MDX-NET_Main_340"
+    assert models.display_name("VR Arch Single Model v5: 1_HP-UVR") == "1_HP-UVR"
+    assert models.display_name("Demucs v4: htdemucs_ft") == "htdemucs_ft"
+    assert (
+        models.display_name("Roformer Model: MelBand Roformer Kim | Inst V1 by Unwa")
+        == "MelBand Roformer Kim | Inst V1 by Unwa"
+    )
+
+
+@pytest.mark.skipif(
+    not (REAL_MODELS / "download_checks.json").is_file(), reason="needs UVR's full list in .data/models"
+)
+def test_full_uvr_list(models_dir):
+    """Every model in UVR's full list gets files and a classification, offline."""
+    shutil.copy(REAL_MODELS / "download_checks.json", models_dir)
+    cat = models.catalog(allow_network=False)
+    seps = cat["separators"]
+    assert len(seps) > 150
+    for model_id, steps in PRESET_STEPS.items():
+        assert seps[model_id]["steps"] == steps, model_id
+    for model_id in seps:
+        files = cat["models"][model_id]["files"]
+        assert files and all(f["url"].startswith("https://") for f in files), model_id
+        assert all(f["path"] and "/" not in f["path"] and "\\" not in f["path"] for f in files), model_id
+    by_step = {step: sum(step in i["steps"] for i in seps.values()) for step in ("vocals", "karaoke")}
+    assert by_step["vocals"] > 80 and 6 <= by_step["karaoke"] <= 20, by_step
+    assert not any(i["steps"] for i in seps.values() if i["arch"] == "Demucs")
+    vip = {"MDX23C-8KFFT-InstVoc_HQ_2.ckpt", "MDX23C_D1581.ckpt", "UVR-MDX-NET-Inst_full_292.onnx"}
+    assert not vip & set(cat["models"])
+    assert not any("Anjok0109" in f["url"] for spec in cat["models"].values() for f in spec["files"])
+
+
+def test_custom_sep_validation(models_dir):
+    ok = {"vocals": "Kim_Vocal_2.onnx", "karaoke": "mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt"}
+    assert models.custom_sep_error(ok) is None
+    bad = [
+        (None, "custom_sep must be"),
+        ({"vocals": "Kim_Vocal_2.onnx"}, "custom_sep must be"),
+        ({**ok, "extra": "x"}, "unknown custom_sep keys"),
+        ({**ok, "vocals": "nope.onnx"}, "'nope.onnx' is not a separator model"),
+        ({**ok, "vocals": "UVR_MDXNET_KARA_2.onnx"}, "does not fit the vocals step"),
+        ({**ok, "karaoke": "Kim_Vocal_2.onnx"}, "does not fit the karaoke step"),
+        ({**ok, "karaoke": config.DEREVERB_MODEL_NAME}, "it fits: no step"),
+    ]
+    for custom, message in bad:
+        assert message in (models.custom_sep_error(custom) or ""), custom
+    assert models.required("custom", "small", ok) == [ok["vocals"], ok["karaoke"], "game:small", *models._shared()]
+
+
+def test_custom_sep_quality_name():
+    fast = config.SEP_MODES["fast"]
+    pair = {"vocals": fast["stage1"], "karaoke": fast["stage2"]}
+    assert config.resolve_sep_mode("custom", pair) is fast  # a preset pair keeps its cached stems
+    a = config.resolve_sep_mode("custom", {"vocals": "a.onnx", "karaoke": fast["stage2"]})
+    b = config.resolve_sep_mode("custom", {"vocals": "b.onnx", "karaoke": fast["stage2"]})
+    assert (a["stage1"], a["stage2"]) == ("a.onnx", fast["stage2"])
+    assert a["quality_name"] != b["quality_name"] and "a.onnx" in a["quality_name"]
+    assert fast["stage2"] in a["quality_name"]
+    assert config.resolve_sep_mode("quality") is config.SEP_MODES["quality"]
 
 
 def test_missing_and_installed(models_dir):

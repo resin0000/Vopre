@@ -140,22 +140,50 @@ def _separator(**kwargs):
     return sep
 
 
-def _pick_output(files, temp_dir, stem_tag):
-    """從 audio-separator 的輸出清單中找出檔名含 (Vocals) / (Instrumental) 的那一個。"""
-    for f in files:
-        full_path = f if os.path.isabs(f) else os.path.join(temp_dir, os.path.basename(f))
-        if f"({stem_tag})" in os.path.basename(full_path):
-            return full_path
-    raise RuntimeError(tr("error.stem_missing", stem=stem_tag, files=files))
+# audio-separator names each output "<input>_(<stem>)_<model>.<ext>", the stem coming from the
+# model (its yaml `instruments`, or UVR's primary stem and its complement): "Vocals",
+# "Instrumental", "Other", "No Vocals"... Both steps keep the vocal one and take the single other
+# output as the rest:
+# - step 1 (song): vocals + instrumental.
+# - step 2 (karaoke / BVE models): every karaoke model audio-separator lists labels the lead vocal
+#   "Vocals" and the rest (backing vocals) "Instrumental": MDX / VR karaoke models through UVR's
+#   primary stem, the RoFormer ones through `instruments: [Vocals, Instrumental]` in their yaml.
+_STEM_TAG = re.compile(r"_\(([^()]+)\)_[^()]*$")
+_VOCAL_TAGS = {
+    "vocals": ("vocals", "vocal"),
+    "karaoke": ("vocals", "vocal", "lead vocals", "lead_only", "lead"),
+}
 
 
-def separate_three_stems(source_wav, temp_dir, paths, use_gpu=True, device_label="", progress=None, sep_mode=DEFAULT_SEP_MODE):
+def _stem_tag(path):
+    match = _STEM_TAG.search(os.path.splitext(os.path.basename(path))[0])
+    return match.group(1).strip().lower() if match else None
+
+
+def _pick_output(files, temp_dir, step, model):
     """
-    兩階段三軌分離，結果寫入 paths.raw_inst / raw_main / raw_backing（未補空白的原始分軌）：
+    (vocal output, the other output) from what audio-separator wrote for `step` ("vocals" or
+    "karaoke"). Raises RuntimeError naming the files when the model didn't produce exactly one
+    vocal output and one other output.
+    """
+    full = [f if os.path.isabs(f) else os.path.join(temp_dir, os.path.basename(f)) for f in files]
+    vocal = [p for p in full if _stem_tag(p) in _VOCAL_TAGS[step]]
+    rest = [p for p in full if p not in vocal]
+    if len(vocal) != 1 or len(rest) != 1:
+        names = tr("punct.list_separator").join(os.path.basename(p) for p in full) or "-"
+        raise RuntimeError(tr("error.sep_outputs", model=model, files=names))
+    return vocal[0], rest[0]
+
+
+def separate_three_stems(source_wav, temp_dir, paths, use_gpu=True, device_label="", progress=None, sep_info=None):
+    """
+    兩階段三軌分離，結果寫入 paths.raw_inst / raw_main / raw_backing（未補空白的原始分軌）。
+    sep_info 是 config.resolve_sep_mode() 的結果（預設效能版）：
     - 效能版（fast）：Kim_Vocal_2.onnx → UVR_MDXNET_KARA_2.onnx
     - 品質版（quality）：BS-RoFormer → Mel-RoFormer Karaoke
+    - 自訂（custom）：使用者選的第一步（人聲）與第二步（Karaoke）模型
     """
-    mode_info = get_sep_mode_info(sep_mode)
+    mode_info = sep_info or get_sep_mode_info(DEFAULT_SEP_MODE)
     use_fp16 = bool(use_gpu and HAS_TORCH and torch.cuda.is_available())
     os.makedirs(paths.raw_stems_dir, exist_ok=True)
 
@@ -164,8 +192,9 @@ def separate_three_stems(source_wav, temp_dir, paths, use_gpu=True, device_label
     sep1.load_model(model_filename=mode_info["stage1"])
     stage1_files = sep1.separate(source_wav)
     total_vocal_path = os.path.join(temp_dir, "total_vocals.wav")
-    shutil.move(_pick_output(stage1_files, temp_dir, "Instrumental"), paths.raw_inst)
-    shutil.move(_pick_output(stage1_files, temp_dir, "Vocals"), total_vocal_path)
+    vocals, instrumental = _pick_output(stage1_files, temp_dir, "vocals", mode_info["stage1"])
+    shutil.move(instrumental, paths.raw_inst)
+    shutil.move(vocals, total_vocal_path)
     del sep1
     clear_memory()
 
@@ -173,8 +202,9 @@ def separate_three_stems(source_wav, temp_dir, paths, use_gpu=True, device_label
     sep2 = _separator(output_dir=temp_dir, output_format="WAV", use_native_fp16=use_fp16)
     sep2.load_model(model_filename=mode_info["stage2"])
     stage2_files = sep2.separate(total_vocal_path)
-    shutil.move(_pick_output(stage2_files, temp_dir, "Vocals"), paths.raw_main)
-    shutil.move(_pick_output(stage2_files, temp_dir, "Instrumental"), paths.raw_backing)
+    lead, backing = _pick_output(stage2_files, temp_dir, "karaoke", mode_info["stage2"])
+    shutil.move(lead, paths.raw_main)
+    shutil.move(backing, paths.raw_backing)
     del sep2
     clear_memory()
 

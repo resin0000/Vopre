@@ -70,8 +70,8 @@ def test_initialize_catalog_and_models_missing(sidecar, tmp_path):
         return call(msg)
 
     assert reply(20, "models.catalog")["error"]["code"] == -32002
-    info = reply(21, "initialize", {"protocol": 2, "language": "en"})["result"]
-    assert info["protocol"] == 2
+    info = reply(21, "initialize", {"protocol": 3, "language": "en"})["result"]
+    assert info["protocol"] == 3
     audio = tmp_path / "a.wav"
     audio.write_bytes(b"")
     for i, (source, sep_mode, size) in enumerate(
@@ -85,6 +85,16 @@ def test_initialize_catalog_and_models_missing(sidecar, tmp_path):
         assert f"game:{size}" in missing and "beat_this" in missing and "audio-separator:lists" in missing
         has_sep = "Kim_Vocal_2.onnx" in missing or "model_bs_roformer_ep_317_sdr_12.9755.ckpt" in missing
         assert has_sep == ("file" in source)
+
+    # Custom mode: the shape is checked first; the ids need UVR's list, so they come back as missing
+    custom = {"vocals": "a.ckpt", "karaoke": "b.onnx"}
+    for i, bad in enumerate([None, {"vocals": "a.ckpt"}, {**custom, "x": "y"}], 30):
+        params = {"source": {"file": str(audio)}, "sep_mode": "custom", "custom_sep": bad}
+        assert reply(i, "job.run", params)["error"]["code"] == -32602
+    error = reply(33, "job.run", {"source": {"file": str(audio)}, "sep_mode": "custom", "custom_sep": custom})["error"]
+    assert error["code"] == -32003, error
+    assert error["data"]["missing"][:3] == ["audio-separator:lists", "a.ckpt", "b.onnx"]
+    assert reply(34, "job.run", {"source": {"file": str(audio)}, "sep_mode": "best"})["error"]["code"] == -32602
     assert os.listdir(info["paths"]["models"]) == []
 
 
