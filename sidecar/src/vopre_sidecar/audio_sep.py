@@ -117,6 +117,29 @@ def prepare_source_wav(url, uploaded_audio, work_dir):
 # ---------------------------------------------------------------------------
 # 分離
 # ---------------------------------------------------------------------------
+class ModelFileMissing(Exception):
+    """audio-separator wanted to download a file. The app downloads models (models.catalog), never the sidecar."""
+
+
+def _separator(**kwargs):
+    """
+    A Separator that only uses files already in MODEL_DIR. load_model() normally downloads whatever
+    is missing (the model, its yaml config, UVR's JSON lists); here that raises ModelFileMissing instead.
+    Not a RuntimeError, so download_file_from_first_available doesn't swallow it and try the next URL.
+    """
+    sep = Separator(model_file_dir=MODEL_DIR, **kwargs)
+
+    def offline(url, output_path, verify_checksum=False):
+        if os.path.isfile(output_path):
+            if not verify_checksum or sep.verify_model_file_checksum(output_path):
+                return
+            raise ModelFileMissing(f"{output_path} does not match its published SHA-256; download it again")
+        raise ModelFileMissing(f"model file not installed: {output_path} (from {url})")
+
+    sep.download_file_if_not_exists = offline
+    return sep
+
+
 def _pick_output(files, temp_dir, stem_tag):
     """從 audio-separator 的輸出清單中找出檔名含 (Vocals) / (Instrumental) 的那一個。"""
     for f in files:
@@ -137,7 +160,7 @@ def separate_three_stems(source_wav, temp_dir, paths, use_gpu=True, device_label
     os.makedirs(paths.raw_stems_dir, exist_ok=True)
 
     report_stage(progress, 0.15, "sep_vocals")
-    sep1 = Separator(output_dir=temp_dir, model_file_dir=MODEL_DIR, output_format="WAV", use_native_fp16=use_fp16)
+    sep1 = _separator(output_dir=temp_dir, output_format="WAV", use_native_fp16=use_fp16)
     sep1.load_model(model_filename=mode_info["stage1"])
     stage1_files = sep1.separate(source_wav)
     total_vocal_path = os.path.join(temp_dir, "total_vocals.wav")
@@ -147,7 +170,7 @@ def separate_three_stems(source_wav, temp_dir, paths, use_gpu=True, device_label
     clear_memory()
 
     report_stage(progress, 0.40, "sep_karaoke")
-    sep2 = Separator(output_dir=temp_dir, model_file_dir=MODEL_DIR, output_format="WAV", use_native_fp16=use_fp16)
+    sep2 = _separator(output_dir=temp_dir, output_format="WAV", use_native_fp16=use_fp16)
     sep2.load_model(model_filename=mode_info["stage2"])
     stage2_files = sep2.separate(total_vocal_path)
     shutil.move(_pick_output(stage2_files, temp_dir, "Vocals"), paths.raw_main)
@@ -176,9 +199,8 @@ def dereverb_stems_for_midi(wav_paths, temp_dir):
     os.makedirs(dereverb_dir, exist_ok=True)
     sep = None
     try:
-        sep = Separator(
+        sep = _separator(
             output_dir=dereverb_dir,
-            model_file_dir=MODEL_DIR,
             output_format="WAV",
             output_single_stem="No Reverb",
         )

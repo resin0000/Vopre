@@ -17,9 +17,9 @@ import time
 from dataclasses import fields
 
 from .i18n import LANGUAGES, set_language
-from .rpc import REQUEST_CANCELLED, InvalidParams, Request, RpcError, Server
+from .rpc import MODELS_MISSING, REQUEST_CANCELLED, InvalidParams, Request, RpcError, Server
 
-PROTOCOL_VERSION = 1
+PROTOCOL_VERSION = 2
 
 
 def register(server: Server) -> None:
@@ -47,37 +47,11 @@ def register(server: Server) -> None:
         _apply_language(req.params.get("language"))
         return None
 
-    @server.method("models.status")
-    def models_status(_req: Request):
-        return _models_status()
+    @server.method("models.catalog")
+    def models_catalog(_req: Request):
+        from . import models
 
-    @server.method("models.download", exclusive=True)
-    def models_download(req: Request):
-        from . import model_download
-
-        items = req.params.get("items")
-        if not isinstance(items, list) or not all(isinstance(i, str) for i in items):
-            raise InvalidParams("items must be a list of model ids (see models.status)")
-        unknown = [i for i in items if i not in model_download._SIZE_MB]
-        if unknown:
-            raise InvalidParams(f"unknown model ids: {unknown}")
-
-        current = {"item": None}
-        throttle = _Throttle()
-
-        def on_progress(done, total):
-            if throttle.ready(done == total and total > 0):
-                req.notify(
-                    "models.progress", {"request": req.id, "item": current["item"], "done": done, "total": total}
-                )
-
-        try:
-            for item in model_download.still_missing(items):
-                current["item"] = item
-                model_download.download([item], on_progress, req.cancel)
-        except model_download.DownloadCancelled:
-            raise RpcError(REQUEST_CANCELLED, "cancelled", {"item": current["item"]}) from None
-        return _models_status()
+        return models.catalog()
 
     @server.method("songs.list")
     def songs_list(_req: Request):
@@ -87,12 +61,20 @@ def register(server: Server) -> None:
 
     @server.method("job.run", exclusive=True)
     def job_run(req: Request):
-        from . import pipeline
+        from . import config, game_engine, models, pipeline
 
         source = req.params.get("source")
         if not isinstance(source, dict) or len(source) != 1 or next(iter(source)) not in ("file", "url", "song"):
             raise InvalidParams('source must be exactly one of {"file": path}, {"url": url}, {"song": name}')
         settings = _midi_settings(pipeline.MidiSettings, req.params.get("midi") or {})
+        sep_mode = req.params.get("sep_mode", "fast")
+        if sep_mode not in config.SEP_MODES:
+            raise InvalidParams(f"sep_mode must be one of {sorted(config.SEP_MODES)}")
+        if settings.game_model_size not in game_engine.GAME_MODEL_VARIANTS:
+            raise InvalidParams(f"midi.game_model_size must be one of {sorted(game_engine.GAME_MODEL_VARIANTS)}")
+        lacking = models.missing(models.required(None if "song" in source else sep_mode, settings.game_model_size))
+        if lacking:
+            raise RpcError(MODELS_MISSING, f"models not installed: {', '.join(lacking)}", {"missing": lacking})
 
         def progress(fraction, stage):
             req.notify("job.progress", {"request": req.id, "fraction": fraction, "stage": stage})
@@ -107,7 +89,7 @@ def register(server: Server) -> None:
             return pipeline.run_full_pipeline(
                 source.get("url"),
                 source_file,
-                req.params.get("sep_mode", "fast"),
+                sep_mode,
                 bool(req.params.get("reuse_stem_cache", True)),
                 settings,
                 temp_dir,
@@ -152,23 +134,6 @@ def _load_engine() -> dict:
     }
 
 
-def _models_status() -> dict:
-    from . import config, game_engine, model_download
-
-    def item(model_id):
-        return {
-            "id": model_id,
-            "installed": not model_download.still_missing([model_id]),
-            "size_mb": model_download._SIZE_MB.get(model_id, 0),
-        }
-
-    return {
-        "sep_modes": {mode: [item(info["stage1"]), item(info["stage2"])] for mode, info in config.SEP_MODES.items()},
-        "game_sizes": {size: [item(f"game:{size}")] for size in game_engine.GAME_MODEL_VARIANTS},
-        "shared": [item(config.DEREVERB_MODEL_NAME), item("beat_this")],
-    }
-
-
 def _midi_settings(cls, raw: dict):
     if not isinstance(raw, dict):
         raise InvalidParams("midi must be an object")
@@ -177,18 +142,3 @@ def _midi_settings(cls, raw: dict):
     if unknown:
         raise InvalidParams(f"unknown midi settings: {sorted(unknown)}; allowed: {sorted(allowed)}")
     return cls(**raw)
-
-
-class _Throttle:
-    """At most one progress message per interval, plus the final one."""
-
-    def __init__(self, interval=0.1):
-        self.interval = interval
-        self.last = 0.0
-
-    def ready(self, force=False):
-        now = time.monotonic()
-        if force or now - self.last >= self.interval:
-            self.last = now
-            return True
-        return False

@@ -28,6 +28,7 @@ fn start() -> Option<(Sidecar, flume::Receiver<Event>, u32, PathBuf)> {
         &data,
         &SourceMode::Embedded,
         Variant::detect().0,
+        &vopre_env::CancelToken::new(),
         &mut |_| {},
     )
     .unwrap();

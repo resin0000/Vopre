@@ -3,38 +3,44 @@ GAME (openvpi/GAME, MIT License) ONNX 推論模組。
 
 流程：encoder -> segmenter (D3PM 多步取樣出音符邊界) -> bd2dur -> estimator (音高與有聲判斷)。
 參數採官方預設值，介面定義見官方 ONNX.md。
+
+模型由前端下載（見 models.py 的目錄），這裡不連網：直接從官方釋出的 zip 讀取，
+不必解壓；舊版解壓好的資料夾（GAME-1.0.3-<size>-onnx/）仍可使用，而且優先。
 """
 import json
 import os
-import shutil
-import tempfile
-import urllib.request
+import posixpath
 import zipfile
 
 import librosa
 import numpy as np
 import onnxruntime as ort
 
+_RELEASE = "https://github.com/openvpi/GAME/releases/download/v1.0.3"
+# size / sha256：GitHub 釋出資產公布的值（api.github.com/repos/openvpi/GAME/releases/tags/v1.0.3）
 GAME_MODEL_VARIANTS = {
     "small": {
         "folder": "GAME-1.0.3-small-onnx",
-        "label": "Small（輕量快速，約 44 MB）",
-        "url": "https://github.com/openvpi/GAME/releases/download/v1.0.3/GAME-1.0.3-small-onnx.zip",
+        "url": f"{_RELEASE}/GAME-1.0.3-small-onnx.zip",
+        "size": 45676364,
+        "sha256": "00ba0c64115b6b874d9ea4afd3e6cf822abda2a04e52569233b0a044fd40e4e8",
     },
     "medium": {
         "folder": "GAME-1.0.3-medium-onnx",
-        "label": "Medium（均衡推薦，約 171 MB）",
-        "url": "https://github.com/openvpi/GAME/releases/download/v1.0.3/GAME-1.0.3-medium-onnx.zip",
+        "url": f"{_RELEASE}/GAME-1.0.3-medium-onnx.zip",
+        "size": 179775226,
+        "sha256": "5b7a21e64c6310efac399f5d12838fffa70565be162436b5a4a65f290721e7d8",
     },
     "large": {
         "folder": "GAME-1.0.3-large-onnx",
-        "label": "Large（最高精度，約 345 MB）",
-        "url": "https://github.com/openvpi/GAME/releases/download/v1.0.3/GAME-1.0.3-large-onnx.zip",
+        "url": f"{_RELEASE}/GAME-1.0.3-large-onnx.zip",
+        "size": 361619205,
+        "sha256": "8a5480539fe7d995800dc0efe149b83a1cd4f4e4a36aa2a1f7665f1765dcac08",
     },
 }
-GAME_MODEL_CHOICES = [(info["label"], key) for key, info in GAME_MODEL_VARIANTS.items()]
 DEFAULT_GAME_MODEL_SIZE = "small"
-REQUIRED_ONNX_FILES = ("config.json", "encoder.onnx", "segmenter.onnx", "bd2dur.onnx", "estimator.onnx")
+_SESSIONS = ("encoder", "segmenter", "bd2dur", "estimator")
+REQUIRED_ONNX_FILES = ("config.json", *(f"{name}.onnx" for name in _SESSIONS))
 
 SEG_THRESHOLD = 0.2
 SEG_RADIUS_SEC = 0.02
@@ -52,89 +58,44 @@ def get_game_model_dir(model_root, model_size=DEFAULT_GAME_MODEL_SIZE):
     return os.path.join(model_root, GAME_MODEL_VARIANTS[size]["folder"])
 
 
-def is_game_model_installed(model_root, model_size):
-    model_dir = get_game_model_dir(model_root, model_size)
+def game_zip_name(model_size):
+    """官方釋出 zip 的檔名，也是它在 models 資料夾裡的位置。"""
+    return posixpath.basename(GAME_MODEL_VARIANTS[normalize_game_size(model_size)]["url"])
+
+
+def _folder_complete(model_dir):
     return all(os.path.isfile(os.path.join(model_dir, fname)) for fname in REQUIRED_ONNX_FILES)
 
 
-def pick_default_game_size(model_root):
-    """若本機已有任一 GAME 模型則優先沿用（Large > Medium > Small），否則預設 Small 減少初次下載體積。"""
-    for size in ("large", "medium", "small"):
-        if is_game_model_installed(model_root, size):
-            return size
-    return DEFAULT_GAME_MODEL_SIZE
+def is_game_model_installed(model_root, model_size):
+    """解壓好的資料夾完整，或官方 zip 在 models 資料夾裡。"""
+    return _folder_complete(get_game_model_dir(model_root, model_size)) or os.path.isfile(
+        os.path.join(model_root, game_zip_name(model_size))
+    )
 
 
-def _find_extracted_model_dir(root_dir):
-    for cur_dir, _, files in os.walk(root_dir):
-        if all(fname in files for fname in REQUIRED_ONNX_FILES):
-            return cur_dir
-    return None
+def _load_model_files(model_root, model_size):
+    """回傳 (config, {session 名稱: onnx 路徑或內容})；有解壓好的資料夾就用，否則直接讀 zip。"""
+    model_dir = get_game_model_dir(model_root, model_size)
+    if _folder_complete(model_dir):
+        with open(os.path.join(model_dir, "config.json"), encoding="utf8") as f:
+            config = json.load(f)
+        return config, {name: os.path.join(model_dir, f"{name}.onnx") for name in _SESSIONS}
 
-
-def _safe_extract_zip(zip_path, dest_dir):
-    dest_real = os.path.realpath(dest_dir)
-    with zipfile.ZipFile(zip_path, "r") as zf:
+    zip_path = os.path.join(model_root, game_zip_name(model_size))
+    if not os.path.isfile(zip_path):
+        raise FileNotFoundError(f"GAME model {model_size} is not installed: {zip_path}")
+    with zipfile.ZipFile(zip_path) as zf:
+        by_dir = {}
         for info in zf.infolist():
-            target = os.path.realpath(os.path.join(dest_dir, info.filename))
-            if not (target == dest_real or target.startswith(dest_real + os.sep)):
-                raise RuntimeError(f"壓縮檔包含不安全路徑：{info.filename}")
-        zf.extractall(dest_dir)
-
-
-def ensure_game_model(model_root, model_size=DEFAULT_GAME_MODEL_SIZE, on_progress=None):
-    """確認指定體量的 GAME ONNX 模型已就緒；若本機缺少則自動從官方 GitHub Releases 下載解壓。"""
-    size = normalize_game_size(model_size)
-    info = GAME_MODEL_VARIANTS[size]
-    model_dir = get_game_model_dir(model_root, size)
-    if is_game_model_installed(model_root, size):
-        return model_dir
-
-    os.makedirs(model_root, exist_ok=True)
-    tmp_dir = tempfile.mkdtemp(prefix=f"game_{size}_dl_", dir=model_root)
-    zip_path = os.path.join(tmp_dir, f"{info['folder']}.zip")
-    extract_dir = os.path.join(tmp_dir, "extracted")
-    try:
-        print(f"[EasyCover] 正在自動下載主唱轉譜模型 {info['folder']}...")
-        req = urllib.request.Request(info["url"], headers={"User-Agent": "EasyCover"})
-        with urllib.request.urlopen(req, timeout=60) as resp, open(zip_path, "wb") as out:
-            total = int(resp.headers.get("Content-Length") or 0)
-            downloaded = 0
-            last_pct = -1
-            while True:
-                chunk = resp.read(1 << 20)
-                if not chunk:
-                    break
-                out.write(chunk)
-                downloaded += len(chunk)
-                if on_progress:
-                    on_progress(downloaded, total)
-                if total > 0:
-                    pct = int(downloaded * 100 / total)
-                    if pct >= last_pct + 10 or pct == 100:
-                        last_pct = pct
-                        print(f"\r  下載進度：{pct:3d}% ({downloaded / 1048576:.1f} / {total / 1048576:.1f} MB)", end="", flush=True)
-            if total > 0:
-                print()
-
-        os.makedirs(extract_dir, exist_ok=True)
-        _safe_extract_zip(zip_path, extract_dir)
-        found_dir = _find_extracted_model_dir(extract_dir)
-        if not found_dir:
-            raise RuntimeError(f"下載的模型壓縮檔缺少必要檔案：{REQUIRED_ONNX_FILES}")
-
-        if os.path.exists(model_dir):
-            shutil.rmtree(model_dir, ignore_errors=True)
-        shutil.move(found_dir, model_dir)
-        print(f"[EasyCover] 模型已就緒：{model_dir}")
-        return model_dir
-    except Exception as exc:
-        raise RuntimeError(
-            f"無法自動下載 GAME 模型（{info['folder']}）：{exc}\n"
-            f"請手動下載並解壓至 {model_dir}\n{info['url']}"
-        ) from exc
-    finally:
-        shutil.rmtree(tmp_dir, ignore_errors=True)
+            if not info.is_dir():
+                folder, name = posixpath.split(info.filename)
+                by_dir.setdefault(folder, {})[name] = info
+        members = next((m for m in by_dir.values() if all(f in m for f in REQUIRED_ONNX_FILES)), None)
+        if members is None:
+            raise RuntimeError(f"{zip_path} does not contain {REQUIRED_ONNX_FILES}")
+        config = json.loads(zf.read(members["config.json"]).decode("utf8"))
+        return config, {name: zf.read(members[f"{name}.onnx"]) for name in _SESSIONS}
 
 
 def _slice_waveform(y, sr, top_db=40.0, max_sec=30.0, min_sec=5.0):
@@ -186,10 +147,7 @@ class GameExtractor:
     def __init__(self, model_root, language=0, use_gpu=True, model_size=DEFAULT_GAME_MODEL_SIZE):
         """language: 0 = 不指定，其餘代碼見模型 config.json；model_size: 'small' / 'medium' / 'large'。"""
         self.model_size = normalize_game_size(model_size)
-        model_dir = ensure_game_model(model_root, model_size=self.model_size)
-        config_path = os.path.join(model_dir, "config.json")
-        with open(config_path, encoding="utf8") as f:
-            self.config = json.load(f)
+        self.config, model_files = _load_model_files(model_root, self.model_size)
         self.sr = self.config["samplerate"]
         self.radius = max(1, round(SEG_RADIUS_SEC / self.config["timestep"]))
         self.language = language
@@ -200,8 +158,7 @@ class GameExtractor:
             providers = ["CPUExecutionProvider"]
         ort.set_seed(0)  # D3PM 取樣帶亂數，固定種子讓同一輸入得到相同結果
         self.sessions = {
-            name: ort.InferenceSession(os.path.join(model_dir, f"{name}.onnx"), providers=providers)
-            for name in ("encoder", "segmenter", "bd2dur", "estimator")
+            name: ort.InferenceSession(model, providers=providers) for name, model in model_files.items()
         }
 
     def _run(self, name, **feeds):

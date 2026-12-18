@@ -3,27 +3,41 @@
 //!
 //! ```text
 //! <data>/
-//!   tools/uv-<ver>/uv(.exe)          pinned + SHA-256 checked
-//!   tools/ffmpeg-<ver>/ffmpeg(.exe)  pinned + SHA-256 checked (Windows; elsewhere from PATH for now)
+//!   tools/uv-<ver>/uv(.exe)          pinned + SHA-256 checked (per OS/arch, see `tools/`)
+//!   tools/ffmpeg-<ver>/ffmpeg(.exe)  pinned + SHA-256 checked, with ffprobe
 //!   python/                          Python builds uv downloads (UV_PYTHON_INSTALL_DIR)
 //!   cache/uv, cache/torch, ...       every cache the Python stack would otherwise put in the user profile
 //!   sidecar/<source-hash>/           sidecar source, unpacked from this binary
 //!   envs/<variant>-<deps-hash>/      the Python environment (dependencies only)
-//!   models/  songs/  logs/  tmp/
+//!   models/                          model files, downloaded by [`models`] from the sidecar's catalog
+//!   songs/  logs/  tmp/
 //! ```
 //!
 //! The environment is keyed by `pyproject.toml` + `uv.lock` only and the source runs from
 //! `PYTHONPATH`, so an update that only changes Python code reuses the multi-GB environment.
+//!
+//! Everything here blocks; a GUI runs it on a background thread. All public types are `Send`,
+//! progress arrives through `&mut dyn FnMut(Progress)`, and a [`CancelToken`] stops a step.
 
 mod download;
+pub mod location;
+pub mod models;
+mod tools;
 
 use std::ffi::OsString;
 use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+use std::time::Duration;
 use std::{env, fs};
 
+pub use location::{default_data_dir, load_saved_data_dir, save_data_dir};
+pub use models::{download_models, download_size_mb, missing_models};
 use sha2::{Digest, Sha256};
+pub use tools::UV_VERSION;
 pub use vopre_sidecar::SidecarCommand;
 
 pub mod embedded {
@@ -48,11 +62,28 @@ pub enum Error {
         code: Option<i32>,
         tail: String,
     },
+    #[error("{what}: wrong size (expected {expected} bytes, got {actual})")]
+    Size {
+        what: String,
+        expected: u64,
+        actual: u64,
+    },
+    /// The model catalog from the sidecar names an unknown model or an unsafe path or URL.
+    #[error("bad model catalog: {0}")]
+    Catalog(String),
     #[error("{0}")]
     Unsupported(String),
+    /// Stopped by a [`CancelToken`]. Nothing half-done is left looking finished.
+    #[error("cancelled")]
+    Cancelled,
 }
 
-/// Progress of a setup step, for a progress bar or log view.
+/// Progress of a setup step or download, for a progress bar or log view.
+///
+/// - `Step`: a new step started (English text, e.g. "Downloading FFmpeg 9.1").
+/// - `Download`: bytes of the current file; `total` is 0 when unknown. Sent at most ~10 times
+///   a second, plus once when the file completes, so a GUI can forward each one.
+/// - `Log`: a line of uv's output while the Python environment is installed.
 #[derive(Debug, Clone)]
 pub enum Progress {
     Step(String),
@@ -63,6 +94,23 @@ pub enum Progress {
     },
     /// A line of output from uv.
     Log(String),
+}
+
+/// Asks a running step to stop. Clones share the flag, so keep one in the UI and pass
+/// another to the worker thread. Downloads check it between chunks; `uv` is killed.
+#[derive(Debug, Clone, Default)]
+pub struct CancelToken(Arc<AtomicBool>);
+
+impl CancelToken {
+    pub fn new() -> Self {
+        Self::default()
+    }
+    pub fn cancel(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+    pub fn is_cancelled(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -124,24 +172,6 @@ impl DataDir {
     pub fn tmp(&self) -> PathBuf {
         self.root.join("tmp")
     }
-
-    /// Install something into `tools/<name>` atomically: build it in a scratch folder, then rename.
-    fn install_tool(
-        &self,
-        name: &str,
-        build: impl FnOnce(&Path) -> Result<(), Error>,
-    ) -> Result<PathBuf, Error> {
-        let dest = self.tools().join(name);
-        if dest.is_dir() {
-            return Ok(dest);
-        }
-        let scratch = self.tmp().join(format!("install-{name}"));
-        let _ = fs::remove_dir_all(&scratch);
-        fs::create_dir_all(&scratch)?;
-        build(&scratch)?;
-        fs::rename(&scratch, &dest)?;
-        Ok(dest)
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -150,96 +180,47 @@ impl DataDir {
 
 const EXE: &str = env::consts::EXE_SUFFIX;
 
-pub const UV_VERSION: &str = "0.13.17";
-
-/// (archive name, SHA-256) from the official `.sha256` files of the uv release.
-fn uv_archive() -> Result<(&'static str, &'static str), Error> {
-    Ok(match (env::consts::OS, env::consts::ARCH) {
-        ("windows", "x86_64") => (
-            "uv-x86_64-pc-windows-msvc.zip",
-            "36f0b1614657755db8782842a627bc56f293a6275cfc5d14fa2d62b215646a55",
-        ),
-        ("windows", "aarch64") => (
-            "uv-aarch64-pc-windows-msvc.zip",
-            "7f95115162af9e345304e9b4e3c7a24e0d0e1601220103b4fbffb7c1dd6adfe9",
-        ),
-        ("macos", "x86_64") => (
-            "uv-x86_64-apple-darwin.tar.gz",
-            "eb37547e938896bcaa35fb0d7e52b41cb5f62cf4e41f5ea5cc676216e8ef25ff",
-        ),
-        ("macos", "aarch64") => (
-            "uv-aarch64-apple-darwin.tar.gz",
-            "12d7e5283a4107716389940d8b7b9eff3e5e8152edf3cf51b26d3a7b6736b4ab",
-        ),
-        ("linux", "x86_64") => (
-            "uv-x86_64-unknown-linux-gnu.tar.gz",
-            "aed32e5d7f83da8d91dc5cd266791282eb2c4d0393ae825d26786d1cf72ac55c",
-        ),
-        ("linux", "aarch64") => (
-            "uv-aarch64-unknown-linux-gnu.tar.gz",
-            "2eefc2d3869caf3d37b709ac7c06b5edf41fedae286a0c0d98f62ee20f8980b4",
-        ),
-        (os, arch) => {
-            return Err(Error::Unsupported(format!(
-                "no uv build pinned for {os}/{arch}"
-            )));
-        }
-    })
-}
-
 /// Download uv (once) and return the path to the binary.
-pub fn ensure_uv(data: &DataDir, progress: &mut dyn FnMut(Progress)) -> Result<PathBuf, Error> {
+pub fn ensure_uv(
+    data: &DataDir,
+    cancel: &CancelToken,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<PathBuf, Error> {
+    let pins = tools::PINS
+        .ok_or_else(|| Error::Unsupported(format!("no uv build pinned for {}", tools::target())))?;
     let dir = data.install_tool(&format!("uv-{UV_VERSION}"), |scratch| {
         progress(Progress::Step(format!("Downloading uv {UV_VERSION}")));
-        let (archive, sha) = uv_archive()?;
-        let url =
-            format!("https://github.com/astral-sh/uv/releases/download/{UV_VERSION}/{archive}");
-        let file = scratch.join(archive);
-        download::fetch_verified(&url, sha, &file, "uv", progress)?;
-        let unpacked = scratch.join("unpacked");
-        download::extract(&file, &unpacked)?;
-        let binary = download::find_file(&unpacked, &format!("uv{EXE}"))
-            .ok_or_else(|| Error::Unsupported("uv archive has no uv binary".into()))?;
-        fs::rename(binary, scratch.join(format!("uv{EXE}")))?;
-        fs::remove_dir_all(unpacked)?;
-        fs::remove_file(file)?;
-        Ok(())
+        tools::install_pins(scratch, "uv", &[pins.uv], cancel, progress)
     })?;
     Ok(dir.join(format!("uv{EXE}")))
 }
 
-pub const FFMPEG_VERSION: &str = "9.1";
+/// The FFmpeg version pinned for this target, if any.
+pub fn ffmpeg_version() -> Option<&'static str> {
+    tools::PINS.map(|p| p.ffmpeg_version)
+}
 
-/// Download ffmpeg (once) and return the folder that holds `ffmpeg` and `ffprobe`.
-/// Only Windows has a pinned build so far; elsewhere ffmpeg must be on PATH.
-pub fn ensure_ffmpeg(data: &DataDir, progress: &mut dyn FnMut(Progress)) -> Result<PathBuf, Error> {
-    if cfg!(not(windows)) {
+/// Download FFmpeg (once) and return the folder that holds `ffmpeg` and `ffprobe`.
+/// On a target without a pinned build, use the `ffmpeg` on PATH.
+pub fn ensure_ffmpeg(
+    data: &DataDir,
+    cancel: &CancelToken,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<PathBuf, Error> {
+    let Some(pins) = tools::PINS else {
         return find_on_path("ffmpeg")
             .and_then(|p| p.parent().map(Path::to_path_buf))
             .ok_or_else(|| {
-                Error::Unsupported(
-                    "ffmpeg was not found on PATH (pinned downloads exist only for Windows so far)"
-                        .into(),
-                )
+                Error::Unsupported(format!(
+                    "no FFmpeg build is pinned for {} and none was found on PATH",
+                    tools::target()
+                ))
             });
-    }
-    data.install_tool(&format!("ffmpeg-{FFMPEG_VERSION}"), |scratch| {
-        progress(Progress::Step(format!("Downloading FFmpeg {FFMPEG_VERSION}")));
-        // gyan.dev's own server often answers 503; this is the author's official GitHub mirror.
-        let url = "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip";
-        let sha = "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd";
-        let file = scratch.join("ffmpeg.zip");
-        download::fetch_verified(url, sha, &file, "FFmpeg", progress)?;
-        let unpacked = scratch.join("unpacked");
-        download::extract(&file, &unpacked)?;
-        for exe in ["ffmpeg.exe", "ffprobe.exe"] {
-            let found = download::find_file(&unpacked, exe)
-                .ok_or_else(|| Error::Unsupported(format!("FFmpeg archive has no {exe}")))?;
-            fs::rename(found, scratch.join(exe))?;
-        }
-        fs::remove_dir_all(unpacked)?;
-        fs::remove_file(file)?;
-        Ok(())
+    };
+    let version = pins.ffmpeg_version;
+    data.install_tool(&format!("ffmpeg-{version}"), |scratch| {
+        progress(Progress::Step(format!("Downloading FFmpeg {version}")));
+        tools::install_pins(scratch, "FFmpeg", pins.ffmpeg, cancel, progress)
     })
 }
 
@@ -415,6 +396,7 @@ pub fn ensure_python_env(
     uv: &Path,
     source: &SidecarSource,
     variant: Variant,
+    cancel: &CancelToken,
     progress: &mut dyn FnMut(Progress),
 ) -> Result<PythonEnv, Error> {
     let dir = data
@@ -453,32 +435,60 @@ pub fn ensure_python_env(
         .env("UV_PROJECT_ENVIRONMENT", &dir)
         .env("TMP", data.tmp())
         .env("TEMP", data.tmp());
-    run_streaming(cmd, "sync", progress)?;
+    run_streaming(cmd, "sync", cancel, progress)?;
     fs::write(dir.join(READY_MARKER), variant.extra())?;
     Ok(env)
 }
 
 /// Run a command, passing each stderr line to `progress`; keep the last lines for the error.
+/// On cancel the process is killed and [`Error::Cancelled`] returned.
 fn run_streaming(
     mut cmd: Command,
     step: &str,
+    cancel: &CancelToken,
     progress: &mut dyn FnMut(Progress),
 ) -> Result<(), Error> {
     hide_window(&mut cmd);
+    if cancel.is_cancelled() {
+        return Err(Error::Cancelled);
+    }
     let mut child = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()?;
+    // Read stderr on a thread so this one can watch the cancel flag between lines.
+    let stderr = child.stderr.take().unwrap();
+    let (tx, rx) = mpsc::channel::<io::Result<String>>();
+    let reader = std::thread::spawn(move || {
+        for line in BufReader::new(stderr).lines() {
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
     let mut tail: Vec<String> = Vec::new();
-    for line in BufReader::new(child.stderr.take().unwrap()).lines() {
-        let line = line?;
-        progress(Progress::Log(line.clone()));
-        tail.push(line);
-        if tail.len() > 20 {
-            tail.remove(0);
+    loop {
+        if cancel.is_cancelled() {
+            let _ = child.kill();
+            let _ = child.wait();
+            // Not joined: a grandchild may still hold the pipe open; the thread ends with it.
+            drop(reader);
+            return Err(Error::Cancelled);
+        }
+        match rx.recv_timeout(Duration::from_millis(100)) {
+            Ok(Ok(line)) => {
+                progress(Progress::Log(line.clone()));
+                tail.push(line);
+                if tail.len() > 20 {
+                    tail.remove(0);
+                }
+            }
+            Ok(Err(_)) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
     }
+    let _ = reader.join();
     let status = child.wait()?;
     if status.success() {
         Ok(())
@@ -566,12 +576,13 @@ pub fn ensure_ready(
     data: &DataDir,
     mode: &SourceMode,
     variant: Variant,
+    cancel: &CancelToken,
     progress: &mut dyn FnMut(Progress),
 ) -> Result<Ready, Error> {
-    let uv = ensure_uv(data, progress)?;
-    let ffmpeg_dir = Some(ensure_ffmpeg(data, progress)?);
+    let uv = ensure_uv(data, cancel, progress)?;
+    let ffmpeg_dir = Some(ensure_ffmpeg(data, cancel, progress)?);
     let source = prepare_source(data, mode)?;
-    let env = ensure_python_env(data, &uv, &source, variant, progress)?;
+    let env = ensure_python_env(data, &uv, &source, variant, cancel, progress)?;
     Ok(Ready {
         data: data.clone(),
         uv,
@@ -586,5 +597,61 @@ fn hide_window(_cmd: &mut Command) {
     {
         use std::os::windows::process::CommandExt;
         _cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use super::*;
+
+    fn long_running() -> Command {
+        if cfg!(windows) {
+            let mut cmd = Command::new("ping");
+            cmd.args(["-n", "30", "127.0.0.1"]);
+            cmd
+        } else {
+            let mut cmd = Command::new("sleep");
+            cmd.arg("30");
+            cmd
+        }
+    }
+
+    #[test]
+    fn cancel_kills_a_running_command() {
+        let cancel = CancelToken::new();
+        let trigger = cancel.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            trigger.cancel();
+        });
+        let started = Instant::now();
+        let result = run_streaming(long_running(), "test", &cancel, &mut |_| {});
+        assert!(matches!(result, Err(Error::Cancelled)), "{result:?}");
+        assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn cancelled_token_stops_setup_before_it_starts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = DataDir::open(tmp.path()).unwrap();
+        let cancel = CancelToken::new();
+        cancel.cancel();
+        let result = ensure_uv(&data, &cancel, &mut |_| {});
+        assert!(matches!(result, Err(Error::Cancelled)), "{result:?}");
+        // The scratch folder is cleaned up and nothing looks installed.
+        assert!(!data.tools().join(format!("uv-{UV_VERSION}")).exists());
+        assert_eq!(fs::read_dir(data.tmp()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn public_types_are_send() {
+        fn is_send<T: Send + 'static>() {}
+        is_send::<CancelToken>();
+        is_send::<Error>();
+        is_send::<Progress>();
+        is_send::<Ready>();
+        is_send::<DataDir>();
     }
 }

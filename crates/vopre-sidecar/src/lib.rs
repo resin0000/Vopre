@@ -21,7 +21,9 @@ use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use vopre_protocol::{CANCEL_METHOD, Empty, Notification, Request, Shutdown, error_code};
+use vopre_protocol::{
+    CANCEL_METHOD, Empty, ModelsMissing, Notification, Request, Shutdown, error_code,
+};
 
 #[cfg(windows)]
 mod job;
@@ -82,6 +84,23 @@ impl Error {
             Self::Rpc {
                 data: Some(data), ..
             } => data.get("traceback").and_then(Value::as_str),
+            _ => None,
+        }
+    }
+
+    /// The model ids `job.run` found missing, for a [`error_code::MODELS_MISSING`] error.
+    pub fn models_missing(&self) -> Option<Vec<String>> {
+        match self {
+            Self::Rpc {
+                code: error_code::MODELS_MISSING,
+                data,
+                ..
+            } => Some(
+                data.clone()
+                    .and_then(|d| serde_json::from_value::<ModelsMissing>(d).ok())
+                    .map(|m| m.missing)
+                    .unwrap_or_default(),
+            ),
             _ => None,
         }
     }
@@ -402,5 +421,24 @@ fn read_stderr(stderr: impl io::Read, mut log: Option<File>, events: flume::Send
         if !last.is_empty() {
             let _ = events.send(Event::Log(last.to_owned()));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn models_missing_error_is_recognised() {
+        let reply = reply_from(&json!({"jsonrpc": "2.0", "id": 1, "error": {
+            "code": error_code::MODELS_MISSING, "message": "models missing",
+            "data": {"missing": ["game:medium", "beat_this"]}}}));
+        let err = reply.unwrap_err();
+        assert_eq!(
+            err.models_missing(),
+            Some(vec!["game:medium".to_owned(), "beat_this".to_owned()])
+        );
+        let other = reply_from(&json!({"id": 2, "error": {"code": -32603, "message": "x"}}));
+        assert_eq!(other.unwrap_err().models_missing(), None);
     }
 }

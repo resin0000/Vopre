@@ -132,7 +132,7 @@ def pick_default_sep_mode(model_dir=MODEL_DIR):
         return "fast"
     return DEFAULT_SEP_MODE
 
-# 拍點偵測模型（beat_this）。models 資料夾內有就用本機檔，否則首次執行自動下載。
+# 拍點偵測模型（beat_this），由前端下載到 models 資料夾（見 models.py）。
 BEAT_THIS_CHECKPOINT = os.path.join(MODEL_DIR, "beat_this-final0.ckpt")
 
 

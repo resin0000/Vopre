@@ -1,7 +1,8 @@
-"""Protocol-level tests. They start the real sidecar process but never call initialize,
-so torch is not imported and they run in about a second."""
+"""Protocol-level tests. They start the real sidecar process; all but one skip initialize,
+so torch is not imported and they run in about a second each."""
 
 import json
+import os
 import subprocess
 import sys
 import textwrap
@@ -10,12 +11,16 @@ import pytest
 
 
 @pytest.fixture
-def sidecar():
+def sidecar(tmp_path):
+    data = tmp_path / "data"
+    env = dict(os.environ)
+    env.update(VOPRE_DATA_DIR=str(data), VOPRE_MODELS_DIR=str(data / "models"), VOPRE_SONGS_DIR=str(data / "songs"))
     proc = subprocess.Popen(
         [sys.executable, "-m", "vopre_sidecar"],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        env=env,
     )
 
     def call(message):
@@ -45,6 +50,42 @@ def test_errors(sidecar):
         call({"jsonrpc": "2.0", "id": 5, "method": "set_language", "params": {"language": "xx"}})["error"]["code"]
         == -32602
     )
+
+
+def test_v1_methods_are_gone(sidecar):
+    _, call = sidecar
+    for i, method in enumerate(["models.status", "models.download"], 10):
+        assert call({"jsonrpc": "2.0", "id": i, "method": method})["error"]["code"] == -32601
+
+
+def test_initialize_catalog_and_models_missing(sidecar, tmp_path):
+    """The one test that pays for initialize (imports torch). The models folder is empty and has no
+    UVR list, so it also checks that neither models.catalog nor job.run hide a download."""
+    _, call = sidecar
+
+    def reply(i, method, params=None):
+        msg = {"jsonrpc": "2.0", "id": i, "method": method}
+        if params is not None:
+            msg["params"] = params
+        return call(msg)
+
+    assert reply(20, "models.catalog")["error"]["code"] == -32002
+    info = reply(21, "initialize", {"protocol": 2, "language": "en"})["result"]
+    assert info["protocol"] == 2
+    audio = tmp_path / "a.wav"
+    audio.write_bytes(b"")
+    for i, (source, sep_mode, size) in enumerate(
+        [({"file": str(audio)}, "quality", "medium"), ({"song": "whatever"}, "fast", "small")], 22
+    ):
+        error = reply(i, "job.run", {"source": source, "sep_mode": sep_mode, "midi": {"game_model_size": size}})[
+            "error"
+        ]
+        assert error["code"] == -32003, error
+        missing = error["data"]["missing"]
+        assert f"game:{size}" in missing and "beat_this" in missing and "audio-separator:lists" in missing
+        has_sep = "Kim_Vocal_2.onnx" in missing or "model_bs_roformer_ep_317_sdr_12.9755.ckpt" in missing
+        assert has_sep == ("file" in source)
+    assert os.listdir(info["paths"]["models"]) == []
 
 
 def test_parse_error(sidecar):

@@ -10,7 +10,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 
 /// JSON-RPC error codes the sidecar uses.
 pub mod error_code {
@@ -23,6 +23,8 @@ pub mod error_code {
     pub const BUSY: i64 = -32001;
     /// A method other than `ping`, `initialize`, `set_language` or `shutdown` was called first.
     pub const NOT_INITIALIZED: i64 = -32002;
+    /// `job.run` needs models that aren't in the models folder; `data` is [`super::ModelsMissing`].
+    pub const MODELS_MISSING: i64 = -32003;
     /// The request stopped because of `$/cancel`.
     pub const REQUEST_CANCELLED: i64 = -32800;
 }
@@ -52,13 +54,7 @@ pub struct Empty {}
 request!(Ping, "ping", Empty, String);
 request!(Initialize, "initialize", InitializeParams, InitializeResult);
 request!(SetLanguage, "set_language", LanguageParams, Option<Value>);
-request!(ModelsStatus, "models.status", Empty, ModelsStatusResult);
-request!(
-    ModelsDownload,
-    "models.download",
-    ModelsDownloadParams,
-    ModelsStatusResult
-);
+request!(ModelsCatalog, "models.catalog", Empty, ModelCatalog);
 request!(SongsList, "songs.list", Empty, SongsListResult);
 request!(JobRun, "job.run", JobRunParams, JobResult);
 request!(Shutdown, "shutdown", Empty, Option<Value>);
@@ -78,6 +74,41 @@ pub enum Language {
     En,
     #[serde(rename = "ja")]
     Ja,
+}
+
+impl Language {
+    pub const ALL: [Self; 3] = [Self::ZhTw, Self::En, Self::Ja];
+
+    /// BCP 47 tag, as used by the app's locale files (`zh-TW`, `en`, `ja`).
+    pub fn locale(self) -> &'static str {
+        match self {
+            Self::ZhTw => "zh-TW",
+            Self::En => "en",
+            Self::Ja => "ja",
+        }
+    }
+
+    pub fn from_locale(tag: &str) -> Option<Self> {
+        let tag = tag.to_ascii_lowercase();
+        if tag.starts_with("zh") {
+            Some(Self::ZhTw)
+        } else if tag.starts_with("ja") {
+            Some(Self::Ja)
+        } else if tag.starts_with("en") {
+            Some(Self::En)
+        } else {
+            None
+        }
+    }
+
+    /// The language's own name, for a language picker.
+    pub fn native_name(self) -> &'static str {
+        match self {
+            Self::ZhTw => "繁體中文",
+            Self::En => "English",
+            Self::Ja => "日本語",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -148,44 +179,62 @@ pub struct EnginePaths {
 // models
 // ---------------------------------------------------------------------------
 
+/// Every model file the engine can use and where it comes from. The sidecar builds this from
+/// audio-separator's own model list (plus the GAME and beat_this checkpoints); the frontend
+/// downloads the files. The sidecar itself never downloads models.
 #[derive(Debug, Clone, Deserialize)]
-pub struct ModelItem {
-    /// Pass this to `models.download`.
-    pub id: String,
-    pub installed: bool,
+pub struct ModelCatalog {
+    /// Separation quality ("fast", "quality") → the model ids it needs.
+    pub sep_modes: BTreeMap<String, Vec<String>>,
+    /// Lead-vocal transcription size ("small", "medium", "large") → the model ids it needs.
+    pub game_sizes: BTreeMap<String, Vec<String>>,
+    /// Model ids that are always needed (de-reverb, beat detection).
+    pub shared: Vec<String>,
+    /// Model id → its files.
+    pub models: BTreeMap<String, ModelSpec>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ModelSpec {
+    /// Approximate download size, for "about 1.2 GB" before the download starts.
     pub size_mb: u32,
+    pub files: Vec<ModelFile>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
-pub struct ModelsStatusResult {
-    /// Separation quality ("fast", "quality") → the models it needs.
-    pub sep_modes: BTreeMap<String, Vec<ModelItem>>,
-    /// Lead-vocal transcription size ("small", "medium", "large") → the models it needs.
-    pub game_sizes: BTreeMap<String, Vec<ModelItem>>,
-    /// Always needed (de-reverb, beat detection).
-    pub shared: Vec<ModelItem>,
+pub struct ModelFile {
+    pub url: String,
+    /// Where the file goes, relative to the models folder, with `/` separators.
+    pub path: String,
+    /// Exact size in bytes, when known.
+    pub size: Option<u64>,
+    /// Lower-case hex SHA-256, when known.
+    pub sha256: Option<String>,
 }
 
-impl ModelsStatusResult {
-    /// Model ids still missing for a separation quality and a transcription size.
-    pub fn missing_for(&self, sep_mode: SepMode, game_size: GameSize) -> Vec<String> {
+impl ModelCatalog {
+    /// Model ids needed for a separation quality and a transcription size, in download order.
+    pub fn required(&self, sep_mode: SepMode, game_size: GameSize) -> Vec<&str> {
         let sep = self.sep_modes.get(sep_mode.as_str()).into_iter().flatten();
         let game = self
             .game_sizes
             .get(game_size.as_str())
             .into_iter()
             .flatten();
-        sep.chain(game)
-            .chain(&self.shared)
-            .filter(|m| !m.installed)
-            .map(|m| m.id.clone())
-            .collect()
+        let mut ids: Vec<&str> = Vec::new();
+        for id in sep.chain(game).chain(&self.shared) {
+            if !ids.contains(&id.as_str()) {
+                ids.push(id);
+            }
+        }
+        ids
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct ModelsDownloadParams {
-    pub items: Vec<String>,
+/// `data` of a [`error_code::MODELS_MISSING`] error.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ModelsMissing {
+    pub missing: Vec<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -356,20 +405,9 @@ pub struct JobProgress {
     pub stage: Stage,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-pub struct ModelsProgress {
-    /// The id of the `models.download` request.
-    pub request: Value,
-    pub item: Option<String>,
-    /// Bytes of the current item.
-    pub done: u64,
-    pub total: u64,
-}
-
 #[derive(Debug, Clone)]
 pub enum Notification {
     JobProgress(JobProgress),
-    ModelsProgress(ModelsProgress),
     /// A notification this client doesn't know (newer sidecar); safe to ignore.
     Other {
         method: String,
@@ -381,7 +419,6 @@ impl Notification {
     pub fn parse(method: &str, params: Value) -> Self {
         let typed = match method {
             "job.progress" => serde_json::from_value(params.clone()).map(Self::JobProgress),
-            "models.progress" => serde_json::from_value(params.clone()).map(Self::ModelsProgress),
             _ => {
                 return Self::Other {
                     method: method.to_owned(),
@@ -435,16 +472,28 @@ mod tests {
     }
 
     #[test]
-    fn missing_models() {
-        let status: ModelsStatusResult = serde_json::from_value(json!({
-            "sep_modes": {"fast": [{"id": "a", "installed": true, "size_mb": 1}, {"id": "b", "installed": false, "size_mb": 1}]},
-            "game_sizes": {"small": [{"id": "game:small", "installed": false, "size_mb": 1}]},
-            "shared": [{"id": "beat_this", "installed": true, "size_mb": 1}]
+    fn required_models_are_deduplicated_in_order() {
+        let catalog: ModelCatalog = serde_json::from_value(json!({
+            "sep_modes": {"fast": ["a", "b"]},
+            "game_sizes": {"small": ["game:small"]},
+            "shared": ["b", "beat_this"],
+            "models": {
+                "a": {"size_mb": 1, "files": [{"url": "https://x/a", "path": "a.onnx", "size": null, "sha256": null}]}
+            }
         }))
         .unwrap();
         assert_eq!(
-            status.missing_for(SepMode::Fast, GameSize::Small),
-            vec!["b", "game:small"]
+            catalog.required(SepMode::Fast, GameSize::Small),
+            vec!["a", "b", "game:small", "beat_this"]
         );
+        assert_eq!(catalog.models["a"].files[0].path, "a.onnx");
+    }
+
+    #[test]
+    fn language_locales_round_trip() {
+        for lang in Language::ALL {
+            assert_eq!(Language::from_locale(lang.locale()), Some(lang));
+        }
+        assert_eq!(Language::from_locale("zh-Hant-TW"), Some(Language::ZhTw));
     }
 }

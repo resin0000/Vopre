@@ -43,8 +43,11 @@ class TempoGrid:
 @lru_cache(maxsize=2)
 def _get_beat_model(device):
     from beat_this.inference import Audio2Beats
-    checkpoint = BEAT_THIS_CHECKPOINT if os.path.exists(BEAT_THIS_CHECKPOINT) else "final0"
-    return Audio2Beats(checkpoint_path=checkpoint, device=device, dbn=False)
+
+    # 只用 models 資料夾裡的檔案：傳 "final0" 給 beat_this 會讓它自己去下載
+    if not os.path.isfile(BEAT_THIS_CHECKPOINT):
+        raise FileNotFoundError(f"beat_this checkpoint is not installed: {BEAT_THIS_CHECKPOINT}")
+    return Audio2Beats(checkpoint_path=BEAT_THIS_CHECKPOINT, device=device, dbn=False)
 
 
 def _load_mix(stem_paths):

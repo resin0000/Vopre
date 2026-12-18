@@ -1,20 +1,25 @@
 //! Proof-of-concept CLI: does what the app will do (set up the data folder, start the
-//! sidecar, run jobs), without a UI. Handy for testing the sidecar from a terminal too.
+//! sidecar, download models, run jobs), without a UI. Handy for testing the sidecar from a
+//! terminal too.
 //!
-//! Ctrl+C once cancels the running job after its current step; twice stops the sidecar now.
+//! The data folder is `--data-dir` (or `VOPRE_DATA_DIR`), else the one the app saved
+//! (`vopre.toml`, see `vopre_env::location`), else `~/.vopre`.
+//!
+//! Ctrl+C once cancels what is running: a setup step or model download stops right away, a
+//! job after its current step. Twice stops the sidecar now.
 
 use std::io::Write;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
-use vopre_env::{DataDir, Progress, Ready, SourceMode, Variant};
+use vopre_env::{CancelToken, DataDir, Progress, Ready, SourceMode, Variant};
 use vopre_protocol::{
     Empty, ExportFormat, GameSize, Initialize, InitializeParams, JobRun, JobRunParams, Language,
-    MidiSettings, ModelsDownload, ModelsDownloadParams, ModelsStatus, Notification, SepMode,
-    SongsList, Source, Stage,
+    MidiSettings, ModelCatalog, ModelsCatalog, Notification, SepMode, SongsList, Source, Stage,
 };
 use vopre_sidecar::{Event, RequestId, Sidecar};
 
@@ -25,8 +30,9 @@ use vopre_sidecar::{Event, RequestId, Sidecar};
 )]
 struct Cli {
     /// The data folder that holds everything (uv, Python, models, songs, logs).
+    /// Default: the folder the app remembered, else ~/.vopre.
     #[arg(long, env = "VOPRE_DATA_DIR")]
-    data_dir: PathBuf,
+    data_dir: Option<PathBuf>,
     /// Use the sidecar source from this repository instead of the copy built into the binary.
     #[arg(long)]
     dev: bool,
@@ -58,7 +64,7 @@ enum Cmd {
     },
     /// List processed songs (they can redo MIDI with `run --song`).
     Songs,
-    /// Process a song.
+    /// Process a song. Models it needs that are missing are downloaded first.
     Run {
         #[command(flatten)]
         source: SourceArgs,
@@ -159,55 +165,57 @@ fn main() {
     env_logger::init();
     let cli = Cli::parse();
     if let Err(err) = run(cli) {
+        if matches!(err.downcast_ref(), Some(vopre_env::Error::Cancelled)) {
+            eprintln!("\ncancelled");
+            std::process::exit(130);
+        }
         eprintln!("error: {err:#}");
         std::process::exit(1);
     }
 }
 
 fn run(cli: Cli) -> Result<()> {
-    let data = DataDir::open(&cli.data_dir).context("opening the data folder")?;
-    let ready = setup(&cli, &data)?;
+    let interrupt = Interrupt::install()?;
+    let (root, origin) = match &cli.data_dir {
+        Some(dir) => (dir.clone(), "--data-dir"),
+        None => match vopre_env::load_saved_data_dir() {
+            Some(dir) => (dir, "saved in vopre.toml"),
+            None => (vopre_env::default_data_dir(), "default"),
+        },
+    };
+    let data = DataDir::open(&root)
+        .with_context(|| format!("opening the data folder {}", root.display()))?;
+    eprintln!("data: {} ({origin})", data.root().display());
+
+    let ready = setup(&cli, &data, &interrupt.cancel)?;
     if matches!(cli.command, Cmd::Setup) {
         println!("ready: {}", ready.env.dir.display());
         return Ok(());
     }
 
-    let session = Session::start(&ready, cli.language.into(), cli.verbose)?;
+    let session = Session::start(&ready, cli.language.into(), cli.verbose, &interrupt)?;
     let sidecar = &session.sidecar;
     match cli.command {
         Cmd::Setup => unreachable!(),
         Cmd::Info => {
-            let status = sidecar.call::<ModelsStatus>(&Empty {})?;
-            for (group, items) in status.sep_modes.iter().chain(&status.game_sizes) {
-                let marks: Vec<String> = items
-                    .iter()
-                    .map(|m| format!("{}{}", if m.installed { "✓ " } else { "✗ " }, m.id))
-                    .collect();
-                println!("  {group:<8} {}", marks.join(", "));
-            }
-            let shared: Vec<String> = status
-                .shared
-                .iter()
-                .map(|m| format!("{}{}", if m.installed { "✓ " } else { "✗ " }, m.id))
-                .collect();
-            println!("  shared   {}", shared.join(", "));
+            let catalog = sidecar.call::<ModelsCatalog>(&Empty {})?;
+            print_catalog(&data, &catalog);
         }
         Cmd::Models { sep, game } => {
-            let status = sidecar.call::<ModelsStatus>(&Empty {})?;
-            let items = status.missing_for(sep.into(), game.into());
-            if items.is_empty() {
+            let catalog = sidecar.call::<ModelsCatalog>(&Empty {})?;
+            // Downloads happen here, not in the sidecar: it can go.
+            sidecar.shutdown(Duration::from_secs(5));
+            let required = catalog.required(sep.into(), game.into());
+            if ensure_models(&data, &catalog, &required, cli.verbose, &interrupt.cancel)? {
+                println!("done");
+            } else {
                 println!(
                     "all models for {} / {} are installed",
                     SepMode::from(sep).as_str(),
                     GameSize::from(game).as_str()
                 );
-            } else {
-                println!("downloading: {}", items.join(", "));
-                let pending = sidecar.request::<ModelsDownload>(&ModelsDownloadParams { items })?;
-                session.track(pending.id());
-                pending.wait()?;
-                println!("done");
             }
+            return Ok(());
         }
         Cmd::Songs => {
             for song in sidecar.call::<SongsList>(&Empty {})?.songs {
@@ -227,6 +235,11 @@ fn run(cli: Cli) -> Result<()> {
                 (_, _, Some(s)) => Source::Song(s),
                 _ => bail!("give --file, --url or --song"),
             };
+            // Like the app: fetch what this job needs first, so it doesn't fail halfway.
+            let catalog = sidecar.call::<ModelsCatalog>(&Empty {})?;
+            let required = catalog.required(sep.into(), game.into());
+            ensure_models(&data, &catalog, &required, cli.verbose, &interrupt.cancel)?;
+
             let params = JobRunParams {
                 source,
                 sep_mode: sep.into(),
@@ -239,7 +252,7 @@ fn run(cli: Cli) -> Result<()> {
             };
             let started = Instant::now();
             let pending = sidecar.request::<JobRun>(&params)?;
-            session.track(pending.id());
+            interrupt.track(pending.id());
             match pending.wait() {
                 Ok(result) => {
                     println!(
@@ -257,6 +270,14 @@ fn run(cli: Cli) -> Result<()> {
                     );
                 }
                 Err(err) => {
+                    if let Some(missing) = err.models_missing() {
+                        bail!(
+                            "the engine is missing models: {}\n  download them with: vopre-cli models --sep {} --game {}",
+                            missing.join(", "),
+                            SepMode::from(sep).as_str(),
+                            GameSize::from(game).as_str()
+                        );
+                    }
                     if let Some(tb) = err.traceback() {
                         eprintln!("{tb}");
                     }
@@ -269,7 +290,53 @@ fn run(cli: Cli) -> Result<()> {
     Ok(())
 }
 
-fn setup(cli: &Cli, data: &DataDir) -> Result<Ready> {
+fn print_catalog(data: &DataDir, catalog: &ModelCatalog) {
+    let line = |ids: &[String]| {
+        let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+        let missing = vopre_env::missing_models(data, catalog, &refs);
+        refs.iter()
+            .map(|id| {
+                let mark = if missing.contains(id) { "✗" } else { "✓" };
+                format!("{mark} {id}")
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    for (group, ids) in catalog.sep_modes.iter().chain(&catalog.game_sizes) {
+        println!("  {group:<8} {}", line(ids));
+    }
+    println!("  shared   {}", line(&catalog.shared));
+}
+
+/// Download whichever of `ids` are missing. Returns whether anything was downloaded.
+fn ensure_models(
+    data: &DataDir,
+    catalog: &ModelCatalog,
+    ids: &[&str],
+    verbose: bool,
+    cancel: &CancelToken,
+) -> Result<bool> {
+    let missing = vopre_env::missing_models(data, catalog, ids);
+    if missing.is_empty() {
+        return Ok(false);
+    }
+    eprintln!(
+        "» Downloading {} model(s), about {} MB: {}",
+        missing.len(),
+        vopre_env::download_size_mb(catalog, &missing),
+        missing.join(", ")
+    );
+    vopre_env::download_models(
+        data,
+        catalog,
+        &missing,
+        cancel,
+        &mut progress_printer(verbose),
+    )?;
+    Ok(true)
+}
+
+fn setup(cli: &Cli, data: &DataDir, cancel: &CancelToken) -> Result<Ready> {
     let (variant, reason) = match cli.variant {
         VariantArg::Auto => Variant::detect(),
         VariantArg::Cpu => (Variant::Cpu, "chosen".into()),
@@ -283,70 +350,114 @@ fn setup(cli: &Cli, data: &DataDir) -> Result<Ready> {
     } else {
         SourceMode::Embedded
     };
-    eprintln!(
-        "data: {}  variant: {} ({reason})",
-        data.root().display(),
-        variant.extra()
-    );
-    let mut last_pct = None;
-    let mut progress = |p: Progress| match p {
+    eprintln!("variant: {} ({reason})", variant.extra());
+    let started = Instant::now();
+    let ready = vopre_env::ensure_ready(
+        data,
+        &mode,
+        variant,
+        cancel,
+        &mut progress_printer(cli.verbose),
+    )?;
+    log::info!("setup checked in {:?}", started.elapsed());
+    Ok(ready)
+}
+
+/// Prints setup and download progress on stderr.
+fn progress_printer(verbose: bool) -> impl FnMut(Progress) {
+    let mut last = (String::new(), None);
+    move |p| match p {
         Progress::Step(s) => eprintln!("» {s}"),
         Progress::Download { what, done, total } if total > 0 => {
             let pct = done * 100 / total;
-            if last_pct != Some(pct) {
-                last_pct = Some(pct);
+            if last != (what.clone(), Some(pct)) {
+                last = (what.clone(), Some(pct));
                 eprint!(
                     "\r  {what}: {pct:3}% of {:.1} MB",
                     total as f64 / 1_048_576.0
                 );
-                if done == total {
+                if done >= total {
                     eprintln!();
                 }
             }
         }
-        Progress::Download { .. } => {}
+        Progress::Download { what, done, .. } => {
+            eprint!("\r  {what}: {:.1} MB", done as f64 / 1_048_576.0);
+        }
         Progress::Log(line) => {
-            if cli.verbose || !line.starts_with(' ') {
+            if verbose || !line.starts_with(' ') {
                 eprintln!("  uv: {line}");
             }
         }
-    };
-    let started = Instant::now();
-    let ready = vopre_env::ensure_ready(data, &mode, variant, &mut progress)?;
-    log::info!("setup checked in {:?}", started.elapsed());
-    Ok(ready)
+    }
+}
+
+/// The running sidecar and the request Ctrl+C should cancel.
+type Target = (Option<Arc<Sidecar>>, Option<RequestId>);
+
+/// What Ctrl+C acts on: the cancel token of setup/downloads, and the running sidecar request.
+struct Interrupt {
+    cancel: CancelToken,
+    target: Arc<Mutex<Target>>,
+}
+
+impl Interrupt {
+    fn install() -> Result<Self> {
+        let cancel = CancelToken::new();
+        let target: Arc<Mutex<Target>> = Arc::default();
+        let presses = AtomicU32::new(0);
+        let (token, tgt) = (cancel.clone(), target.clone());
+        ctrlc::set_handler(move || {
+            let (sidecar, request) = tgt.lock().unwrap().clone();
+            if presses.fetch_add(1, Ordering::SeqCst) == 0 {
+                token.cancel();
+                match (&sidecar, request) {
+                    (Some(sc), Some(id)) => {
+                        eprintln!(
+                            "\ncancelling after the current step… (Ctrl+C again to stop now)"
+                        );
+                        let _ = sc.cancel(id);
+                    }
+                    _ => eprintln!("\ncancelling… (Ctrl+C again to quit now)"),
+                }
+                return;
+            }
+            eprintln!("\nstopping");
+            if let Some(sc) = sidecar {
+                sc.kill();
+            }
+            std::process::exit(130);
+        })?;
+        Ok(Self { cancel, target })
+    }
+
+    fn set_sidecar(&self, sidecar: Arc<Sidecar>) {
+        self.target.lock().unwrap().0 = Some(sidecar);
+    }
+
+    /// Let Ctrl+C cancel this request.
+    fn track(&self, id: RequestId) {
+        self.target.lock().unwrap().1 = Some(id);
+    }
 }
 
 /// A running sidecar plus the thread that prints its events.
 struct Session {
     sidecar: Arc<Sidecar>,
-    current: Arc<Mutex<Option<RequestId>>>,
 }
 
 impl Session {
-    fn start(ready: &Ready, language: Language, verbose: bool) -> Result<Self> {
+    fn start(
+        ready: &Ready,
+        language: Language,
+        verbose: bool,
+        interrupt: &Interrupt,
+    ) -> Result<Self> {
         let started = Instant::now();
         let (sidecar, events) = Sidecar::spawn(ready.sidecar_command())?;
         let sidecar = Arc::new(sidecar);
+        interrupt.set_sidecar(sidecar.clone());
         std::thread::spawn(move || print_events(events, verbose));
-
-        let current: Arc<Mutex<Option<RequestId>>> = Arc::default();
-        let (sc, cur) = (sidecar.clone(), current.clone());
-        let mut presses = 0;
-        ctrlc::set_handler(move || {
-            presses += 1;
-            match (*cur.lock().unwrap(), presses) {
-                (Some(id), 1) => {
-                    eprintln!("\ncancelling after the current step… (Ctrl+C again to stop now)");
-                    let _ = sc.cancel(id);
-                }
-                _ => {
-                    eprintln!("\nstopping the sidecar");
-                    sc.kill();
-                    std::process::exit(130);
-                }
-            }
-        })?;
 
         eprintln!("» Starting the engine (pid {})", sidecar.pid());
         let info = sidecar
@@ -365,35 +476,18 @@ impl Session {
             started.elapsed().as_secs_f64(),
             info.load_seconds
         );
-        Ok(Self { sidecar, current })
-    }
-
-    /// Let Ctrl+C cancel this request.
-    fn track(&self, id: RequestId) {
-        *self.current.lock().unwrap() = Some(id);
+        Ok(Self { sidecar })
     }
 }
 
 fn print_events(events: flume::Receiver<Event>, verbose: bool) {
     let mut last_stage = None;
-    let mut last_item = (None, 0u64);
     for event in events {
         match event {
             Event::Notification(Notification::JobProgress(p)) => {
                 if last_stage != Some(p.stage) {
                     last_stage = Some(p.stage);
                     println!("[{:3.0}%] {}", p.fraction * 100.0, stage_label(p.stage));
-                }
-            }
-            Event::Notification(Notification::ModelsProgress(p)) if p.total > 0 => {
-                let pct = p.done * 100 / p.total;
-                if last_item.0 != p.item || pct >= last_item.1 + 10 || p.done == p.total {
-                    last_item = (p.item.clone(), pct);
-                    println!(
-                        "  {}: {pct}% of {:.0} MB",
-                        p.item.unwrap_or_default(),
-                        p.total as f64 / 1_048_576.0
-                    );
                 }
             }
             Event::Notification(_) => {}
@@ -412,7 +506,7 @@ fn print_events(events: flume::Receiver<Event>, verbose: bool) {
     }
 }
 
-/// The app will localize these and rotate the playful messages from assets/i18n.
+/// English only; the app localizes these in `crates/vopre-app/locales/progress.yml`.
 fn stage_label(stage: Stage) -> &'static str {
     match stage {
         Stage::ProbeSource => "Reading the source",

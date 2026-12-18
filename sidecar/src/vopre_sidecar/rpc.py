@@ -3,7 +3,7 @@ Minimal JSON-RPC 2.0 over stdio, one JSON object per line (UTF-8).
 
 - Requests run on a small thread pool, so a light call (ping, songs.list) is not stuck
   behind a long job.
-- Methods marked `exclusive` (GPU jobs, downloads) run one at a time. A second one gets a
+- Methods marked `exclusive` (GPU jobs) run one at a time. A second one gets a
   BUSY error right away instead of waiting in a queue the user can't see.
 - `$/cancel` {"id": <request id>} sets that request's cancel event. Handlers check it between steps.
 - The process exits when stdin closes, so the sidecar never outlives the app.
@@ -29,6 +29,7 @@ INTERNAL_ERROR = -32603
 # Application codes (the same numbers LSP uses where one exists)
 BUSY = -32001
 NOT_INITIALIZED = -32002
+MODELS_MISSING = -32003
 REQUEST_CANCELLED = -32800
 
 

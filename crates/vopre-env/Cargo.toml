@@ -9,13 +9,20 @@ repository.workspace = true
 flate2 = "1.1.11"
 hex = "0.4.3"
 log = "0.4.35"
+serde = { version = "1.0.230", features = ["derive"] }
 sha2 = "0.11.3"
 tar = "0.4.47"
 thiserror = "2.0.21"
+toml = "1.2.3"
 ureq = "3.6.0"
+vopre-protocol = { version = "0.1.0", path = "../vopre-protocol" }
 vopre-sidecar = { version = "0.1.0", path = "../vopre-sidecar" }
-zip = "9.10.0"
+# Only deflate is needed for the uv and FFmpeg zips (and avoids C codecs like zstd/bzip2).
+zip = { version = "9.10.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [build-dependencies]
 hex = "0.4.3"
 sha2 = "0.11.3"
+
+[dev-dependencies]
+tempfile = "3.27.0"
