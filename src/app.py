@@ -19,6 +19,8 @@ from datetime import datetime
 import json
 import os
 import shutil
+import subprocess
+import sys
 import webbrowser
 import tempfile
 import threading
@@ -29,7 +31,7 @@ from nicegui import app, run, ui
 from nicegui.native import find_open_port
 
 from audio_sep import (
-    analyze_harmonic_chroma,
+    analyze_harmonic_chroma_with_blocks,
     dereverb_stems_for_midi,
     prepare_source_wav,
     probe_source,
@@ -40,6 +42,7 @@ from beat_grid import (
     bpm_hint,
     compute_bar_padding,
     detect_tempo_grid,
+    tempo_alt_bpm,
     write_padded_wav,
 )
 from config import (
@@ -62,15 +65,20 @@ from update_check import DOWNLOAD_PAGE, REPO, check_for_update
 from version import __version__
 import model_download
 from midi_transcribe import transcribe_backing_vocal, transcribe_main_vocal
-from music_key import estimate_key
-from pack_export import fmt_bpm, resolve_midi_tempo, write_info_and_pack_zip
+from music_key import estimate_key, estimate_key_segments, format_key_modulations
+from pack_export import build_cover_pack_zip, fmt_bpm, resolve_midi_tempo, write_exports_and_info
 from progress_messages import PlayfulProgress, play_done_chime, report_stage
 from song_cache import (
     SongPaths,
+    delete_cached_song,
+    format_bytes,
+    get_song_disk_usage,
+    get_total_cache_usage,
     list_cached_songs,
     load_meta,
     migrate_legacy_layout,
     resolve_song_paths,
+    save_cached_audio,
     save_meta,
 )
 
@@ -124,7 +132,8 @@ def _separate_new_stems(paths, source_id, url, uploaded_audio, use_gpu, device_l
     mode_info = get_sep_mode_info(sep_mode)
     meta = {"source_id": source_id, "sep_quality": None}  # 分離到一半失敗時，下次會重新分離
     save_meta(paths, meta)
-    for stale in (paths.dry_main,):
+    for ext in (".flac", ".wav"):
+        stale = os.path.join(paths.cache_dir, f"02_Main_Vocal_dry{ext}")
         if os.path.exists(stale):
             os.remove(stale)
 
@@ -142,21 +151,20 @@ def _separate_new_stems(paths, source_id, url, uploaded_audio, use_gpu, device_l
 
 
 def _make_dry_stems(paths, temp_dir):
-    """主唱去混響（只給轉 MIDI 用），結果存進快取。和聲不做：去混響會把和聲當殘響削掉。"""
+    """主唱去混響（只給轉 MIDI 用），結果以無損 FLAC 存進快取。和聲不做：去混響會把和聲當殘響削掉。"""
     dry_main, = dereverb_stems_for_midi([paths.raw_main], temp_dir)
-    os.makedirs(paths.cache_dir, exist_ok=True)
-    shutil.copy2(dry_main, paths.dry_main)
+    save_cached_audio(dry_main, paths.dry_main_target)
 
 
 def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, mode_badge, cancel_event):
-    """從快取裡的原始分軌產出所有成品，回傳結果 dict（介面摘要、zip 路徑與重點數值）。"""
+    """從快取裡的原始分軌產出所有成品，回傳結果 dict（介面摘要、輸出路徑與重點數值）。"""
     meta = load_meta(paths)
 
     # 1. 只跟原始分軌有關的分析：算過就記在 meta.json，下次重做 MIDI 直接沿用
     with ThreadPoolExecutor(max_workers=1) as pool:
         chroma_job = None
-        if meta.get("inst_chroma") is None:
-            chroma_job = pool.submit(analyze_harmonic_chroma, paths.raw_inst)  # 純 CPU，和去混響同時跑
+        if meta.get("inst_chroma") is None or meta.get("inst_chroma_blocks") is None:
+            chroma_job = pool.submit(analyze_harmonic_chroma_with_blocks, paths.raw_inst)  # 純 CPU，和去混響同時跑
         if not paths.has_dry_stems():
             report_stage(progress, 0.60, "dereverb")
             _make_dry_stems(paths, temp_dir)
@@ -170,7 +178,7 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, mode_badge, c
             meta["tempo_analysis_version"] = TEMPO_ANALYSIS_VERSION
         if chroma_job is not None:
             report_stage(progress, 0.70, "analyze_key")
-            meta["inst_chroma"] = chroma_job.result()
+            meta["inst_chroma"], meta["inst_chroma_blocks"] = chroma_job.result()
 
     # 2. 決定 BPM 與前置空白，輸出補好空白的分軌
     bpm, bpm_source = resolve_midi_tempo(meta["bpm_detected"], settings.manual_bpm)
@@ -188,9 +196,11 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, mode_badge, c
     write_padded_wav(paths.raw_backing, backing_wav, pad_sec)
     _checkpoint(cancel_event, "分軌對齊")
 
-    # 3. 主唱 MIDI（先用伴奏估調性，讓轉譜在兩個半音間猶豫時優先選調內音）
+    # 3. 主唱 MIDI（先用伴奏估全曲調性與轉調區段，讓轉譜在半音間優先選該段調內音）
     report_stage(progress, 0.76, "main_midi")
     prelim_key = estimate_key(meta["inst_chroma"])
+    prelim_mod_segs = estimate_key_segments(meta.get("inst_chroma_blocks"), prelim_key, pad_sec=pad_sec)
+    prelim_scale_segs = [(s, e, k.scale_pitch_classes) for s, e, k in prelim_mod_segs]
     overlap_warnings = transcribe_main_vocal(
         dry_main,
         paths.main_mid,
@@ -198,15 +208,18 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, mode_badge, c
         backing_audio_path=backing_wav,
         use_gpu=use_gpu,
         scale_pitch_classes=prelim_key.scale_pitch_classes,
+        scale_segments=prelim_scale_segs,
         quantize_strength=settings.quantize_strength,
         game_model_size=settings.game_model_size,
     )
     key_info = estimate_key(meta["inst_chroma"], paths.main_mid)  # 再結合主唱音符確認一次
+    final_mod_segs = estimate_key_segments(meta.get("inst_chroma_blocks"), key_info, pad_sec=pad_sec)
+    final_scale_segs = [(s, e, k.scale_pitch_classes) for s, e, k in final_mod_segs]
     meta["key"] = key_info.label
     save_meta(paths, meta)
     _checkpoint(cancel_event, "主唱轉譜")
 
-    # 4. 和聲 MIDI
+    # 4. 和聲 MIDI（共用相同的轉調區段與節奏對齊強度）
     report_stage(progress, 0.86, "backing_midi")
     used_voices = transcribe_backing_vocal(
         backing_wav,
@@ -217,12 +230,14 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, mode_badge, c
         main_audio_path=dry_main,
         main_mid_path=paths.main_mid,
         scale_pitch_classes=key_info.scale_pitch_classes,
+        scale_segments=final_scale_segs,
+        quantize_strength=settings.quantize_strength,
     )
     _checkpoint(cancel_event, "和聲轉譜")
 
-    # 5. 匯出與打包
+    # 5. 匯出專案檔與歌曲資訊（ZIP 改為點擊下載時才打包，不佔用額外磁碟空間）
     report_stage(progress, 0.95, "pack_zip")
-    summary_md, zip_path = write_info_and_pack_zip(
+    summary_md, dawproject_path = write_exports_and_info(
         paths,
         paths.song_name,
         bpm=bpm,
@@ -234,16 +249,20 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, mode_badge, c
         overlap_warnings=overlap_warnings,
         export_formats=settings.export_formats,
         backing_voices_used=used_voices,
+        key_modulations=format_key_modulations(final_mod_segs),
     )
-    if cancel_event.is_set():  # 打包途中按了取消：不交付素材包
-        os.remove(zip_path)
+    if cancel_event.is_set():  # 匯出途中按了取消：不交付結果
         raise PipelineCancelled("DAW 打包")
     return {
         "song": paths.song_name,
+        "song_dir": paths.song_dir,
         "badge": mode_badge,
         "summary": summary_md,
-        "zip": zip_path,
+        "export_formats": list(settings.export_formats),
+        "dawproject": dawproject_path,
         "bpm": fmt_bpm(bpm),
+        "bpm_value": float(bpm),
+        "alt_tempo": tempo_alt_bpm(bpm),
         "key": key_info.label,
         "pad_sec": pad_sec,
         "voices": used_voices,
@@ -299,65 +318,129 @@ def run_midi_only_pipeline(song_name, settings, temp_dir, progress, cancel_event
 
 
 # ---------------------------------------------------------------------------
-# 處理任務狀態（全應用唯一；介面用計時器讀取，重新整理頁面也不會遺失）
+# 處理任務狀態與待處理佇列（全應用唯一；介面用計時器讀取，重新整理頁面也不會遺失）
 # ---------------------------------------------------------------------------
 class Job:
     def __init__(self):
-        self.lock = asyncio.Lock()  # 單一排隊名額：兩條流程共用，避免搶 GPU
+        self.lock = asyncio.Lock()  # 單一排隊名額：兩條流程與模型下載共用，避免搶 GPU
         self.cancel_event = threading.Event()
         self.run_id = 0
         self.phase = "idle"  # idle | running | done | cancelled | error
         self.progress = 0.0
         self.started = 0.0
         self.desc = ""
+        self.current_label = ""
         self.result = None
         self.message = ""  # 取消說明或錯誤摘要
         self.stem_urls = []
         self.temp_dir = None
+        self.queue = []
+        self.queue_rev = 0
+        self._next_qid = 0
+        self._worker_task = None
 
     def update(self, value, desc):
         self.progress = value
         self.desc = desc or ""
 
+    def next_qid(self):
+        self._next_qid += 1
+        return self._next_qid
+
 
 job = Job()
 
 
-async def start_job(task_name, pipeline, *args):
-    """執行一條流程。已有流程在跑時回傳 False。"""
-    if job.lock.locked():
-        return False
-    async with job.lock:
-        job.cancel_event.clear()
-        job.run_id += 1
-        job.started = time.monotonic()
-        job.phase, job.progress, job.desc = "running", 0.0, tr("正在準備...")
-        job.result, job.message, job.stem_urls = None, "", []
-        job.temp_dir = tempfile.mkdtemp()
+async def _run_one_job(item):
+    job.cancel_event.clear()
+    job.run_id += 1
+    job.started = time.monotonic()
+    job.current_label = item["label"]
+    job.phase, job.progress, job.desc = "running", 0.0, tr("正在準備...")
+    job.result, job.message, job.stem_urls = None, "", []
+    job.temp_dir = tempfile.mkdtemp()
 
-        def work():
-            with PlayfulProgress(job.update) as progress:
-                return pipeline(*args, job.temp_dir, progress, job.cancel_event)
+    def work():
+        with PlayfulProgress(job.update) as progress:
+            return item["pipeline"](*item["args"], job.temp_dir, progress, job.cancel_event)
 
-        try:
-            result = await run.io_bound(work)
-            if result is None:  # 程式正在關閉
-                return True
-            job.stem_urls = [
-                app.add_media_file(local_file=path, url_path=f"/stems/{os.getpid()}-{job.run_id}/{i}.wav")
-                for i, path in enumerate(result["stems"])
-            ]
-            job.result, job.progress, job.phase = result, 1.0, "done"
+    try:
+        result = await run.io_bound(work)
+        if result is None:  # 程式正在關閉
+            return
+        job.stem_urls = [
+            app.add_media_file(local_file=path, url_path=f"/stems/{os.getpid()}-{job.run_id}/{i}.wav")
+            for i, path in enumerate(result["stems"])
+        ]
+        job.result, job.progress, job.phase = result, 1.0, "done"
+        if not job.queue:
             play_done_chime()
-        except PipelineCancelled as exc:
-            job.message = tr("已於「{step}」步驟完成後停止；未產生素材包，已完成的分軌快取會保留。", step=tr(str(exc)))
-            job.phase = "cancelled"
-        except Exception:
-            job.message = _report_error(task_name)
-            job.phase = "error"
-        finally:
-            shutil.rmtree(job.temp_dir, ignore_errors=True)
+    except PipelineCancelled as exc:
+        job.message = tr("已於「{step}」步驟完成後停止；未產生素材包，已完成的分軌快取會保留。", step=tr(str(exc)))
+        job.phase = "cancelled"
+    except Exception:
+        job.message = _report_error(item["task_name"])
+        job.phase = "error"
+    finally:
+        job.current_label = ""
+        shutil.rmtree(job.temp_dir, ignore_errors=True)
+
+
+async def _drain_queue():
+    async with job.lock:
+        while job.queue:
+            item = job.queue.pop(0)
+            job.queue_rev += 1
+            await _run_one_job(item)
+            if job.phase == "cancelled":
+                clear_queue()
+                break  # 取消目前歌曲時一併清空剩餘佇列，避免之後意外續跑
+
+
+def enqueue_job(label, task_name, pipeline, *args):
+    """加入處理佇列；目前閒置時立即啟動，忙碌時排隊等待。回傳 True 代表已排入佇列而非立即開始。"""
+    was_busy = job.lock.locked() or (job._worker_task is not None and not job._worker_task.done())
+    job.queue.append({
+        "id": job.next_qid(),
+        "label": label,
+        "task_name": task_name,
+        "pipeline": pipeline,
+        "args": args,
+    })
+    job.queue_rev += 1
+    if not was_busy:
+        job._worker_task = asyncio.create_task(_drain_queue())
+        return False
     return True
+
+
+def remove_queued_job(qid):
+    before = len(job.queue)
+    job.queue = [item for item in job.queue if item["id"] != qid]
+    if len(job.queue) != before:
+        job.queue_rev += 1
+
+
+def clear_queue():
+    if job.queue:
+        job.queue.clear()
+        job.queue_rev += 1
+
+
+def _open_folder(path):
+    """在系統檔案管理員中開啟資料夾。"""
+    if not path or not os.path.isdir(path):
+        return False
+    try:
+        if sys.platform == "win32":
+            os.startfile(path)
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", path])
+        else:
+            subprocess.Popen(["xdg-open", path])
+        return True
+    except OSError:
+        return False
 
 
 # ---------------------------------------------------------------------------
@@ -462,7 +545,7 @@ def index_page():
                 ui.label(tr("作者：resin0000")).classes("text-sm")
                 ui.label(tr("開源軟體，採用 GPL-3.0 授權。")).classes("text-sm")
                 ui.label(tr("AI 模型與第三方元件依各自作者的條款。")).classes("text-sm opacity-70")
-                for label, url in ((tr("原始碼"), REPO_URL), (tr("模型與第三方元件"), f"{REPO_URL}/blob/main/THIRD_PARTY_NOTICES.md")):
+                for label, url in ((tr("原始碼"), REPO_URL), (tr("模型與第三方元件"), f"{REPO_URL}/blob/HEAD/THIRD_PARTY_NOTICES.md")):
                     ui.button(label, icon="open_in_new", color=None, on_click=lambda u=url: webbrowser.open(u)).props("flat no-caps").classes("ec-btn-secondary w-full")
                 with ui.row().classes("w-full justify-end"):
                     ui.button(tr("關閉"), color=None, on_click=about.close).props("unelevated no-caps").classes("ec-btn-primary ec-dialog-btn")
@@ -532,8 +615,14 @@ def index_page():
                         songs = list_cached_songs()
                         song_select = ui.select(songs, value=songs[0] if songs else None, label=tr("選擇曲目")) \
                             .props("outlined dense").classes("w-full")
-                        refresh_btn = ui.button(tr("重新整理"), icon="refresh", color=None) \
-                            .props("flat no-caps").classes("ec-btn-secondary")
+                        cache_size_label = ui.label().classes("ec-mono text-xs opacity-70")
+                        with ui.row().classes("w-full gap-1.5 no-wrap"):
+                            refresh_btn = ui.button(tr("重新整理"), icon="refresh", color=None) \
+                                .props("flat dense no-caps").classes("ec-btn-secondary flex-1 text-xs")
+                            open_cached_btn = ui.button(tr("開啟資料夾"), icon="folder_open", color=None) \
+                                .props("flat dense no-caps").classes("ec-btn-secondary flex-1 text-xs")
+                            delete_cached_btn = ui.button(tr("刪除快取"), icon="delete_outline", color=None) \
+                                .props("flat dense no-caps").classes("ec-btn-danger-outline flex-1 text-xs")
                         ui.label(tr("不重新分軌，只重做 MIDI")).classes("ec-hint")
 
                 def show_panel(event):
@@ -627,6 +716,10 @@ def index_page():
                         .style("color: var(--ec-warn)")
                     cancel_btn = ui.button(tr("取消處理"), icon="stop_circle", color=None) \
                         .props("outline no-caps").classes("ec-btn-danger-outline w-full")
+                    with ui.column().classes("ec-subcard w-full px-3 py-2 gap-1") as queue_box:
+                        queue_header = ui.label().classes("text-xs font-bold")
+                        queue_list = ui.column().classes("w-full gap-1")
+                    queue_box.set_visibility(False)
 
                 with ui.column().classes("ec-subcard w-full p-4 gap-1") as cancelled_box:
                     ui.label(tr("已取消處理")).classes("text-sm font-bold")
@@ -643,11 +736,20 @@ def index_page():
                             with ui.column().classes("ec-kpi p-1.5 gap-0 min-w-0"):
                                 ui.label(tr(name)).classes("ec-kpi-label")
                                 kpis[name] = ui.label().classes("ec-kpi-val w-full")
+                    alt_bpm_btn = ui.button(color=None, icon="speed") \
+                        .props("flat dense no-caps").classes("ec-btn-secondary w-full text-xs")
+                    alt_bpm_btn.set_visibility(False)
                     summary_md = ui.markdown().classes("ec-summary w-full")
-                    _section(tr("三軌試聽 · 單軌切換"))
+                    _section(tr("三軌試聽 · 同步切換"))
                     players = ui.column().classes("w-full gap-1")
-                    download_btn = ui.button(tr("下載素材包 (.zip)"), icon="download", color=None) \
-                        .props("unelevated no-caps").classes("ec-btn-primary w-full")
+                    with ui.row().classes("w-full gap-2 no-wrap"):
+                        open_result_btn = ui.button(tr("開啟資料夾"), icon="folder_open", color=None) \
+                            .props("unelevated no-caps").classes("ec-btn-primary flex-1")
+                        download_btn = ui.button(tr("下載素材包 (.zip)"), icon="download", color=None) \
+                            .props("flat no-caps").classes("ec-btn-secondary flex-1")
+                    dawproject_btn = ui.button(tr("下載 .dawproject"), icon="download", color=None) \
+                        .props("flat dense no-caps").classes("ec-btn-secondary w-full text-xs")
+                    dawproject_btn.set_visibility(False)
 
     # ---------------- 模型下載 ----------------
     with ui.dialog().props("persistent") as dialog, ui.card().classes("ec-card w-96 p-4 gap-3"):
@@ -657,14 +759,23 @@ def index_page():
         with ui.row().classes("w-full justify-end gap-2"):
             dialog_cancel = ui.button(tr("取消"), color=None).props("flat no-caps").classes("ec-btn-secondary ec-dialog-btn")
             dialog_ok = ui.button(tr("安裝"), color=None).props("unelevated no-caps").classes("ec-btn-primary ec-dialog-btn")
-    download = {"files": [], "running": False, "cancel": threading.Event(), "done": (0, 0)}
+    download = {"files": [], "running": False, "cancel": threading.Event(), "done": (0, 0), "revert": None}
 
     def refresh_model_tags():
         sep_radio.mark_missing(lambda key: bool(model_download.missing_files(sep_mode=key)))
         game_radio.mark_missing(lambda key: bool(model_download.missing_files(game_size=key)))
 
-    def ask_download(files):
+    def revert_radio_if_needed():
+        revert = download.get("revert")
+        if revert is not None:
+            radio, previous = revert
+            download["revert"] = None
+            if previous != radio.value:
+                radio.select(previous)
+
+    def ask_download(files, revert=None):
         download["files"] = files
+        download["revert"] = revert
         dialog_title.text = tr("需要下載")
         dialog_text.text = tr("需要下載約 {size}，要現在安裝嗎？", size=model_download.format_size(files))
         dialog_bar.set_visibility(False)
@@ -694,6 +805,7 @@ def index_page():
         download["running"] = False
         refresh_model_tags()
         if download["cancel"].is_set():
+            revert_radio_if_needed()
             dialog.close()
         elif failed:
             download["files"] = model_download.still_missing(download["files"])
@@ -703,6 +815,7 @@ def index_page():
             dialog_ok.text = tr("重試")
             dialog_ok.set_visibility(True)
         else:
+            download["revert"] = None
             dialog.close()
             ui.notify(tr("安裝完成"), type="positive")
 
@@ -712,6 +825,7 @@ def index_page():
             dialog_text.text = tr("正在取消…")
         else:
             download["cancel"].set()
+            revert_radio_if_needed()
             dialog.close()
 
     def show_download_progress():
@@ -724,7 +838,7 @@ def index_page():
         key = "sep_mode" if radio is sep_radio else "game_size"
         files = model_download.missing_files(**{key: radio.value})
         if files:
-            ask_download(files)
+            ask_download(files, revert=(radio, previous))
 
     def ready_to_run(sep_mode):
         """缺模型時先詢問安裝，回傳 False。"""
@@ -732,6 +846,16 @@ def index_page():
         if files:
             ask_download(files)
         return not files
+
+    # ---------------- 刪除快取確認 ----------------
+    with ui.dialog() as delete_dialog, ui.card().classes("ec-card w-96 p-4 gap-3"):
+        ui.label(tr("刪除快取")).classes("text-base font-bold")
+        delete_dialog_text = ui.label().classes("text-sm break-all")
+        with ui.row().classes("w-full justify-end gap-2"):
+            ui.button(tr("取消"), color=None, on_click=delete_dialog.close) \
+                .props("flat no-caps").classes("ec-btn-secondary ec-dialog-btn")
+            delete_confirm_btn = ui.button(tr("確認刪除"), color=None) \
+                .props("outline no-caps").classes("ec-btn-danger-outline ec-dialog-btn")
 
     dialog_ok.on_click(install)
     dialog_cancel.on_click(cancel_download)
@@ -753,10 +877,47 @@ def index_page():
         upload_label.text = tr("尚未選擇本機音檔")
         clear_upload_btn.set_visibility(False)
 
+    def refresh_cache_info():
+        total = format_bytes(get_total_cache_usage())
+        if song_select.value:
+            song_sz = format_bytes(get_song_disk_usage(song_select.value))
+            cache_size_label.text = tr("此曲 {song} · 快取總計 {total}", song=song_sz, total=total)
+        else:
+            cache_size_label.text = tr("快取總計 {total}", total=total)
+        has_song = bool(song_select.value)
+        open_cached_btn.set_enabled(has_song)
+        delete_cached_btn.set_enabled(has_song)
+
     def refresh_songs(selected=None):
         choices = list_cached_songs()
         value = selected if selected in choices else (choices[0] if choices else None)
         song_select.set_options(choices, value=value)
+        refresh_cache_info()
+
+    song_select.on_value_change(lambda _: refresh_cache_info())
+    refresh_cache_info()
+
+    def ask_delete_cached():
+        target = song_select.value
+        if not target:
+            return
+        if (job.phase == "running" and target == job.current_label) or any(q["label"] == target for q in job.queue):
+            ui.notify(tr("這首歌正在處理或排隊中，無法刪除"), type="warning")
+            return
+        size_str = format_bytes(get_song_disk_usage(target))
+        delete_dialog_text.text = tr("確定要刪除「{song}」的所有輸出檔與分軌快取（{size}）嗎？", song=target, size=size_str)
+        delete_dialog.open()
+
+    def confirm_delete_cached():
+        target = song_select.value
+        delete_dialog.close()
+        if not target:
+            return
+        if delete_cached_song(target):
+            ui.notify(tr("已刪除：{song}", song=target), type="positive")
+            refresh_songs()
+
+    delete_confirm_btn.on_click(confirm_delete_cached)
 
     def current_settings():
         return MidiSettings(
@@ -768,34 +929,88 @@ def index_page():
             export_formats=[key for key, box in format_boxes.items() if box.value],
         )
 
-    async def launch(task_name, pipeline, *args):
-        if not await start_job(task_name, pipeline, *args):
-            ui.notify(tr("目前已有處理流程執行中"), type="warning")
+    def submit_job(label, task_name, pipeline, *args):
+        queued = enqueue_job(label, task_name, pipeline, *args)
+        if queued:
+            ui.notify(tr("已加入佇列：{label}", label=label), type="positive")
+        return queued
 
     async def run_all():
         url = (url_input.value or "").strip()
+        up_path = upload["path"]
+        if not url and not up_path:
+            ui.notify(tr("請輸入 YouTube 網址或上傳本地音訊檔案！"), type="warning")
+            return
         if not ready_to_run(sep_radio.value):
             return
-        await launch("處理", run_full_pipeline, url, upload["path"], sep_radio.value, reuse_in.value, current_settings())
+        label = os.path.basename(up_path) if up_path else url
+        queued = submit_job(label, "處理", run_full_pipeline, url, up_path, sep_radio.value, reuse_in.value, current_settings())
+        if queued:  # 排隊中就清空輸入欄，方便連續貼下一首
+            url_input.value = ""
+            clear_upload()
 
-    async def rerun_midi():
-        if not song_select.value:
+    async def rerun_midi(song_override=None, bpm_override=None):
+        song_name = song_override or song_select.value
+        if not song_name:
             ui.notify(tr("請先選擇一首已處理的歌曲"), type="warning")
             return
         if not ready_to_run(None):
             return
-        await launch("重做 MIDI", run_midi_only_pipeline, song_select.value, current_settings())
+        settings = current_settings()
+        if bpm_override is not None:
+            bpm_in.value = bpm_override
+            settings.manual_bpm = float(bpm_override)
+        submit_job(song_name, "重做 MIDI", run_midi_only_pipeline, song_name, settings)
+
+    async def download_zip():
+        res = job.result
+        if not res:
+            return
+        download_btn.set_enabled(False)
+        download_btn.text = tr("正在打包…")
+        try:
+            zip_path = await run.io_bound(
+                build_cover_pack_zip, SongPaths(res["song"]), res["song"], res.get("export_formats"),
+            )
+            ui.download.file(zip_path)
+            refresh_cache_info()
+        finally:
+            download_btn.text = tr("下載素材包 (.zip)")
+            download_btn.set_enabled(True)
+
+    async def apply_alt_bpm():
+        res = job.result
+        if not res or not res.get("alt_tempo") or res["alt_tempo"][1] is None:
+            return
+        _, alt_val = res["alt_tempo"]
+        await rerun_midi(song_override=res["song"], bpm_override=alt_val)
 
     uploader.on_upload(on_upload)
     clear_upload_btn.on_click(clear_upload)
     refresh_btn.on_click(lambda: refresh_songs(song_select.value))
+    open_cached_btn.on_click(lambda: _open_folder(SongPaths(song_select.value).song_dir) if song_select.value else None)
+    delete_cached_btn.on_click(ask_delete_cached)
     run_all_btn.on_click(run_all)
-    rerun_btn.on_click(rerun_midi)
+    rerun_btn.on_click(lambda: rerun_midi())
     cancel_btn.on_click(lambda: job.cancel_event.set())
-    download_btn.on_click(lambda: ui.download.file(job.result["zip"]) if job.result else None)
+    open_result_btn.on_click(lambda: _open_folder(job.result["song_dir"]) if job.result else None)
+    download_btn.on_click(download_zip)
+    dawproject_btn.on_click(lambda: ui.download.file(job.result["dawproject"]) if (job.result and job.result.get("dawproject")) else None)
+    alt_bpm_btn.on_click(apply_alt_bpm)
 
     # ---------------- 畫面同步 ----------------
-    shown = {"state": None}
+    shown = {"state": None, "queue_rev": -1}
+
+    SYNC_PLAY_JS = (
+        "(e) => {"
+        "  const others = Array.from(document.querySelectorAll('audio')).filter(a => a !== e.target);"
+        "  const active = others.find(a => !a.paused);"
+        "  if (active && Number.isFinite(active.currentTime)) {"
+        "    try { e.target.currentTime = Math.min(active.currentTime, e.target.duration || active.currentTime); } catch (_) {}"
+        "  }"
+        "  others.forEach(a => a.pause());"
+        "}"
+    )
 
     def show_result():
         result = job.result
@@ -804,19 +1019,41 @@ def index_page():
         kpis["KEY"].text = result["key"].split(" (")[0]
         kpis["PAD"].text = f"+{result['pad_sec']:.2f}s"
         kpis["和聲"].text = tr("{count} 聲部", count=result["voices"])
+        kind, alt_val = result.get("alt_tempo") or (None, None)
+        if kind == "half":
+            alt_bpm_btn.text = tr("改用半速 {bpm} BPM 重做 MIDI", bpm=fmt_bpm(alt_val))
+            alt_bpm_btn.set_visibility(True)
+        elif kind == "double":
+            alt_bpm_btn.text = tr("改用倍速 {bpm} BPM 重做 MIDI", bpm=fmt_bpm(alt_val))
+            alt_bpm_btn.set_visibility(True)
+        else:
+            alt_bpm_btn.set_visibility(False)
+        dawproject_btn.set_visibility(bool(result.get("dawproject")))
         summary_md.content = result["summary"]
         with players:
             for name, url in zip(STEM_NAMES, job.stem_urls):
                 with ui.column().classes("ec-stem-row w-full gap-0"):
                     ui.label(tr(name)).classes("text-xs font-bold")
-                    # 開始播放某一軌時暫停其他軌
-                    ui.audio(url).on("play", js_handler="(e) => document.querySelectorAll('audio')"
-                                                        ".forEach(a => a !== e.target && a.pause())")
+                    ui.audio(url).on("play", js_handler=SYNC_PLAY_JS)
+
+    def render_queue():
+        queue_list.clear()
+        n_q = len(job.queue)
+        queue_box.set_visibility(n_q > 0)
+        if n_q == 0:
+            return
+        queue_header.text = tr("待處理佇列（{count}）", count=n_q)
+        with queue_list:
+            for idx, item in enumerate(job.queue, start=1):
+                with ui.row().classes("w-full items-center justify-between no-wrap gap-1"):
+                    ui.label(f"{idx}. {item['label']}").classes("text-xs truncate opacity-80")
+                    ui.button(icon="close", color=None, on_click=lambda q=item["id"]: remove_queued_job(q)) \
+                        .props("flat dense round size=xs")
 
     main_buttons = ((run_all_btn, "開始處理", "play_arrow"), (rerun_btn, "只重做 MIDI", "auto_fix_high"))
 
     def show_button(button, label, icon):
-        if job.phase == "running" and label != "處理中…":
+        if job.phase == "running" and label != "加入佇列":
             return  # 完成提示的計時器晚到時，不蓋掉新一輪的狀態
         if button.text == tr(label):
             return
@@ -842,6 +1079,10 @@ def index_page():
             cancel_notice.set_visibility(cancelling)
             cancel_btn.set_enabled(not cancelling)
 
+        if job.queue_rev != shown["queue_rev"]:
+            shown["queue_rev"] = job.queue_rev
+            render_queue()
+
         state = (job.run_id, job.phase)
         if state == shown["state"]:
             return
@@ -856,9 +1097,9 @@ def index_page():
         result_box.set_visibility(job.phase == "done")
         finished = job.phase == "done" and not first_render
         for button, label, icon in main_buttons:
-            button.set_enabled(not running)
+            button.set_enabled(True)
             if running:
-                show_button(button, "處理中…", "hourglass_top")
+                show_button(button, "加入佇列", "playlist_add")
             elif finished:
                 show_button(button, "處理完成", "check")
                 ui.timer(1.6, lambda b=button, t=label, i=icon: show_button(b, t, i), once=True)

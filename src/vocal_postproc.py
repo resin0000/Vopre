@@ -107,6 +107,15 @@ def _trim_unvoiced_edges(f0_track, start_t, end_t, pad_sec=0.015, min_dur=0.04):
     return new_s, new_e
 
 
+def scale_at_time(time_sec, default_scale, scale_segments=None):
+    """依音符所在時間取得對應的調內音級；有偵測到轉調區段時改用該段調性。"""
+    if scale_segments:
+        for seg_s, seg_e, seg_scale in scale_segments:
+            if seg_s <= time_sec < seg_e:
+                return seg_scale
+    return default_scale
+
+
 def _snap_pitch_to_scale(pitch_float, scale_pitch_classes):
     """
     整數音高直接回傳；有小數時，若上下兩個半音只有一個是調內音，就選調內音，
@@ -263,6 +272,7 @@ def refine_main_vocal_notes(
     backing_active_intervals=None,
     use_gpu=True,
     scale_pitch_classes=None,
+    scale_segments=None,
     bpm=None,
     quantize_strength=0.0,
 ):
@@ -319,6 +329,7 @@ def refine_main_vocal_notes(
 
         final_pitch = gp
         dropped = False
+        note_scale = scale_at_time(0.5 * (start_t + end_t), scale_pitch_classes, scale_segments)
 
         # 規則 1：雙 F0 共識修正（八度誤判 + 1~4 半音偏差）
         if sm is not None and fm is not None and sc >= 0.45 and sv >= 0.45 and fv >= 0.45:
@@ -339,9 +350,9 @@ def refine_main_vocal_notes(
                         if e_low < 0.02 * max(e_high, 1e-9) and e_3low < 0.35 * max(e_2high, 1e-9):
                             allow_fix = False
                 if allow_fix:
-                    final_pitch = _snap_pitch_to_scale(f0_cons, scale_pitch_classes)
+                    final_pitch = _snap_pitch_to_scale(f0_cons, note_scale)
             elif is_tight_semi:
-                final_pitch = _snap_pitch_to_scale(f0_cons, scale_pitch_classes)
+                final_pitch = _snap_pitch_to_scale(f0_cons, note_scale)
 
         # 規則 2：極端向下離群錯音救援
         both_confirm_gp = (
@@ -355,7 +366,7 @@ def refine_main_vocal_notes(
                 e_gp = _band_peak_energy(spec, freqs, gp)
                 e_ym = _band_peak_energy(spec, freqs, ym)
                 if e_ym >= 2.0 * max(e_gp, 1e-9) and (abs(ym - local_ctx) <= abs(gp - local_ctx) or e_ym >= 3.0 * max(e_gp, 1e-9)):
-                    final_pitch = _snap_pitch_to_scale(ym, scale_pitch_classes)
+                    final_pitch = _snap_pitch_to_scale(ym, note_scale)
 
         # 規則 3：孤立極低頻噴麥／雜音碎片剔除
         if final_pitch == gp and gp <= center_pitch - 15.0 and dur < 0.20:
@@ -367,8 +378,8 @@ def refine_main_vocal_notes(
                     dropped = True
 
         # 規則 4：沒被前面規則改過的音，也依調性吸附（GAME 原始音高是帶小數的）
-        if final_pitch == gp and scale_pitch_classes and not dropped:
-            final_pitch = _snap_pitch_to_scale(gp, scale_pitch_classes)
+        if final_pitch == gp and note_scale and not dropped:
+            final_pitch = _snap_pitch_to_scale(gp, note_scale)
 
         if not dropped:
             refined.extend(_split_on_rms_dips(y16, 16000, start_t, end_t, final_pitch))

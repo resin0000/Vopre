@@ -20,7 +20,7 @@ import soundfile as sf
 
 from config import BP_MODEL_PATH, MODEL_DIR, clear_memory
 from game_engine import DEFAULT_GAME_MODEL_SIZE, GameExtractor, normalize_game_size
-from vocal_postproc import note_in_intervals, refine_main_vocal_notes
+from vocal_postproc import note_in_intervals, quantize_notes_soft, refine_main_vocal_notes, scale_at_time
 
 ANALYSIS_SR = 16000
 
@@ -126,6 +126,7 @@ def transcribe_main_vocal(
     backing_audio_path=None,
     use_gpu=True,
     scale_pitch_classes=None,
+    scale_segments=None,
     quantize_strength=0.0,
     game_model_size=DEFAULT_GAME_MODEL_SIZE,
 ):
@@ -147,6 +148,7 @@ def transcribe_main_vocal(
                 backing_active_intervals=backing_intervals,
                 use_gpu=use_gpu,
                 scale_pitch_classes=scale_pitch_classes,
+                scale_segments=scale_segments,
                 bpm=midi_tempo,
                 quantize_strength=quantize_strength,
             )
@@ -242,21 +244,21 @@ def _filter_semitone_clashes(notes):
     return [n for idx, n in enumerate(notes) if idx not in dropped]
 
 
-def _filter_out_of_scale_weak_notes(notes, scale_pitch_classes):
+def _filter_out_of_scale_weak_notes(notes, scale_pitch_classes, scale_segments=None):
     """
-    調性輔助過濾：只踢掉「不在歌曲調內、且明顯偏弱又短」的疑似分離殘留雜音；
+    調性輔助過濾：只踢掉「不在該段調內、且明顯偏弱又短」的疑似分離殘留雜音；
     夠大聲或夠長的真實經過音／借用和弦／轉調音全數保留。
     """
-    if not notes or not scale_pitch_classes:
+    if not notes or (not scale_pitch_classes and not scale_segments):
         return notes
-    scale_set = set(scale_pitch_classes)
     median_vel = float(np.median([n.velocity for n in notes]))
     weak_vel = max(52.0, 0.60 * median_vel)
     very_weak_vel = max(46.0, 0.48 * median_vel)
     kept = []
     for n in notes:
         dur = n.end - n.start
-        if (n.pitch % 12) not in scale_set and (
+        scale_set = scale_at_time(0.5 * (n.start + n.end), scale_pitch_classes, scale_segments)
+        if scale_set and (n.pitch % 12) not in scale_set and (
             (n.velocity < weak_vel and dur < 0.25)
             or (n.velocity < very_weak_vel and dur < 0.45)
         ):
@@ -742,6 +744,8 @@ def transcribe_backing_vocal(
     main_mid_path=None,
     min_duration_sec=0.07,
     scale_pitch_classes=None,
+    scale_segments=None,
+    quantize_strength=0.0,
 ):
     """和聲多聲部轉譜，回傳實際輸出的聲部數（0 = 關閉或無和聲）。"""
     work_dir = tempfile.mkdtemp()
@@ -783,8 +787,8 @@ def transcribe_backing_vocal(
             )
         if main_audio_path and REMOVE_MAIN_BLEED:
             notes = _remove_main_vocal_bleed(notes, main_notes, audio_path, main_audio_path)
-        if scale_pitch_classes:
-            notes = _filter_out_of_scale_weak_notes(notes, scale_pitch_classes)
+        if scale_pitch_classes or scale_segments:
+            notes = _filter_out_of_scale_weak_notes(notes, scale_pitch_classes, scale_segments=scale_segments)
 
         # 3. 決定聲部數
         stereo_wide = _backing_is_wider_than_main(audio_path, notes, main_audio_path, main_notes)
@@ -808,8 +812,19 @@ def transcribe_backing_vocal(
             assign_notes_to_voices(notes, num_voices, note_pans=note_pans, use_pan=bool(stereo_wide or use_stereo),
                                    section_counts=section_counts)
         ):
+            ordered_voice = sorted(voice_notes, key=lambda n: n.start)
+            if quantize_strength and quantize_strength > 0 and midi_tempo and ordered_voice:
+                q_tuples = quantize_notes_soft(
+                    [(n.start, n.end, n.pitch) for n in ordered_voice],
+                    bpm=midi_tempo,
+                    strength=float(quantize_strength),
+                )
+                ordered_voice = [
+                    pretty_midi.Note(velocity=n.velocity, pitch=int(p), start=s, end=e)
+                    for n, (s, e, p) in zip(ordered_voice, q_tuples)
+                ]
             track = pretty_midi.Instrument(program=0, name=f"Backing_Voice_{idx + 1}")
-            track.notes = sorted(voice_notes, key=lambda n: n.start)
+            track.notes = ordered_voice
             tracks.append(track)
         _write_midi(tracks, out_mid_path, midi_tempo)
         return num_voices

@@ -71,6 +71,14 @@ def _vocal_pitch_histogram(vocal_mid_path):
     return hist
 
 
+def _key_score(profile, key_info):
+    templates = _KEY_TEMPLATES[key_info.is_major]
+    return float(np.mean([
+        np.corrcoef(profile, np.roll(template, key_info.tonic))[0, 1]
+        for template in templates
+    ]))
+
+
 def estimate_key(inst_chroma, vocal_mid_path=None):
     """結合伴奏色度與（可選的）主唱 MIDI 音符分布判斷調性，回傳 KeyInfo。"""
     profiles = []
@@ -81,17 +89,80 @@ def estimate_key(inst_chroma, vocal_mid_path=None):
     if not profiles:
         return KeyInfo()
 
-    def score(tonic, templates):
-        return float(np.mean([
-            np.corrcoef(profile, np.roll(template, tonic))[0, 1]
-            for profile in profiles
-            for template in templates
-        ]))
+    def score(key_info):
+        return float(np.mean([_key_score(profile, key_info) for profile in profiles]))
 
     candidates = [
-        (score(tonic, templates), KeyInfo(tonic, is_major))
+        (score(key_info), key_info)
         for tonic in range(12)
-        for is_major, templates in _KEY_TEMPLATES.items()
+        for is_major in (True, False)
+        for key_info in (KeyInfo(tonic, is_major),)
     ]
     _, best_key = max(candidates, key=lambda c: c[0])
     return best_key
+
+
+def estimate_key_segments(
+    chroma_blocks,
+    global_key,
+    block_sec=4.0,
+    pad_sec=0.0,
+    win_blocks=4,
+    min_run_blocks=3,
+    min_margin=0.12,
+    min_score=0.55,
+):
+    """
+    偵測歌曲中持續轉調的區段（例如最後副歌升半音／升全音），回傳 [(start_sec, end_sec, KeyInfo), ...]。
+    只回傳音階與全曲主調不同的穩定區段；時間已加上 pad_sec 以對齊輸出音檔與 MIDI。
+    """
+    if not chroma_blocks or global_key is None or not global_key.known or len(chroma_blocks) < min_run_blocks:
+        return []
+
+    arr = np.asarray(chroma_blocks, dtype=float)
+    n = len(arr)
+    g_scale = global_key.scale_pitch_classes
+    all_keys = [KeyInfo(t, is_major) for t in range(12) for is_major in (True, False)]
+    half = win_blocks // 2
+
+    labels = []
+    for i in range(n):
+        a = max(0, i - half)
+        b = min(n, a + win_blocks)
+        a = max(0, b - win_blocks)
+        prof = np.mean(arr[a:b], axis=0)
+        if float(np.std(prof)) <= 1e-9:
+            labels.append(global_key)
+            continue
+        g_sc = _key_score(prof, global_key)
+        best_sc, best_k = max(((_key_score(prof, k), k) for k in all_keys), key=lambda x: x[0])
+        if (
+            best_k.scale_pitch_classes != g_scale
+            and best_sc >= min_score
+            and best_sc >= g_sc + min_margin
+        ):
+            labels.append(best_k)
+        else:
+            labels.append(global_key)
+
+    runs = []
+    for i, k in enumerate(labels):
+        if runs and runs[-1][2].scale_pitch_classes == k.scale_pitch_classes:
+            runs[-1][1] = i + 1
+        else:
+            runs.append([i, i + 1, k])
+
+    segments = []
+    for a, b, k in runs:
+        if k.scale_pitch_classes != g_scale and (b - a) >= min_run_blocks:
+            segments.append((a * block_sec + pad_sec, b * block_sec + pad_sec, k))
+    return segments
+
+
+def format_key_modulations(segments):
+    """將轉調區段格式化成易讀文字，例如 ['2:44–3:20 Eb Minor']。"""
+    def mmss(sec):
+        t = max(0, int(round(sec)))
+        return f"{t // 60}:{t % 60:02d}"
+
+    return [f"{mmss(s)}–{mmss(e)} {k.label.split(' (')[0]}" for s, e, k in (segments or [])]

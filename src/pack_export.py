@@ -37,7 +37,33 @@ def _export_safely(label, func, *args, **kwargs):
         print(f"[警告] {label} 匯出略過：{exc}")
 
 
-def write_info_and_pack_zip(
+def build_cover_pack_zip(paths, song_title, export_formats=None):
+    """
+    打包素材包 ZIP（按需產生，避免不下載 ZIP 時也佔用硬碟空間）。
+    .dawproject 已內嵌三軌 WAV，另外提供獨立下載，不重複塞進 ZIP 讓體積翻倍。
+    """
+    fmt_set = set(export_formats if export_formats is not None else DEFAULT_EXPORT_FORMATS)
+    song_dir = paths.song_dir
+    info_txt_path = os.path.join(song_dir, "06_Song_Info.txt")
+    rpp_path = os.path.join(song_dir, f"{song_title}.rpp")
+    musicxml_path = os.path.join(song_dir, "07_Score_Melody.musicxml")
+    zip_path = os.path.join(song_dir, f"{song_title}_CoverPack.zip")
+
+    pack_files = [
+        paths.out_inst, paths.out_main, paths.out_backing,
+        paths.main_mid, paths.backing_mid, info_txt_path,
+    ]
+    for fmt, path in (("rpp", rpp_path), ("musicxml", musicxml_path)):
+        if fmt in fmt_set:
+            pack_files.append(path)
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        for f_path in pack_files:
+            if os.path.exists(f_path):
+                zf.write(f_path, arcname=os.path.basename(f_path))
+    return zip_path
+
+
+def write_exports_and_info(
     paths,
     song_title,
     bpm,
@@ -49,8 +75,9 @@ def write_info_and_pack_zip(
     overlap_warnings=None,
     export_formats=None,
     backing_voices_used=None,
+    key_modulations=None,
 ):
-    """產生所有匯出檔與 ZIP，回傳 (介面摘要 Markdown, zip 路徑)。"""
+    """產生各格式匯出檔與 06_Song_Info.txt，回傳 (介面摘要 Markdown, dawproject 路徑或 None)。"""
     fmt_set = set(export_formats if export_formats is not None else DEFAULT_EXPORT_FORMATS)
     song_dir = paths.song_dir
     info_txt_path = os.path.join(song_dir, "06_Song_Info.txt")
@@ -82,6 +109,8 @@ def write_info_and_pack_zip(
         f.write(tr("曲名：{value}", value=song_title) + "\n")
         f.write(f"BPM: {bpm_text}\n")
         f.write(tr("調性：{value}", value=key_info.label) + "\n")
+        if key_modulations:
+            f.write(tr("偵測到轉調區段：{value}", value=", ".join(key_modulations)) + "\n")
         f.write(tr("拍號：4/4（固定）") + "\n")
         f.write(tr("前置對齊空白：{value}", value=pad_text) + "\n")
         f.write(tr("  所有 WAV 與 MIDI 最前面都補了同樣長度的靜音，讓第一小節對齊 DAW 格線；") + "\n")
@@ -98,27 +127,42 @@ def write_info_and_pack_zip(
             if fmt in fmt_set and os.path.exists(path):
                 f.write(f"{tr(label)}: {os.path.basename(path)}\n")
 
-    zip_path = os.path.join(song_dir, f"{song_title}_CoverPack.zip")
-    pack_files = [
-        paths.out_inst, paths.out_main, paths.out_backing,
-        paths.main_mid, paths.backing_mid, info_txt_path,
-    ]
-    for fmt, path in (("dawproject", dawproject_path), ("rpp", rpp_path), ("musicxml", musicxml_path)):
-        if fmt in fmt_set:
-            pack_files.append(path)
-    with zipfile.ZipFile(zip_path, "w") as zf:
-        for f_path in pack_files:
-            if os.path.exists(f_path):
-                zf.write(f_path, arcname=os.path.basename(f_path))
-
     lines = [
         "### " + song_title + tr("（{value}）", value=mode_badge or tr("完成")),
         tr("- **調性**：{value}", value=key_info.label),
         tr("- **BPM**：{value}，固定 4/4 拍", value=bpm_text),
         tr("- **前置對齊空白**：{value}", value=pad_text),
     ]
+    if key_modulations:
+        lines.append(tr("- **偵測到轉調**：{value}", value=", ".join(key_modulations)))
     if backing_voices_used is not None:
         lines.append(tr("- **和聲聲部**：{count} 軌", count=backing_voices_used) if backing_voices_used > 0 else tr("- **和聲聲部**：無（0 軌）"))
     if overlap_warnings:
         lines.append(tr("- **疑似和聲混入主唱**：{value}", value=", ".join(overlap_warnings)))
-    return "\n".join(lines), zip_path
+    exported_daw = dawproject_path if ("dawproject" in fmt_set and os.path.exists(dawproject_path)) else None
+    return "\n".join(lines), exported_daw
+
+
+def write_info_and_pack_zip(
+    paths,
+    song_title,
+    bpm,
+    bpm_source,
+    bpm_hint,
+    key_info,
+    pad_sec,
+    mode_badge="",
+    overlap_warnings=None,
+    export_formats=None,
+    backing_voices_used=None,
+    key_modulations=None,
+):
+    """相容舊呼叫端：同時產出匯出檔與素材包 ZIP，回傳 (介面摘要 Markdown, zip 路徑)。"""
+    summary_md, _ = write_exports_and_info(
+        paths, song_title, bpm, bpm_source, bpm_hint, key_info, pad_sec,
+        mode_badge=mode_badge, overlap_warnings=overlap_warnings,
+        export_formats=export_formats, backing_voices_used=backing_voices_used,
+        key_modulations=key_modulations,
+    )
+    zip_path = build_cover_pack_zip(paths, song_title, export_formats=export_formats)
+    return summary_md, zip_path

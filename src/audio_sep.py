@@ -19,6 +19,7 @@ import yt_dlp
 from audio_separator.separator import Separator
 
 from config import (
+    APP_HOME,
     DEFAULT_SEP_MODE,
     DEREVERB_MODEL_NAME,
     HAS_TORCH,
@@ -27,6 +28,7 @@ from config import (
     get_sep_mode_info,
 )
 from progress_messages import report_stage
+from song_cache import save_cached_audio
 
 if HAS_TORCH:
     import torch
@@ -54,9 +56,11 @@ def _youtube_options(work_dir=None):
     if node_path:
         # deno 一起列出：電腦上的 Node 太舊時，yt-dlp 會改用安裝精靈附的 deno
         opts["js_runtimes"] = {"deno": {}, "node": {"path": node_path}}
-    local_cookies = os.path.join(os.getcwd(), "cookies.txt")
-    if os.path.exists(local_cookies):
-        opts["cookiefile"] = local_cookies
+    for base in (APP_HOME, os.getcwd()):
+        local_cookies = os.path.join(base, "cookies.txt")
+        if os.path.exists(local_cookies):
+            opts["cookiefile"] = local_cookies
+            break
     if work_dir:
         opts.update({
             "format": "bestaudio/best/best*[acodec!=none]",
@@ -141,7 +145,7 @@ def separate_three_stems(source_wav, temp_dir, paths, use_gpu=True, device_label
     sep1.load_model(model_filename=mode_info["stage1"])
     stage1_files = sep1.separate(source_wav)
     total_vocal_path = os.path.join(temp_dir, "total_vocals.wav")
-    shutil.move(_pick_output(stage1_files, temp_dir, "Instrumental"), paths.raw_inst)
+    save_cached_audio(_pick_output(stage1_files, temp_dir, "Instrumental"), paths.raw_inst_target)
     shutil.move(_pick_output(stage1_files, temp_dir, "Vocals"), total_vocal_path)
     del sep1
     clear_memory()
@@ -150,8 +154,8 @@ def separate_three_stems(source_wav, temp_dir, paths, use_gpu=True, device_label
     sep2 = Separator(output_dir=temp_dir, model_file_dir=MODEL_DIR, output_format="WAV", use_native_fp16=use_fp16)
     sep2.load_model(model_filename=mode_info["stage2"])
     stage2_files = sep2.separate(total_vocal_path)
-    shutil.move(_pick_output(stage2_files, temp_dir, "Vocals"), paths.raw_main)
-    shutil.move(_pick_output(stage2_files, temp_dir, "Instrumental"), paths.raw_backing)
+    save_cached_audio(_pick_output(stage2_files, temp_dir, "Vocals"), paths.raw_main_target)
+    save_cached_audio(_pick_output(stage2_files, temp_dir, "Instrumental"), paths.raw_backing_target)
     del sep2
     clear_memory()
 
@@ -204,14 +208,17 @@ def dereverb_stems_for_midi(wav_paths, temp_dir):
 # ---------------------------------------------------------------------------
 # 伴奏色度（調性判斷用）
 # ---------------------------------------------------------------------------
-def analyze_harmonic_chroma(inst_wav):
+CHROMA_BLOCK_SEC = 4.0
+
+
+def analyze_harmonic_chroma_with_blocks(inst_wav, block_sec=CHROMA_BLOCK_SEC):
     """
-    回傳伴奏的 12 維音級能量分布（加總為 1），無聲時回傳 None。
-    先估計整首的音準偏移（例如整體降了 20 cents），避免色度落在兩個半音之間。
+    同時回傳 (全曲 12 維音級能量分布, 每 block_sec 秒一段的 12 維音級序列)，
+    供全曲調性與轉調區段偵測共用；無聲時回傳 (None, [])。
     """
     y, sr = librosa.load(inst_wav, sr=22050, mono=True)
     if len(y) == 0 or float(np.max(np.abs(y))) < 1e-6:
-        return None
+        return None, []
 
     y_harm = librosa.effects.harmonic(y, margin=3.0)
     if float(np.max(np.abs(y_harm))) < 1e-6:
@@ -222,8 +229,35 @@ def analyze_harmonic_chroma(inst_wav):
     except Exception:
         tuning = 0.0
 
-    v_cens = np.sum(librosa.feature.chroma_cens(y=y_harm, sr=sr, tuning=tuning), axis=1)
-    v_cqt = np.sum(librosa.feature.chroma_cqt(y=y_harm, sr=sr, tuning=tuning), axis=1)
+    hop = 512
+    c_cens = librosa.feature.chroma_cens(y=y_harm, sr=sr, hop_length=hop, tuning=tuning)
+    c_cqt = librosa.feature.chroma_cqt(y=y_harm, sr=sr, hop_length=hop, tuning=tuning)
+
+    v_cens = np.sum(c_cens, axis=1)
+    v_cqt = np.sum(c_cqt, axis=1)
     v_cens = v_cens / (np.sum(v_cens) + 1e-9)
     v_cqt = v_cqt / (np.sum(v_cqt) + 1e-9)
-    return [float(v) for v in (0.65 * v_cens + 0.35 * v_cqt)]
+    global_chroma = [float(v) for v in (0.65 * v_cens + 0.35 * v_cqt)]
+
+    step_f = max(1, int(round(block_sec * sr / hop)))
+    n_f = min(c_cens.shape[1], c_cqt.shape[1])
+    blocks = []
+    for a in range(0, n_f, step_f):
+        b = min(n_f, a + step_f)
+        if b - a < max(1, step_f // 4):
+            continue
+        bc = np.sum(c_cens[:, a:b], axis=1)
+        bq = np.sum(c_cqt[:, a:b], axis=1)
+        tot_q = float(np.sum(bq))
+        if tot_q < 1e-6:
+            blocks.append([0.0] * 12)
+        else:
+            vec = 0.65 * bc / (np.sum(bc) + 1e-9) + 0.35 * bq / (tot_q + 1e-9)
+            blocks.append([round(float(v), 5) for v in vec])
+    return global_chroma, blocks
+
+
+def analyze_harmonic_chroma(inst_wav):
+    """回傳伴奏的 12 維音級能量分布（加總為 1），無聲時回傳 None。"""
+    global_chroma, _ = analyze_harmonic_chroma_with_blocks(inst_wav)
+    return global_chroma
