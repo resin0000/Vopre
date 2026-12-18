@@ -53,7 +53,7 @@ impl Engine {
 
     /// Model ids needed for these options that aren't installed yet.
     pub fn missing_for(&self, sep: SepMode, game: GameSize) -> Vec<String> {
-        let ids = self.catalog.required(sep, game);
+        let ids = self.catalog.required(sep, None, game);
         self.missing(&ids)
     }
 

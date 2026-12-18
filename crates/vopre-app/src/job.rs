@@ -304,7 +304,7 @@ impl JobView {
                 .collect()
         } else {
             catalog
-                .required(self.options.sep.into(), self.options.game.into())
+                .required(self.options.sep.into(), None, self.options.game.into())
                 .into_iter()
                 .map(str::to_string)
                 .collect()
@@ -417,6 +417,7 @@ impl JobView {
         JobRunParams {
             reuse_stem_cache: o.reuse_stems,
             sep_mode: o.sep.into(),
+            custom_sep: None,
             midi: MidiSettings {
                 game_model_size: o.game.into(),
                 auto_backing_voices: o.auto_harmony,

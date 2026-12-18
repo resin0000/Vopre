@@ -10,7 +10,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
 
 /// JSON-RPC error codes the sidecar uses.
 pub mod error_code {
@@ -190,15 +190,48 @@ pub struct ModelCatalog {
     pub game_sizes: BTreeMap<String, Vec<String>>,
     /// Model ids that are always needed (de-reverb, beat detection).
     pub shared: Vec<String>,
-    /// Model id → its files.
+    /// Model id → its files. Has every id used anywhere in the catalog, including every
+    /// key of [`Self::separators`].
     pub models: BTreeMap<String, ModelSpec>,
+    /// Every model the installed audio-separator can load (about 170), by model id (its
+    /// filename, e.g. `UVR_MDXNET_KARA_2.onnx`), for the model browser and the Custom
+    /// separation mode. Includes the ones the presets use.
+    #[serde(default)]
+    pub separators: BTreeMap<String, SeparatorInfo>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct ModelSpec {
     /// Approximate download size, for "about 1.2 GB" before the download starts.
+    /// 0 when unknown (most audio-separator models); see `vopre_env::model_sizes`.
     pub size_mb: u32,
     pub files: Vec<ModelFile>,
+}
+
+/// What audio-separator says about one of its models.
+#[derive(Debug, Clone, Deserialize)]
+pub struct SeparatorInfo {
+    /// Display name without the architecture prefix, e.g. `UVR-MDX-NET Karaoke 2`.
+    pub name: String,
+    /// audio-separator's architecture group: `VR`, `MDX`, `MDXC` (includes RoFormer) or `Demucs`.
+    pub arch: String,
+    /// Output stems, lower case (`vocals`, `instrumental`, `drums`, ...). Empty when
+    /// audio-separator's list doesn't say.
+    pub stems: Vec<String>,
+    /// Benchmark SDR (dB, higher is better) per stem, when audio-separator has scores.
+    pub sdr: BTreeMap<String, f64>,
+    /// The Custom-mode steps this model fits. Empty: download only, not for jobs.
+    pub steps: Vec<SepStep>,
+}
+
+/// A step of the two-step vocal separation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SepStep {
+    /// Step 1: song → vocals + instrumental.
+    Vocals,
+    /// Step 2: vocals → lead vocal + backing vocals (karaoke / BVE models).
+    Karaoke,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -213,21 +246,58 @@ pub struct ModelFile {
 }
 
 impl ModelCatalog {
-    /// Model ids needed for a separation quality and a transcription size, in download order.
-    pub fn required(&self, sep_mode: SepMode, game_size: GameSize) -> Vec<&str> {
-        let sep = self.sep_modes.get(sep_mode.as_str()).into_iter().flatten();
+    /// Model ids a job needs, in download order. `custom` is only read for
+    /// [`SepMode::Custom`]; Custom without it needs no separation models.
+    pub fn required<'a>(
+        &'a self,
+        sep_mode: SepMode,
+        custom: Option<&'a CustomSep>,
+        game_size: GameSize,
+    ) -> Vec<&'a str> {
+        let sep: Vec<&str> = match (sep_mode, custom) {
+            (SepMode::Custom, Some(c)) => vec![c.vocals.as_str(), c.karaoke.as_str()],
+            (SepMode::Custom, None) => Vec::new(),
+            _ => self
+                .sep_modes
+                .get(sep_mode.as_str())
+                .into_iter()
+                .flatten()
+                .map(String::as_str)
+                .collect(),
+        };
         let game = self
             .game_sizes
             .get(game_size.as_str())
             .into_iter()
-            .flatten();
+            .flatten()
+            .map(String::as_str);
+        let shared = self.shared.iter().map(String::as_str);
         let mut ids: Vec<&str> = Vec::new();
-        for id in sep.chain(game).chain(&self.shared) {
-            if !ids.contains(&id.as_str()) {
+        for id in sep.into_iter().chain(game).chain(shared) {
+            if !ids.contains(&id) {
                 ids.push(id);
             }
         }
         ids
+    }
+
+    /// Separator model ids that fit `step`, best benchmark first (models without a score last,
+    /// then by name).
+    pub fn separators_for(&self, step: SepStep) -> Vec<&str> {
+        let mut ids: Vec<(&str, &SeparatorInfo)> = self
+            .separators
+            .iter()
+            .filter(|(_, info)| info.steps.contains(&step))
+            .map(|(id, info)| (id.as_str(), info))
+            .collect();
+        let score = |info: &SeparatorInfo| info.sdr.get("vocals").copied();
+        ids.sort_by(|a, b| {
+            score(b.1)
+                .partial_cmp(&score(a.1))
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.1.name.cmp(&b.1.name))
+        });
+        ids.into_iter().map(|(id, _)| id).collect()
     }
 }
 
@@ -274,6 +344,8 @@ pub enum SepMode {
     #[default]
     Fast,
     Quality,
+    /// The user's own two models; [`JobRunParams::custom_sep`] says which.
+    Custom,
 }
 
 impl SepMode {
@@ -281,8 +353,18 @@ impl SepMode {
         match self {
             Self::Fast => "fast",
             Self::Quality => "quality",
+            Self::Custom => "custom",
         }
     }
+}
+
+/// The two models of [`SepMode::Custom`], by model id (keys of [`ModelCatalog::separators`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustomSep {
+    /// Step 1 model: song → vocals + instrumental.
+    pub vocals: String,
+    /// Step 2 model: vocals → lead + backing.
+    pub karaoke: String,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -340,7 +422,10 @@ impl Default for MidiSettings {
 pub struct JobRunParams {
     pub source: Source,
     pub sep_mode: SepMode,
-    /// Reuse cached stems when the same song was separated before with the same quality.
+    /// Required when `sep_mode` is Custom, otherwise left out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub custom_sep: Option<CustomSep>,
+    /// Reuse cached stems when the same song was separated before with the same models.
     pub reuse_stem_cache: bool,
     pub midi: MidiSettings,
 }
@@ -443,13 +528,30 @@ mod tests {
         let p = JobRunParams {
             source: Source::File("a.flac".into()),
             sep_mode: SepMode::Fast,
+            custom_sep: None,
             reuse_stem_cache: true,
             midi: MidiSettings::default(),
         };
         let v = serde_json::to_value(&p).unwrap();
         assert_eq!(v["source"], json!({"file": "a.flac"}));
         assert_eq!(v["sep_mode"], "fast");
+        assert!(v.get("custom_sep").is_none());
         assert_eq!(v["midi"]["game_model_size"], "small");
+
+        let custom = JobRunParams {
+            sep_mode: SepMode::Custom,
+            custom_sep: Some(CustomSep {
+                vocals: "v.onnx".into(),
+                karaoke: "k.ckpt".into(),
+            }),
+            ..p
+        };
+        let v = serde_json::to_value(&custom).unwrap();
+        assert_eq!(v["sep_mode"], "custom");
+        assert_eq!(
+            v["custom_sep"],
+            json!({"vocals": "v.onnx", "karaoke": "k.ckpt"})
+        );
     }
 
     #[test]
@@ -483,10 +585,49 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(
-            catalog.required(SepMode::Fast, GameSize::Small),
+            catalog.required(SepMode::Fast, None, GameSize::Small),
             vec!["a", "b", "game:small", "beat_this"]
         );
         assert_eq!(catalog.models["a"].files[0].path, "a.onnx");
+        assert!(catalog.separators.is_empty());
+
+        let custom = CustomSep {
+            vocals: "v".into(),
+            karaoke: "b".into(),
+        };
+        assert_eq!(
+            catalog.required(SepMode::Custom, Some(&custom), GameSize::Small),
+            vec!["v", "b", "game:small", "beat_this"]
+        );
+        assert_eq!(
+            catalog.required(SepMode::Custom, None, GameSize::Small),
+            vec!["game:small", "b", "beat_this"]
+        );
+    }
+
+    #[test]
+    fn separators_for_a_step_are_sorted_by_score() {
+        let catalog: ModelCatalog = serde_json::from_value(json!({
+            "sep_modes": {}, "game_sizes": {}, "shared": [], "models": {},
+            "separators": {
+                "low.onnx": {"name": "Low", "arch": "MDX", "stems": ["vocals", "instrumental"],
+                             "sdr": {"vocals": 8.0}, "steps": ["vocals"]},
+                "high.ckpt": {"name": "High", "arch": "MDXC", "stems": ["vocals", "instrumental"],
+                              "sdr": {"vocals": 11.5}, "steps": ["vocals"]},
+                "none.ckpt": {"name": "A unscored", "arch": "MDXC", "stems": [],
+                              "sdr": {}, "steps": ["vocals"]},
+                "kara.onnx": {"name": "Kara", "arch": "MDX", "stems": ["vocals", "instrumental"],
+                              "sdr": {}, "steps": ["karaoke"]},
+                "drums.th": {"name": "Drums", "arch": "Demucs", "stems": ["drums"],
+                             "sdr": {}, "steps": []}
+            }
+        }))
+        .unwrap();
+        assert_eq!(
+            catalog.separators_for(SepStep::Vocals),
+            ["high.ckpt", "low.onnx", "none.ckpt"]
+        );
+        assert_eq!(catalog.separators_for(SepStep::Karaoke), ["kara.onnx"]);
     }
 
     #[test]

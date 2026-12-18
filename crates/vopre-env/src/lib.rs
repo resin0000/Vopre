@@ -35,7 +35,9 @@ use std::time::Duration;
 use std::{env, fs};
 
 pub use location::{default_data_dir, load_saved_data_dir, save_data_dir};
-pub use models::{download_models, download_size_mb, missing_models};
+pub use models::{
+    delete_model, download_models, download_size_mb, known_sizes, missing_models, model_sizes,
+};
 use sha2::{Digest, Sha256};
 pub use tools::UV_VERSION;
 pub use vopre_sidecar::SidecarCommand;

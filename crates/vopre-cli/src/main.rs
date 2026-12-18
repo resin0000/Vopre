@@ -18,8 +18,9 @@ use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use vopre_env::{CancelToken, DataDir, Progress, Ready, SourceMode, Variant};
 use vopre_protocol::{
-    Empty, ExportFormat, GameSize, Initialize, InitializeParams, JobRun, JobRunParams, Language,
-    MidiSettings, ModelCatalog, ModelsCatalog, Notification, SepMode, SongsList, Source, Stage,
+    CustomSep, Empty, ExportFormat, GameSize, Initialize, InitializeParams, JobRun, JobRunParams,
+    Language, MidiSettings, ModelCatalog, ModelsCatalog, Notification, SepMode, SepStep,
+    SeparatorInfo, SongsList, Source, Stage,
 };
 use vopre_sidecar::{Event, RequestId, Sidecar};
 
@@ -55,12 +56,33 @@ enum Cmd {
     Setup,
     /// Start the sidecar and show the device and installed models.
     Info,
-    /// Download the models a separation quality and transcription size need.
+    /// Download the models a separation mode and transcription size need, or list, add and
+    /// delete any separation model.
     Models {
         #[arg(long, value_enum, default_value = "fast")]
         sep: SepArg,
         #[arg(long, value_enum, default_value = "small")]
         game: GameArg,
+        #[command(flatten)]
+        custom: CustomArgs,
+        /// List every separation model audio-separator offers.
+        #[arg(long)]
+        list: bool,
+        /// List only models whose id, name, architecture or stems contain all these words.
+        #[arg(long, value_name = "TEXT")]
+        search: Option<String>,
+        /// List only models that fit this step of Custom mode.
+        #[arg(long, value_enum)]
+        step: Option<StepArg>,
+        /// Ask the download servers for sizes that aren't known yet (cached afterwards).
+        #[arg(long)]
+        sizes: bool,
+        /// Download these models (any catalog id).
+        #[arg(long, value_name = "ID", num_args = 1.., conflicts_with_all = ["list", "search", "step", "sizes", "delete"])]
+        add: Vec<String>,
+        /// Delete these models' files (files other installed models use are kept).
+        #[arg(long, value_name = "ID", num_args = 1.., conflicts_with_all = ["list", "search", "step", "sizes"])]
+        delete: Vec<String>,
     },
     /// List processed songs (they can redo MIDI with `run --song`).
     Songs,
@@ -72,6 +94,8 @@ enum Cmd {
         sep: SepArg,
         #[arg(long, value_enum, default_value = "small")]
         game: GameArg,
+        #[command(flatten)]
+        custom: CustomArgs,
         /// Also export these project formats.
         #[arg(long, value_enum, value_delimiter = ',')]
         formats: Vec<FormatArg>,
@@ -95,6 +119,66 @@ struct SourceArgs {
     song: Option<String>,
 }
 
+/// The two models of `--sep custom` (see `models --list --step vocals|karaoke`).
+#[derive(clap::Args)]
+struct CustomArgs {
+    /// Step 1 model for `--sep custom` (song → vocals + instrumental).
+    #[arg(long, value_name = "ID")]
+    vocals_model: Option<String>,
+    /// Step 2 model for `--sep custom` (vocals → lead + backing).
+    #[arg(long, value_name = "ID")]
+    karaoke_model: Option<String>,
+}
+
+impl CustomArgs {
+    /// The Custom models when `sep` is Custom; checks they exist and fit their step.
+    fn resolve(&self, sep: SepArg, catalog: &ModelCatalog) -> Result<Option<CustomSep>> {
+        let (vocals, karaoke) = match (sep, &self.vocals_model, &self.karaoke_model) {
+            (SepArg::Custom, Some(v), Some(k)) => (v.clone(), k.clone()),
+            (SepArg::Custom, _, _) => {
+                bail!("--sep custom needs --vocals-model and --karaoke-model")
+            }
+            (_, None, None) => return Ok(None),
+            _ => bail!("--vocals-model and --karaoke-model only go with --sep custom"),
+        };
+        for (id, step) in [(&vocals, SepStep::Vocals), (&karaoke, SepStep::Karaoke)] {
+            let Some(info) = catalog.separators.get(id) else {
+                bail!("unknown separation model {id:?} (see `models --list`)");
+            };
+            if !info.steps.contains(&step) {
+                bail!(
+                    "{id} doesn't fit the {} step (see `models --list --step {}`)",
+                    step_name(step),
+                    step_name(step)
+                );
+            }
+        }
+        Ok(Some(CustomSep { vocals, karaoke }))
+    }
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum StepArg {
+    Vocals,
+    Karaoke,
+}
+
+impl From<StepArg> for SepStep {
+    fn from(a: StepArg) -> Self {
+        match a {
+            StepArg::Vocals => SepStep::Vocals,
+            StepArg::Karaoke => SepStep::Karaoke,
+        }
+    }
+}
+
+fn step_name(step: SepStep) -> &'static str {
+    match step {
+        SepStep::Vocals => "vocals",
+        SepStep::Karaoke => "karaoke",
+    }
+}
+
 #[derive(Clone, Copy, ValueEnum)]
 enum VariantArg {
     Auto,
@@ -111,6 +195,8 @@ enum LanguageArg {
 enum SepArg {
     Fast,
     Quality,
+    /// Your own two models: --vocals-model and --karaoke-model.
+    Custom,
 }
 #[derive(Clone, Copy, ValueEnum)]
 enum GameArg {
@@ -130,6 +216,7 @@ impl From<SepArg> for SepMode {
         match a {
             SepArg::Fast => SepMode::Fast,
             SepArg::Quality => SepMode::Quality,
+            SepArg::Custom => SepMode::Custom,
         }
     }
 }
@@ -201,11 +288,46 @@ fn run(cli: Cli) -> Result<()> {
             let catalog = sidecar.call::<ModelsCatalog>(&Empty {})?;
             print_catalog(&data, &catalog);
         }
-        Cmd::Models { sep, game } => {
+        Cmd::Models {
+            sep,
+            game,
+            custom,
+            list,
+            search,
+            step,
+            sizes,
+            add,
+            delete,
+        } => {
             let catalog = sidecar.call::<ModelsCatalog>(&Empty {})?;
             // Downloads happen here, not in the sidecar: it can go.
             sidecar.shutdown(Duration::from_secs(5));
-            let required = catalog.required(sep.into(), game.into());
+            if !delete.is_empty() {
+                for id in &delete {
+                    vopre_env::delete_model(&data, &catalog, id)?;
+                    println!("deleted {id}");
+                }
+                return Ok(());
+            }
+            if !add.is_empty() {
+                let ids: Vec<&str> = add.iter().map(String::as_str).collect();
+                if let Some(bad) = ids.iter().find(|id| !catalog.models.contains_key(**id)) {
+                    bail!("unknown model {bad:?} (see `models --list`)");
+                }
+                if !ensure_models(&data, &catalog, &ids, cli.verbose, &interrupt.cancel)? {
+                    println!("already installed");
+                }
+                return Ok(());
+            }
+            if list || search.is_some() || step.is_some() || sizes {
+                let filter = ListFilter {
+                    search: search.as_deref(),
+                    step: step.map(Into::into),
+                };
+                return list_separators(&data, &catalog, &filter, sizes, &interrupt.cancel);
+            }
+            let custom = custom.resolve(sep, &catalog)?;
+            let required = catalog.required(sep.into(), custom.as_ref(), game.into());
             if ensure_models(&data, &catalog, &required, cli.verbose, &interrupt.cancel)? {
                 println!("done");
             } else {
@@ -226,6 +348,7 @@ fn run(cli: Cli) -> Result<()> {
             source,
             sep,
             game,
+            custom,
             formats,
             no_cache,
         } => {
@@ -237,12 +360,23 @@ fn run(cli: Cli) -> Result<()> {
             };
             // Like the app: fetch what this job needs first, so it doesn't fail halfway.
             let catalog = sidecar.call::<ModelsCatalog>(&Empty {})?;
-            let required = catalog.required(sep.into(), game.into());
+            let custom_sep = custom.resolve(sep, &catalog)?;
+            let required = catalog.required(sep.into(), custom_sep.as_ref(), game.into());
             ensure_models(&data, &catalog, &required, cli.verbose, &interrupt.cancel)?;
+            let mut download_hint = format!(
+                "--sep {} --game {}",
+                SepMode::from(sep).as_str(),
+                GameSize::from(game).as_str()
+            );
+            if let Some(c) = &custom_sep {
+                download_hint +=
+                    &format!(" --vocals-model {} --karaoke-model {}", c.vocals, c.karaoke);
+            }
 
             let params = JobRunParams {
                 source,
                 sep_mode: sep.into(),
+                custom_sep,
                 reuse_stem_cache: !no_cache,
                 midi: MidiSettings {
                     game_model_size: game.into(),
@@ -272,10 +406,8 @@ fn run(cli: Cli) -> Result<()> {
                 Err(err) => {
                     if let Some(missing) = err.models_missing() {
                         bail!(
-                            "the engine is missing models: {}\n  download them with: vopre-cli models --sep {} --game {}",
+                            "the engine is missing models: {}\n  download them with: vopre-cli models {download_hint}",
                             missing.join(", "),
-                            SepMode::from(sep).as_str(),
-                            GameSize::from(game).as_str()
                         );
                     }
                     if let Some(tb) = err.traceback() {
@@ -306,6 +438,134 @@ fn print_catalog(data: &DataDir, catalog: &ModelCatalog) {
         println!("  {group:<8} {}", line(ids));
     }
     println!("  shared   {}", line(&catalog.shared));
+    if !catalog.separators.is_empty() {
+        let ids: Vec<&str> = catalog.separators.keys().map(String::as_str).collect();
+        let missing = vopre_env::missing_models(data, catalog, &ids).len();
+        println!(
+            "  separation models: {} ({} installed; `models --list` shows them)",
+            ids.len(),
+            ids.len() - missing
+        );
+    }
+}
+
+struct ListFilter<'a> {
+    search: Option<&'a str>,
+    step: Option<SepStep>,
+}
+
+impl ListFilter<'_> {
+    fn matches(&self, id: &str, info: &SeparatorInfo) -> bool {
+        if self.step.is_some_and(|s| !info.steps.contains(&s)) {
+            return false;
+        }
+        let Some(search) = self.search else {
+            return true;
+        };
+        let hay =
+            format!("{id} {} {} {}", info.name, info.arch, info.stems.join(" ")).to_lowercase();
+        search
+            .to_lowercase()
+            .split_whitespace()
+            .all(|word| hay.contains(word))
+    }
+}
+
+/// Print the separation models that match `filter`: with `--step`, best vocals score first;
+/// otherwise by architecture and name.
+fn list_separators(
+    data: &DataDir,
+    catalog: &ModelCatalog,
+    filter: &ListFilter,
+    probe: bool,
+    cancel: &CancelToken,
+) -> Result<()> {
+    if catalog.separators.is_empty() {
+        bail!("this engine's catalog has no separation model list (update the sidecar)");
+    }
+    let mut ids: Vec<&str> = match filter.step {
+        Some(step) => catalog.separators_for(step),
+        None => {
+            let mut ids: Vec<&str> = catalog.separators.keys().map(String::as_str).collect();
+            ids.sort_by_key(|id| {
+                let info = &catalog.separators[*id];
+                (info.arch.clone(), info.name.to_lowercase())
+            });
+            ids
+        }
+    };
+    ids.retain(|id| filter.matches(id, &catalog.separators[*id]));
+    if ids.is_empty() {
+        println!("no matching models");
+        return Ok(());
+    }
+
+    let mut sizes = vopre_env::known_sizes(data, catalog, &ids);
+    if probe {
+        let unknown = ids.iter().filter(|id| !sizes.contains_key(**id)).count();
+        if unknown > 0 {
+            eprintln!("» Asking the servers for {unknown} model size(s)");
+            let started = Instant::now();
+            let mut found = 0;
+            let result = vopre_env::model_sizes(data, catalog, &ids, cancel, &mut |id, size| {
+                if sizes.insert(id.to_owned(), size).is_none() {
+                    found += 1;
+                    eprint!("\r  {found}/{unknown}");
+                }
+            });
+            eprintln!(
+                "\r  found {found} of {unknown} in {:.1}s",
+                started.elapsed().as_secs_f64()
+            );
+            result?;
+        }
+    }
+    let missing = vopre_env::missing_models(data, catalog, &ids);
+
+    let id_width = ids.iter().map(|id| id.chars().count()).max().unwrap_or(0);
+    println!(
+        "  {:<id_width$}  {:<6}  {:>9}  {:>6}  {:<19}  name",
+        "id", "arch", "size", "vocals", "stems"
+    );
+    for id in &ids {
+        let info = &catalog.separators[*id];
+        let mark = if missing.contains(id) { " " } else { "✓" };
+        let size = sizes.get(*id).map_or("?".to_owned(), |&b| format_size(b));
+        let sdr = info
+            .sdr
+            .get("vocals")
+            .map_or("-".to_owned(), |s| format!("{s:.2}"));
+        let mut stems = info.stems.join(",");
+        if stems.is_empty() {
+            stems = "-".into();
+        }
+        println!(
+            "{mark} {id:<id_width$}  {:<6}  {size:>9}  {sdr:>6}  {stems:<19}  {}",
+            info.arch, info.name
+        );
+    }
+    let installed = ids.len() - missing.len();
+    let unknown = ids.iter().filter(|id| !sizes.contains_key(**id)).count();
+    let mut footer = format!("{} model(s), {installed} installed", ids.len());
+    if unknown > 0 && !probe {
+        footer += &format!("; {unknown} size(s) unknown (--sizes asks the servers)");
+    }
+    println!("{footer}");
+    Ok(())
+}
+
+fn format_size(bytes: u64) -> String {
+    const MB: f64 = 1_048_576.0;
+    let mb = bytes as f64 / MB;
+    if mb >= 1024.0 {
+        format!("{:.2} GB", mb / 1024.0)
+    } else if mb >= 10.0 {
+        format!("{mb:.0} MB")
+    } else if mb >= 1.0 {
+        format!("{mb:.1} MB")
+    } else {
+        format!("{} KB", bytes.div_ceil(1024))
+    }
 }
 
 /// Download whichever of `ids` are missing. Returns whether anything was downloaded.
@@ -521,5 +781,96 @@ fn stage_label(stage: Stage) -> &'static str {
         Stage::BackingMidi => "Harmony → MIDI",
         Stage::PackZip => "Exporting and packing",
         Stage::Unknown => "Working",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::*;
+
+    fn info(name: &str, stems: &[&str], steps: &[SepStep]) -> SeparatorInfo {
+        SeparatorInfo {
+            name: name.into(),
+            arch: "MDX".into(),
+            stems: stems.iter().map(|s| s.to_string()).collect(),
+            sdr: BTreeMap::new(),
+            steps: steps.to_vec(),
+        }
+    }
+
+    fn catalog() -> ModelCatalog {
+        ModelCatalog {
+            sep_modes: BTreeMap::new(),
+            game_sizes: BTreeMap::new(),
+            shared: Vec::new(),
+            models: BTreeMap::new(),
+            separators: [
+                ("v.onnx", info("Vocal Kim", &["vocals"], &[SepStep::Vocals])),
+                (
+                    "k.onnx",
+                    info("Karaoke 2", &["vocals"], &[SepStep::Karaoke]),
+                ),
+                ("d.th", info("Drums", &["drums"], &[])),
+            ]
+            .into_iter()
+            .map(|(id, i)| (id.to_owned(), i))
+            .collect(),
+        }
+    }
+
+    #[test]
+    fn search_matches_every_word_in_any_field() {
+        let cat = catalog();
+        let f = |search: Option<&'static str>, step| ListFilter { search, step };
+        let hits = |filter: ListFilter| -> Vec<&str> {
+            cat.separators
+                .iter()
+                .filter(|(id, i)| filter.matches(id, i))
+                .map(|(id, _)| id.as_str())
+                .collect()
+        };
+        assert_eq!(hits(f(None, None)).len(), 3);
+        assert_eq!(hits(f(Some("KARAOKE onnx"), None)), ["k.onnx"]);
+        assert_eq!(hits(f(Some("mdx drums"), None)), ["d.th"]);
+        assert_eq!(hits(f(Some("vocals"), Some(SepStep::Vocals))), ["v.onnx"]);
+        assert!(hits(f(Some("nothing"), None)).is_empty());
+    }
+
+    #[test]
+    fn custom_models_are_checked() {
+        let cat = catalog();
+        let args = |v: Option<&str>, k: Option<&str>| CustomArgs {
+            vocals_model: v.map(Into::into),
+            karaoke_model: k.map(Into::into),
+        };
+        let ok = args(Some("v.onnx"), Some("k.onnx"))
+            .resolve(SepArg::Custom, &cat)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (ok.vocals.as_str(), ok.karaoke.as_str()),
+            ("v.onnx", "k.onnx")
+        );
+        assert!(
+            args(None, None)
+                .resolve(SepArg::Fast, &cat)
+                .unwrap()
+                .is_none()
+        );
+        for (v, k, sep) in [
+            (Some("v.onnx"), None, SepArg::Custom),
+            (None, None, SepArg::Custom),
+            (Some("v.onnx"), Some("k.onnx"), SepArg::Fast),
+            (Some("k.onnx"), Some("v.onnx"), SepArg::Custom),
+            (Some("d.th"), Some("k.onnx"), SepArg::Custom),
+            (Some("nope"), Some("k.onnx"), SepArg::Custom),
+        ] {
+            assert!(args(v, k).resolve(sep, &cat).is_err());
+        }
+        assert_eq!(format_size(52_786_726), "50 MB");
+        assert_eq!(format_size(2_273), "3 KB");
+        assert_eq!(format_size(639_331_213 * 2), "1.19 GB");
     }
 }

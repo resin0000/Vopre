@@ -24,7 +24,7 @@ pub struct Expect<'a> {
 /// GUI can forward every event without flooding its event loop.
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 
-fn agent() -> &'static ureq::Agent {
+pub(crate) fn agent() -> &'static ureq::Agent {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
     AGENT.get_or_init(|| {
         ureq::Agent::config_builder()

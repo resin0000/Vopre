@@ -45,6 +45,7 @@ fn job(song: PathBuf) -> JobRunParams {
     JobRunParams {
         source: Source::File(song),
         sep_mode: SepMode::Fast,
+        custom_sep: None,
         reuse_stem_cache: false,
         midi: MidiSettings::default(),
     }
