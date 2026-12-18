@@ -21,6 +21,10 @@ Neither the repository nor the installer contains any model; models are download
 | [beat_this](https://github.com/CPJKU/beat_this) `final0` | Beat detection | CPJKU | MIT |
 | [GAME](https://github.com/openvpi/GAME) 1.0.3 | Lead vocal transcription | openvpi | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) ([author's statement](https://github.com/openvpi/GAME/issues/6)): non-commercial, share-alike for the weights; the author states it does not restrict the data processed with them |
 | [Basic Pitch](https://github.com/spotify/basic-pitch) | Harmony transcription | Spotify | Apache-2.0 |
+| [TiFA](https://github.com/openvpi/TIFA) `tifa-1.0-onnx` (opt-in lyrics) | Forced lyric alignment | openvpi | Apache-2.0 (see upstream repository for weights terms) |
+| [PinyinASR](https://github.com/Xiantaidu/PinyinASR) `v1.0.0` (opt-in lyrics) | Chinese pinyin singing ASR | Xiantaidu | Apache-2.0 (see upstream repository) |
+| [RomajiASR](https://github.com/Xiantaidu/RomajiASR) `v1.0.0` (opt-in lyrics) | Japanese mora singing ASR | Xiantaidu | Apache-2.0 (see upstream repository) |
+| [kashi-g2p](https://github.com/Xiantaidu/kashi-g2p) `v1.1.0` (opt-in lyrics) | Japanese ONNX G2P | Xiantaidu | Apache-2.0 (see upstream repository) |
 
 模型下載與分離流程使用 [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui) 社群發布的模型，感謝 UVR 與其開發者。
 Separation models come from the [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui) community. Credit to UVR and its developers.
@@ -30,6 +34,7 @@ Separation models come from the [Ultimate Vocal Remover](https://github.com/Anjo
 | Component | Licence |
 |---|---|
 | [python-audio-separator](https://github.com/nomadkaraoke/python-audio-separator) | MIT |
+| [Vocal2Midi](https://github.com/Xiantaidu/Vocal2Midi) (adapted smart quantization, GAME batching, vocal synth exporters, DirectML DXGI helper, and lyric mapping logic; Copyright 2026 Xiantaidu) | Apache-2.0 |
 | PyTorch | BSD-3-Clause |
 | ONNX Runtime, ONNX | MIT, Apache-2.0 |
 | NiceGUI | MIT |

@@ -45,3 +45,4 @@ onnx2torch
 pyyaml
 requests
 tqdm
+opencc-python-reimplemented

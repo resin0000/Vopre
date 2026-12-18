@@ -136,27 +136,24 @@ try {
         Write-Host "[OK] FFmpeg：$($ff.Source)" -ForegroundColor Green
     }
 
-    # 3. 偵測 NVIDIA GPU 並讓使用者選擇加速模式
-    Write-Host ""
-    $hasNvidia = $false
-    if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) {
-        try {
-            & nvidia-smi *> $null
-            if ($LASTEXITCODE -eq 0) { $hasNvidia = $true }
-        } catch {}
-    }
+    . (Join-Path $RootDir "installer\torch_variant.ps1")
+    $hasNvidia = (Get-NvidiaGpuName).Count -gt 0
+    $discreteGpus = Get-DiscreteGpuName
 
-    $defaultAccel = if ($hasNvidia) { "1" } else { "2" }
+    $defaultAccel = if ($hasNvidia) { "1" } elseif ($discreteGpus) { "2" } else { "3" }
     if ($hasNvidia) {
-        Write-Host "[OK] 已偵測到 NVIDIA 顯示卡，建議使用 GPU 加速模式。" -ForegroundColor Green
+        Write-Host "[OK] 已偵測到 NVIDIA 顯示卡，可使用完整 CUDA 版或輕量 DirectML 版。" -ForegroundColor Green
+    } elseif ($discreteGpus) {
+        Write-Host "[OK] 偵測到非 NVIDIA 顯示卡（$($discreteGpus -join ', ')），推薦選擇輕量 DirectML 版加速 ONNX。" -ForegroundColor Green
     } else {
-        Write-Host "[提示] 未偵測到 NVIDIA 顯示卡，建議使用純 CPU 模式。" -ForegroundColor Yellow
+        Write-Host "[提示] 未偵測到獨立顯示卡，建議使用純 CPU 模式。" -ForegroundColor Yellow
     }
 
     Write-Host ""
-    Write-Host "請選擇 PyTorch 與 ONNX Runtime 安裝版本："
-    Write-Host "  [1] NVIDIA GPU 加速版（有獨立 N 卡強烈推薦；RTX 50 系列尚未實測）"
-    Write-Host "  [2] 純 CPU 版（無 NVIDIA 顯示卡時使用）"
+    Write-Host "請選擇安裝環境版本（A > C > B）："
+    Write-Host "  [1] 完整 NVIDIA GPU 版 (A)：約 8 GB｜支援最高精度 RoFormer，但體積最大、速度較慢且僅限 N 卡"
+    Write-Host "  [2] 輕量全顯卡 DirectML 版 (C)：約 3.5 GB｜免裝龐大 CUDA，NVIDIA / AMD / Intel 皆可加速平衡 ONNX 與輕量版"
+    Write-Host "  [3] 純 CPU 版 (B)：約 3 GB｜不需顯示卡，任何電腦都能跑（建議配合輕量方案）"
     if ($DryRun) {
         $accelChoice = $defaultAccel
         Write-Host "  [DryRun] 自動使用預設選項：$accelChoice" -ForegroundColor DarkGray
@@ -176,31 +173,39 @@ try {
 
     Run-Checked -Exe $venvPy -ArgList @("-m", "pip", "install", "--upgrade", "pip") -StepName "更新 pip"
 
-    . (Join-Path $RootDir "installer\torch_variant.ps1")
-    $device = if ($accelChoice -eq "1") { "gpu" } else { "cpu" }
-    $variant = Get-TorchVariant $device (Get-NvidiaGpuName)
-    $installed = if ($DryRun) { "" } else { Get-InstalledTorch $venvPy }
-    if ($installed -and $installed -ne "$($variant.Torch)+$($variant.Tag)") {
-        Run-Checked -Exe $venvPy -ArgList @("-m", "pip", "uninstall", "-y", "torch", "torchaudio", "torchvision", "onnxruntime", "onnxruntime-gpu") -StepName "移除舊版本的 PyTorch 與 ONNX Runtime"
+    $device = switch ($accelChoice) {
+        "1" { "cuda" }
+        "2" { "dml" }
+        default { "cpu" }
     }
-    Run-Checked -Exe $venvPy -ArgList (@("-m", "pip", "install") + (Get-TorchPackages $variant)) -StepName "安裝 PyTorch ($($variant.Tag))"
-    Run-Checked -Exe $venvPy -ArgList @("-m", "pip", "install", $variant.Onnx) -StepName "安裝 ONNX Runtime"
+    $variant = Get-TorchVariant $device @($discreteGpus + (Get-NvidiaGpuName))
+    $torchTag = if ($variant.TorchTag) { $variant.TorchTag } else { $variant.Tag }
+    $installed = if ($DryRun) { "" } else { Get-InstalledTorch $venvPy }
+    if ($installed -and $installed -ne "$($variant.Torch)+$torchTag") {
+        Run-Checked -Exe $venvPy -ArgList @("-m", "pip", "uninstall", "-y", "torch", "torchaudio", "torchvision", "onnxruntime", "onnxruntime-gpu", "onnxruntime-directml") -StepName "移除舊版本的 PyTorch 與 ONNX Runtime"
+    }
+    Run-Checked -Exe $venvPy -ArgList (@("-m", "pip", "install") + (Get-TorchPackages $variant)) -StepName "安裝 PyTorch ($torchTag)"
+    if ($variant.Tag -eq "dml") {
+        Run-Checked -Exe $venvPy -ArgList @("-m", "pip", "uninstall", "-y", "onnxruntime", "onnxruntime-gpu") -StepName "清理互斥的 onnxruntime 套件"
+    }
+    Run-Checked -Exe $venvPy -ArgList @("-m", "pip", "install", $variant.Onnx) -StepName "安裝 ONNX Runtime ($($variant.Tag))"
 
     Run-Checked -Exe $venvPy -ArgList @("-m", "pip", "install", "-r", "requirements.txt") -StepName "安裝 Vopre 相依套件 (requirements.txt)"
     Run-Checked -Exe $venvPy -ArgList @("-m", "pip", "install", "--no-deps", "audio-separator==0.49.1", "basic-pitch==0.4.0") -StepName "安裝分軌與轉譜核心 (audio-separator / basic-pitch)"
 
-    # swift-f0 會連帶裝上 CPU 版 onnxruntime 蓋掉 GPU 版：移除後重裝 GPU 版
+    # swift-f0 會連帶裝上 CPU 版 onnxruntime 蓋掉 GPU 版：移除後重裝對應的 GPU 版
     if ($variant.Tag -ne "cpu") {
         Run-Checked -Exe $venvPy -ArgList @("-m", "pip", "uninstall", "-y", "onnxruntime") -StepName "移除 CPU 版 onnxruntime"
-        Run-Checked -Exe $venvPy -ArgList @("-m", "pip", "install", "--force-reinstall", "--no-deps", $variant.Onnx) -StepName "重裝 onnxruntime-gpu"
+        Run-Checked -Exe $venvPy -ArgList @("-m", "pip", "install", "--force-reinstall", "--no-deps", $variant.Onnx) -StepName "重裝 $($variant.Onnx)"
     }
 
     # 5. 啟動互動式模型下載精靈
     Write-Host ""
+    $wizPreset = if ($variant.Tag -eq "dml") { @("--preset", "balanced") } else { @() }
     if ($DryRun) {
-        Write-Host "  [DryRun] $venvPy src\setup_wizard.py" -ForegroundColor DarkGray
+        Write-Host "  [DryRun] $venvPy src\setup_wizard.py $($wizPreset -join ' ')" -ForegroundColor DarkGray
     } else {
-        & $venvPy (Join-Path $RootDir "src\setup_wizard.py")
+        & $venvPy @(@(Join-Path $RootDir "src\setup_wizard.py") + $wizPreset)
     }
 
     # 6. 建立桌面捷徑（直接用 pythonw 啟動，不會出現終端機視窗）

@@ -12,10 +12,10 @@ import urllib.request
 
 from config import (
     BEAT_THIS_CHECKPOINT,
-    DEREVERB_MODEL_NAME,
     MODEL_DIR,
     SEP_MODES,
     is_sep_mode_installed,
+    resolve_dereverb_model,
 )
 from game_engine import (
     GAME_MODEL_VARIANTS,
@@ -71,7 +71,7 @@ def _download_beat_this_checkpoint():
 
 
 def download_separator_models(sep_modes, include_dereverb=True):
-    """依選擇的分離方案（fast / quality）與去混響設定下載缺少的模型檔。"""
+    """依選擇的分離方案（fast / balanced / quality）與去混響設定下載缺少的模型檔。"""
     os.makedirs(MODEL_DIR, exist_ok=True)
     targets = []
     for mode in sep_modes:
@@ -79,7 +79,8 @@ def download_separator_models(sep_modes, include_dereverb=True):
         targets.append((f"{info['label']} - 第一階段", info["stage1"]))
         targets.append((f"{info['label']} - 第二階段", info["stage2"]))
     if include_dereverb:
-        targets.append(("人聲去混響 (UVR-DeEcho-DeReverb)", DEREVERB_MODEL_NAME))
+        dereverb_name = resolve_dereverb_model(MODEL_DIR)
+        targets.append((f"人聲去混響 ({dereverb_name})", dereverb_name))
 
     missing = [(label, fname) for label, fname in targets if not _is_model_file_installed(fname)]
     if not missing:
@@ -99,42 +100,47 @@ def download_separator_models(sep_modes, include_dereverb=True):
 
 def print_status():
     print("\n--- 目前模型安裝狀態 ---")
-    for mode in ("fast", "quality"):
+    for mode in ("fast", "balanced", "quality"):
         info = SEP_MODES[mode]
         tag = "已安裝" if is_sep_mode_installed(mode, MODEL_DIR) else "未下載"
-        print(f"  - 分離方案 {info['label']:<34} [{tag}]")
+        print(f"  - 分離方案 {info['label']:<38} [{tag}]")
     for key in ("small", "medium", "large"):
         info = GAME_MODEL_VARIANTS[key]
         tag = "已安裝" if is_game_model_installed(MODEL_DIR, key) else "未下載"
-        print(f"  - 主唱轉譜 {info['label']:<34} [{tag}]")
-    aux_count = (1 if _is_model_file_installed(DEREVERB_MODEL_NAME) else 0) + (1 if _is_beat_this_installed() else 0)
-    print(f"  - 共用輔助（去混響 + 拍點模型，約 290 MB）       [{aux_count}/2 已安裝]")
+        print(f"  - 主唱轉譜 {info['label']:<38} [{tag}]")
+    dereverb_name = resolve_dereverb_model(MODEL_DIR)
+    aux_count = (1 if _is_model_file_installed(dereverb_name) else 0) + (1 if _is_beat_this_installed() else 0)
+    print(f"  - 共用輔助（{dereverb_name} + 拍點模型）       [{aux_count}/2 已安裝]")
 
 
 def _prompt_interactive():
     print("\n請選擇要預先下載的模型方案：")
-    print("  [1] 效能版（推薦普及／筆電／快速體驗）：MDX 分離 + GAME Small + 去混響 + 拍點（全套約 450 MB）")
-    print("  [2] 品質版（獨立顯卡／最高分離精度）  ：RoFormer 分離 + GAME Large + 去混響 + 拍點（全套約 1.4 GB）")
-    print("  [3] 自訂挑選（分別選分離方案與 GAME 大／中／小）")
+    print("  [1] 輕量快速版 (fast)     ：Kim2 MDX + GAME Small + 去混響 + 拍點（全套約 300~450 MB）")
+    print("  [2] 平衡推薦版 (balanced) ：Voc_FT ONNX + GAME Medium + 去混響 + 拍點（全套約 430 MB，全顯卡 ONNX 加速）")
+    print("  [3] 最高精度版 (quality)  ：BS-RoFormer + GAME Large + 去混響 + 拍點（約 1.4 GB，僅建議 NVIDIA 顯卡）")
+    print("  [4] 自訂挑選（分別選分離方案與 GAME 大／中／小）")
     print("  [0] 先跳過（之後在介面第一次處理歌曲時自動下載）")
-    choice = input("請輸入選項 [預設 1]：").strip() or "1"
+    choice = input("請輸入選項 [預設 2]：").strip() or "2"
 
     if choice == "1":
         return ["fast"], ["small"], True
     if choice == "2":
+        return ["balanced"], ["medium"], True
+    if choice == "3":
         return ["quality"], ["large"], True
     if choice == "0":
         return [], [], False
 
     # 自訂模式
     print("\n  [自訂 1/3] 選擇分軌分離模型：")
-    print("    [1] 效能版 MDX（Kim_Vocal_2 + UVR_MDXNET_KARA_2，約 120 MB）")
-    print("    [2] 品質版 RoFormer（BS-RoFormer 兩階段，約 0.8 GB）")
-    print("    [3] 兩套都下載")
+    print("    [1] 輕量版 Kim2 MDX（約 120 MB）")
+    print("    [2] 平衡版 Voc_FT ONNX（約 120 MB，主唱更乾淨且全顯卡加速）")
+    print("    [3] 最高精度版 BS-RoFormer（約 0.8 GB，僅 CUDA 顯卡加速）")
+    print("    [4] 全部下載")
     print("    [0] 跳過")
-    s_ans = input("  請輸入選項 [預設 1]：").strip() or "1"
-    sep_map = {"1": ["fast"], "2": ["quality"], "3": ["fast", "quality"], "0": []}
-    sep_modes = sep_map.get(s_ans, ["fast"])
+    s_ans = input("  請輸入選項 [預設 2]：").strip() or "2"
+    sep_map = {"1": ["fast"], "2": ["balanced"], "3": ["quality"], "4": ["fast", "balanced", "quality"], "0": []}
+    sep_modes = sep_map.get(s_ans, ["balanced"])
 
     print("\n  [自訂 2/3] 選擇主唱轉譜模型（GAME ONNX）：")
     print("    [1] Small  （約  44 MB，輕量快速）")
@@ -200,21 +206,27 @@ def run_wizard(sep_modes=None, game_sizes=None, include_aux=None, check_only=Fal
 def main():
     parser = argparse.ArgumentParser(description="Vopre 模型下載精靈")
     parser.add_argument("--check", action="store_true", help="只顯示目前模型安裝狀態，不進行下載")
-    parser.add_argument("--preset", choices=["fast", "quality"], default=None, help="直接套用效能版 (fast) 或品質版 (quality)")
-    parser.add_argument("--sep", choices=["fast", "quality", "both", "none"], default=None, help="指定分離方案")
+    parser.add_argument("--preset", choices=["fast", "balanced", "quality"], default=None, help="直接套用輕量版 (fast)、平衡版 (balanced) 或最高精度版 (quality)")
+    parser.add_argument("--sep", choices=["fast", "balanced", "quality", "both", "all", "none"], default=None, help="指定分離方案")
     parser.add_argument("--game", choices=["small", "medium", "large", "all", "none"], default=None, help="指定 GAME 模型體量")
     parser.add_argument("--skip-aux", action="store_true", help="略過去混響與拍點模型")
     args = parser.parse_args()
 
     if args.preset == "fast":
         sys.exit(run_wizard(["fast"], ["small"], not args.skip_aux, check_only=args.check))
+    if args.preset == "balanced":
+        sys.exit(run_wizard(["balanced"], ["small"], not args.skip_aux, check_only=args.check))
     if args.preset == "quality":
         sys.exit(run_wizard(["quality"], ["large"], not args.skip_aux, check_only=args.check))
 
     if args.sep is None and args.game is None and not args.skip_aux:
         sys.exit(run_wizard(check_only=args.check))
 
-    sep_map = {"fast": ["fast"], "quality": ["quality"], "both": ["fast", "quality"], "none": [], None: []}
+    sep_map = {
+        "fast": ["fast"], "balanced": ["balanced"], "quality": ["quality"],
+        "both": ["fast", "quality"], "all": ["fast", "balanced", "quality"],
+        "none": [], None: [],
+    }
     game_map = {"small": ["small"], "medium": ["medium"], "large": ["large"], "all": ["small", "medium", "large"], "none": [], None: []}
     sys.exit(run_wizard(sep_map[args.sep], game_map[args.game], not args.skip_aux, check_only=args.check))
 

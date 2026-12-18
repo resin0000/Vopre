@@ -10,12 +10,38 @@ function Get-NvidiaGpuName {
     } catch { return @() }
 }
 
+function Get-DiscreteGpuName {
+    # 列出非虛擬／非基礎顯示卡（供無 NVIDIA 時判斷是否啟用 DirectML）
+    try {
+        $gpus = Get-CimInstance -ClassName Win32_VideoController -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -and $_.Name -notmatch "Microsoft Basic|Remote|Virtual|RDP|Mirage|Parsec|Citrix" }
+        return @($gpus | ForEach-Object { $_.Name })
+    } catch { return @() }
+}
+
 function Get-TorchVariant([string]$Device, [string[]]$GpuNames) {
-    # 顯卡版一律 CUDA 12.8：支援舊版能跑的所有顯卡，再加上 RTX 50 系列，只需維護一種
-    if ($Device -ne "gpu" -or -not $GpuNames) {
-        return @{ Tag = "cpu"; Torch = "2.6.0"; Audio = "2.6.0"; Vision = "0.21.0"; Onnx = "onnxruntime" }
+    # 支援顯式選擇：cuda / dml / cpu，以及向下相容的 auto / gpu
+    # - cuda：PyTorch 2.7.1+cu128 + onnxruntime-gpu（支援 A 最高精度 RoFormer）
+    # - dml ：PyTorch CPU + onnxruntime-directml（免裝 CUDA，NVIDIA/AMD/Intel 皆可加速 C 平衡／B 輕量 ONNX）
+    # - cpu ：PyTorch CPU + onnxruntime
+    $mode = if ($Device) { $Device.Trim().ToLower() } else { "cpu" }
+    if ($mode -eq "cpu") {
+        return @{ Tag = "cpu"; TorchTag = "cpu"; Torch = "2.6.0"; Audio = "2.6.0"; Vision = "0.21.0"; Onnx = "onnxruntime" }
     }
-    return @{ Tag = "cu128"; Torch = "2.7.1"; Audio = "2.7.1"; Vision = "0.22.1"; Onnx = "onnxruntime-gpu==1.24.4" }
+    if ($mode -eq "dml") {
+        return @{ Tag = "dml"; TorchTag = "cpu"; Torch = "2.6.0"; Audio = "2.6.0"; Vision = "0.21.0"; Onnx = "onnxruntime-directml==1.24.4" }
+    }
+    if ($mode -eq "cuda") {
+        return @{ Tag = "cu128"; TorchTag = "cu128"; Torch = "2.7.1"; Audio = "2.7.1"; Vision = "0.22.1"; Onnx = "onnxruntime-gpu==1.24.4" }
+    }
+    if (-not $GpuNames) {
+        return @{ Tag = "cpu"; TorchTag = "cpu"; Torch = "2.6.0"; Audio = "2.6.0"; Vision = "0.21.0"; Onnx = "onnxruntime" }
+    }
+    $hasNvidia = @($GpuNames | Where-Object { $_ -match "NVIDIA|GeForce|RTX|GTX|Quadro|Tesla" }).Count -gt 0
+    if ($hasNvidia) {
+        return @{ Tag = "cu128"; TorchTag = "cu128"; Torch = "2.7.1"; Audio = "2.7.1"; Vision = "0.22.1"; Onnx = "onnxruntime-gpu==1.24.4" }
+    }
+    return @{ Tag = "dml"; TorchTag = "cpu"; Torch = "2.6.0"; Audio = "2.6.0"; Vision = "0.21.0"; Onnx = "onnxruntime-directml==1.24.4" }
 }
 
 function Get-InstalledTorch([string]$VenvPython) {
@@ -25,10 +51,11 @@ function Get-InstalledTorch([string]$VenvPython) {
 }
 
 function Get-TorchPackages($Variant) {
+    $torchTag = if ($Variant.TorchTag) { $Variant.TorchTag } else { $Variant.Tag }
     return @(
-        "torch==$($Variant.Torch)+$($Variant.Tag)",
-        "torchaudio==$($Variant.Audio)+$($Variant.Tag)",
-        "torchvision==$($Variant.Vision)+$($Variant.Tag)",
-        "--index-url", "https://download.pytorch.org/whl/$($Variant.Tag)"
+        "torch==$($Variant.Torch)+$torchTag",
+        "torchaudio==$($Variant.Audio)+$torchTag",
+        "torchvision==$($Variant.Vision)+$torchTag",
+        "--index-url", "https://download.pytorch.org/whl/$torchTag"
     )
 }

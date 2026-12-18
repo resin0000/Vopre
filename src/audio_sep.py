@@ -6,6 +6,7 @@
 - 轉 MIDI 用的去混響副本
 - 伴奏的諧波色度（給調性判斷用）
 """
+from contextlib import contextmanager
 from i18n import tr
 import hashlib
 import os
@@ -21,12 +22,14 @@ from audio_separator.separator import Separator
 from config import (
     APP_HOME,
     DEFAULT_SEP_MODE,
-    DEREVERB_MODEL_NAME,
+    DEVICE_PROFILE,
     HAS_TORCH,
     MODEL_DIR,
     clear_memory,
     get_sep_mode_info,
+    resolve_dereverb_model,
 )
+from device_utils import resolve_onnx_providers
 from progress_messages import report_stage
 from song_cache import save_cached_audio
 
@@ -130,38 +133,68 @@ def _pick_output(files, temp_dir, stem_tag):
     raise RuntimeError(tr("分離結果中找不到 ({stem}) 分軌：{files}", stem=stem_tag, files=files))
 
 
+@contextmanager
+def _dml_ort_guard(use_gpu):
+    """在 DirectML 環境暫時將 audio-separator 建立的 ORT Session 導向挑選出來的獨立顯卡。"""
+    if not (use_gpu and DEVICE_PROFILE.backend == "dml"):
+        yield
+        return
+    import onnxruntime as _ort
+
+    dml_providers = resolve_onnx_providers(use_gpu=True)
+    orig_inf = _ort.InferenceSession
+
+    class _DmlSession(orig_inf):
+        def __init__(self, path_or_bytes, sess_options=None, providers=None, **kwargs):
+            if sess_options is None:
+                sess_options = _ort.SessionOptions()
+            sess_options.enable_mem_pattern = False
+            sess_options.enable_cpu_mem_arena = False
+            super().__init__(path_or_bytes, sess_options=sess_options, providers=dml_providers, **kwargs)
+
+    _ort.InferenceSession = _DmlSession
+    try:
+        yield
+    finally:
+        _ort.InferenceSession = orig_inf
+
+
 def separate_three_stems(source_wav, temp_dir, paths, use_gpu=True, device_label="", progress=None, sep_mode=DEFAULT_SEP_MODE):
     """
     兩階段三軌分離，結果寫入 paths.raw_inst / raw_main / raw_backing（未補空白的原始分軌）：
-    - 效能版（fast）：Kim_Vocal_2.onnx → UVR_MDXNET_KARA_2.onnx
-    - 品質版（quality）：BS-RoFormer → Mel-RoFormer Karaoke
+    - 輕量 (fast)：Kim_Vocal_2.onnx → UVR_MDXNET_KARA_2.onnx
+    - 平衡 (balanced)：UVR-MDX-NET-Voc_FT.onnx → UVR_MDXNET_KARA_2.onnx
+    - 最高精度 (quality)：BS-RoFormer → Mel-RoFormer Karaoke
     """
     mode_info = get_sep_mode_info(sep_mode)
     use_fp16 = bool(use_gpu and HAS_TORCH and torch.cuda.is_available())
+    if DEVICE_PROFILE.backend == "dml" and str(sep_mode or DEFAULT_SEP_MODE).strip().lower() == "quality":
+        print(f"[提示] 目前為 DirectML 環境（{DEVICE_PROFILE.adapter_name}），高品質 RoFormer 模型僅支援 CUDA，本階段將改用 CPU 執行；輕量與平衡版（ONNX）皆可使用 DirectML GPU 加速。")
     os.makedirs(paths.raw_stems_dir, exist_ok=True)
 
-    report_stage(progress, 0.15, "sep_vocals")
-    sep1 = Separator(output_dir=temp_dir, model_file_dir=MODEL_DIR, output_format="WAV", use_native_fp16=use_fp16)
-    sep1.load_model(model_filename=mode_info["stage1"])
-    stage1_files = sep1.separate(source_wav)
-    total_vocal_path = os.path.join(temp_dir, "total_vocals.wav")
-    save_cached_audio(_pick_output(stage1_files, temp_dir, "Instrumental"), paths.raw_inst_target)
-    shutil.move(_pick_output(stage1_files, temp_dir, "Vocals"), total_vocal_path)
-    del sep1
-    clear_memory()
+    with _dml_ort_guard(use_gpu):
+        report_stage(progress, 0.15, "sep_vocals")
+        sep1 = Separator(output_dir=temp_dir, model_file_dir=MODEL_DIR, output_format="WAV", use_native_fp16=use_fp16)
+        sep1.load_model(model_filename=mode_info["stage1"])
+        stage1_files = sep1.separate(source_wav)
+        total_vocal_path = os.path.join(temp_dir, "total_vocals.wav")
+        save_cached_audio(_pick_output(stage1_files, temp_dir, "Instrumental"), paths.raw_inst_target)
+        shutil.move(_pick_output(stage1_files, temp_dir, "Vocals"), total_vocal_path)
+        del sep1
+        clear_memory()
 
-    report_stage(progress, 0.40, "sep_karaoke")
-    sep2 = Separator(output_dir=temp_dir, model_file_dir=MODEL_DIR, output_format="WAV", use_native_fp16=use_fp16)
-    sep2.load_model(model_filename=mode_info["stage2"])
-    stage2_files = sep2.separate(total_vocal_path)
-    save_cached_audio(_pick_output(stage2_files, temp_dir, "Vocals"), paths.raw_main_target)
-    save_cached_audio(_pick_output(stage2_files, temp_dir, "Instrumental"), paths.raw_backing_target)
-    del sep2
-    clear_memory()
+        report_stage(progress, 0.40, "sep_karaoke")
+        sep2 = Separator(output_dir=temp_dir, model_file_dir=MODEL_DIR, output_format="WAV", use_native_fp16=use_fp16)
+        sep2.load_model(model_filename=mode_info["stage2"])
+        stage2_files = sep2.separate(total_vocal_path)
+        save_cached_audio(_pick_output(stage2_files, temp_dir, "Vocals"), paths.raw_main_target)
+        save_cached_audio(_pick_output(stage2_files, temp_dir, "Instrumental"), paths.raw_backing_target)
+        del sep2
+        clear_memory()
 
 
 def dereverb_stems_for_midi(wav_paths, temp_dir):
-    """僅針對轉 MIDI 用的副本去混響 (UVR-DeEcho-DeReverb.pth)，原始 WAV 不受影響。"""
+    """僅針對轉 MIDI 用的副本去混響（CUDA 用 .pth、DirectML 優先用 FoxJoy ONNX），原始 WAV 不受影響。"""
     results = list(wav_paths)
     active_indices = []
     for idx, p in enumerate(wav_paths):
@@ -178,23 +211,25 @@ def dereverb_stems_for_midi(wav_paths, temp_dir):
 
     dereverb_dir = os.path.join(temp_dir, "dereverb_tmp")
     os.makedirs(dereverb_dir, exist_ok=True)
+    dereverb_model = resolve_dereverb_model(MODEL_DIR)
     sep = None
     try:
-        sep = Separator(
-            output_dir=dereverb_dir,
-            model_file_dir=MODEL_DIR,
-            output_format="WAV",
-            output_single_stem="No Reverb",
-        )
-        sep.load_model(model_filename=DEREVERB_MODEL_NAME)
-        for idx in active_indices:
-            out_files = sep.separate(wav_paths[idx])
-            if out_files:
-                candidate = out_files[0]
-                if not os.path.isabs(candidate):
-                    candidate = os.path.join(dereverb_dir, os.path.basename(candidate))
-                if os.path.exists(candidate):
-                    results[idx] = candidate
+        with _dml_ort_guard(use_gpu=True):
+            sep = Separator(
+                output_dir=dereverb_dir,
+                model_file_dir=MODEL_DIR,
+                output_format="WAV",
+                output_single_stem="No Reverb",
+            )
+            sep.load_model(model_filename=dereverb_model)
+            for idx in active_indices:
+                out_files = sep.separate(wav_paths[idx])
+                if out_files:
+                    candidate = out_files[0]
+                    if not os.path.isabs(candidate):
+                        candidate = os.path.join(dereverb_dir, os.path.basename(candidate))
+                    if os.path.exists(candidate):
+                        results[idx] = candidate
     except Exception as exc:
         print(f"[警告] 去混響模型執行失敗，改用原分軌音訊轉 MIDI：{exc}")
     finally:

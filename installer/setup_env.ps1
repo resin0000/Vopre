@@ -3,7 +3,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$AppDir,
     [ValidateSet("zhtw", "en", "ja")][string]$Language = "zhtw",
-    [ValidateSet("gpu", "cpu")][string]$Device = "cpu"
+    [ValidateSet("auto", "gpu", "cuda", "dml", "cpu")][string]$Device = "cpu"
 )
 
 $ErrorActionPreference = "Stop"
@@ -149,19 +149,25 @@ try {
     # 沿用電腦上的 Python 時附的 pip 可能很舊，會裝不起來：先升級
     Invoke-Checked $venvPy ($pip + @("--upgrade", "pip"))
 
-    $variant = Get-TorchVariant $Device (Get-NvidiaGpuName)
-    $target = "$($variant.Torch)+$($variant.Tag)"
+    $detectedGpus = Get-NvidiaGpuName
+    if (-not $detectedGpus -and ($Device -in @("gpu", "auto", "dml"))) { $detectedGpus = Get-DiscreteGpuName }
+    $variant = Get-TorchVariant $Device $detectedGpus
+    $torchTag = if ($variant.TorchTag) { $variant.TorchTag } else { $variant.Tag }
+    $target = "$($variant.Torch)+$torchTag"
     $installed = Get-InstalledTorch $venvPy
-    [Console]::Out.WriteLine("torch: installed=$installed target=$target")
+    [Console]::Out.WriteLine("torch: installed=$installed target=$target backend=$($variant.Tag)")
 
     Write-Step 2
     if ($installed -and $installed -ne $target) {
         # 換版本（CPU↔顯卡版）：舊的先移除乾淨
-        Invoke-Checked $venvPy @("-m", "pip", "uninstall", "-y", "torch", "torchaudio", "torchvision", "onnxruntime", "onnxruntime-gpu")
+        Invoke-Checked $venvPy @("-m", "pip", "uninstall", "-y", "torch", "torchaudio", "torchvision", "onnxruntime", "onnxruntime-gpu", "onnxruntime-directml")
     }
     Invoke-Checked $venvPy ($pip + (Get-TorchPackages $variant))
 
     Write-Step 3
+    if ($variant.Tag -eq "dml") {
+        Invoke-Checked $venvPy @("-m", "pip", "uninstall", "-y", "onnxruntime", "onnxruntime-gpu")
+    }
     Invoke-Checked $venvPy ($pip + @($variant.Onnx))
 
     Write-Step 4
@@ -202,7 +208,8 @@ try {
 
     Write-Step 6
     $env:PATH = (Join-Path $AppDir "ffmpeg") + ";" + $env:PATH
-    & $venvPy "src\setup_wizard.py" "--preset" "fast" | Out-File -Encoding utf8 "models.log"
+    $wizardPreset = if ($variant.Tag -eq "dml") { "balanced" } else { "fast" }
+    & $venvPy "src\setup_wizard.py" "--preset" $wizardPreset | Out-File -Encoding utf8 "models.log"
     if ($LASTEXITCODE -ne 0) { throw ($Messages.models[$column] -f $LASTEXITCODE) }
 
     Write-Step 7

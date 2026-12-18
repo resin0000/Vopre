@@ -19,8 +19,9 @@ from scipy.signal import butter, sosfiltfilt
 import soundfile as sf
 
 from config import BP_MODEL_PATH, MODEL_DIR, clear_memory
+from device_utils import resolve_onnx_providers
 from game_engine import DEFAULT_GAME_MODEL_SIZE, GameExtractor, normalize_game_size
-from vocal_postproc import note_in_intervals, quantize_notes_soft, refine_main_vocal_notes, scale_at_time
+from vocal_postproc import VocalNote, apply_quantization, note_in_intervals, refine_main_vocal_notes, scale_at_time
 
 ANALYSIS_SR = 16000
 
@@ -102,10 +103,36 @@ def _segment_rms(y, sr, start_t, end_t):
     return float(np.sqrt(np.mean(seg ** 2))) if len(seg) else 0.0
 
 
-def _write_midi(instruments, out_mid_path, midi_tempo):
+def _write_midi(instruments, out_mid_path, midi_tempo, lyrics=None):
     pm = pretty_midi.PrettyMIDI(initial_tempo=float(midi_tempo))
     pm.instruments.extend(instruments)
     pm.write(out_mid_path)
+    if lyrics:
+        import mido
+
+        mid = mido.MidiFile(out_mid_path, charset="utf8")
+        tr_idx = 1 if len(mid.tracks) > 1 else 0
+        track = mid.tracks[tr_idx]
+        tempo_us = mido.bpm2tempo(float(midi_tempo))
+        abs_msgs = []
+        abs_t = 0
+        for msg in track:
+            abs_t += msg.time
+            if msg.type != "end_of_track":
+                abs_msgs.append((abs_t, 1, msg))
+        for t_sec, text in lyrics:
+            if text:
+                tick = max(0, int(mido.second2tick(float(t_sec), mid.ticks_per_beat, tempo_us)))
+                abs_msgs.append((tick, 0, mido.MetaMessage("lyrics", text=str(text), time=0)))
+        abs_msgs.sort(key=lambda item: (item[0], item[1]))
+        new_tr = mido.MidiTrack()
+        last_t = 0
+        for t_val, _, msg in abs_msgs:
+            new_tr.append(msg.copy(time=max(0, t_val - last_t)))
+            last_t = t_val
+        new_tr.append(mido.MetaMessage("end_of_track", time=0))
+        mid.tracks[tr_idx] = new_tr
+        mid.save(out_mid_path)
 
 
 # ===========================================================================
@@ -128,11 +155,15 @@ def transcribe_main_vocal(
     scale_pitch_classes=None,
     scale_segments=None,
     quantize_strength=0.0,
+    quantize_mode="smart",
     game_model_size=DEFAULT_GAME_MODEL_SIZE,
+    return_f0_curve=False,
+    lyric_options=None,
 ):
-    """主唱轉譜：前處理 -> GAME -> vocal_postproc 精煉 -> 輸出 MIDI。回傳「疑似混入和聲」的時間區段清單。"""
+    """主唱轉譜：前處理 -> GAME -> vocal_postproc 精煉 ->（選配歌詞對齊與切分）-> 輸出 MIDI。"""
     work_dir = tempfile.mkdtemp()
     overlap_warnings = []
+    f0_curve = None
     try:
         cleaned_wav = os.path.join(work_dir, "main_clean.wav")
         notes = []
@@ -142,7 +173,9 @@ def transcribe_main_vocal(
             backing_intervals = None
             if backing_audio_path and os.path.exists(backing_audio_path):
                 backing_intervals = get_active_backing_intervals(backing_audio_path, pad_sec=0.06)
-            notes, overlap_warnings = refine_main_vocal_notes(
+            # 若啟用歌詞對齊，先以未量化音符對齊音節並切分同音連唱，再統一進行節奏量化
+            use_lyrics = bool(lyric_options and getattr(lyric_options, "enabled", False))
+            notes, overlap_warnings, f0_curve = refine_main_vocal_notes(
                 notes,
                 cleaned_wav,
                 backing_active_intervals=backing_intervals,
@@ -150,27 +183,58 @@ def transcribe_main_vocal(
                 scale_pitch_classes=scale_pitch_classes,
                 scale_segments=scale_segments,
                 bpm=midi_tempo,
-                quantize_strength=quantize_strength,
+                quantize_strength=0.0 if use_lyrics else quantize_strength,
+                quantize_mode=quantize_mode,
+                return_f0_curve=True,
             )
 
         vocal_inst = pretty_midi.Instrument(program=0, name="Main_Vocal")
+        midi_lyrics = []
         if notes:
             # 力度：依每顆音的實際音量，對應到 48~124
             y, sr = librosa.load(cleaned_wav, sr=ANALYSIS_SR, mono=True)
             levels = [_segment_rms(y, sr, s, e) for s, e, _ in notes]
             loud_ref = max(float(np.percentile(levels, 98)), 1e-4)
+            v_notes = []
             for (start_t, end_t, pitch), level in zip(notes, levels):
                 if level < loud_ref * SILENT_NOTE_RATIO:  # 轉譜模型偶爾在靜音處生出假音
                     continue
                 rel = float(np.clip(level / loud_ref, 0.0, 1.0))
-                vocal_inst.notes.append(pretty_midi.Note(
-                    velocity=int(np.clip(round(48.0 + (rel ** 0.65) * 76.0), 48, 124)),
-                    pitch=int(np.clip(round(pitch), 21, 108)),
-                    start=start_t,
-                    end=end_t,
-                ))
+                vel = int(np.clip(round(48.0 + (rel ** 0.65) * 76.0), 48, 124))
+                v_notes.append(VocalNote(start=start_t, end=end_t, pitch=int(np.clip(round(pitch), 21, 108)), velocity=vel))
 
-        _write_midi([vocal_inst], out_mid_path, midi_tempo)
+            if v_notes and lyric_options and getattr(lyric_options, "enabled", False):
+                from lyric_pipeline import align_and_map_lyrics
+
+                v_notes, lyric_warnings = align_and_map_lyrics(
+                    cleaned_wav, v_notes, lyric_options, MODEL_DIR, use_gpu=use_gpu,
+                )
+                overlap_warnings.extend(lyric_warnings)
+                if quantize_strength and quantize_strength > 0 and midi_tempo and v_notes:
+                    q_tuples = apply_quantization(
+                        [(vn.start, vn.end, vn.pitch) for vn in v_notes],
+                        bpm=midi_tempo,
+                        quantize_strength=float(quantize_strength),
+                        quantize_mode=quantize_mode,
+                    )
+                    v_notes = [
+                        VocalNote(start=qs, end=qe, pitch=int(qp), velocity=vn.velocity, lyric=vn.lyric)
+                        for vn, (qs, qe, qp) in zip(v_notes, q_tuples)
+                    ]
+
+            for vn in v_notes:
+                vocal_inst.notes.append(pretty_midi.Note(
+                    velocity=vn.velocity,
+                    pitch=vn.pitch,
+                    start=vn.start,
+                    end=vn.end,
+                ))
+                if vn.lyric:
+                    midi_lyrics.append((vn.start, vn.lyric))
+
+        _write_midi([vocal_inst], out_mid_path, midi_tempo, lyrics=midi_lyrics)
+        if return_f0_curve:
+            return overlap_warnings, f0_curve
         return overlap_warnings
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
@@ -694,10 +758,42 @@ BP_BACKING_FRAME_THRESHOLD = 0.25
 STEREO_SPLIT_MIN_WIDTH = 0.15  # Side/Mid >= 此值才把 L/R 分開辨識，純雙單聲道只跑一次
 
 
-def _run_basic_pitch_notes(cleaned_wav, active_intervals, midi_tempo, min_duration_sec):
+_BP_MODEL_CACHE = {}
+
+
+def _get_basic_pitch_model(use_gpu=True):
+    """建立並快取 Basic Pitch ONNX Model，依裝置自動套用 CUDA / DirectML / CPU Provider。"""
+    import onnxruntime as ort
+    from basic_pitch.inference import Model as BasicPitchModel
+
+    providers = resolve_onnx_providers(use_gpu=use_gpu)
+    key = tuple(
+        (p[0], tuple(sorted(p[1].items()))) if isinstance(p, tuple) else str(p)
+        for p in providers
+    )
+    cached = _BP_MODEL_CACHE.get(key)
+    if cached is not None:
+        return cached
+
+    model_path = str(BP_MODEL_PATH)
+    if model_path.endswith(".onnx") and os.path.isfile(model_path):
+        sess_opts = ort.SessionOptions()
+        sess_opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        sess_opts.enable_mem_pattern = False
+        sess_opts.enable_cpu_mem_arena = False
+        bp_model = BasicPitchModel.__new__(BasicPitchModel)
+        bp_model.model_type = BasicPitchModel.MODEL_TYPES.ONNX
+        bp_model.model = ort.InferenceSession(model_path, sess_options=sess_opts, providers=providers)
+    else:
+        bp_model = BasicPitchModel(model_path)
+    _BP_MODEL_CACHE[key] = bp_model
+    return bp_model
+
+
+def _run_basic_pitch_notes(cleaned_wav, active_intervals, midi_tempo, min_duration_sec, use_gpu=True):
     _, _, note_events = bp_predict(
         cleaned_wav,
-        model_or_model_path=BP_MODEL_PATH,
+        model_or_model_path=_get_basic_pitch_model(use_gpu=use_gpu),
         onset_threshold=BP_BACKING_ONSET_THRESHOLD,
         frame_threshold=BP_BACKING_FRAME_THRESHOLD,
         minimum_note_length=max(min_duration_sec * 1000.0, 40.0),
@@ -746,6 +842,8 @@ def transcribe_backing_vocal(
     scale_pitch_classes=None,
     scale_segments=None,
     quantize_strength=0.0,
+    quantize_mode="smart",
+    use_gpu=True,
 ):
     """和聲多聲部轉譜，回傳實際輸出的聲部數（0 = 關閉或無和聲）。"""
     work_dir = tempfile.mkdtemp()
@@ -770,10 +868,10 @@ def transcribe_backing_vocal(
                 ch_clean = os.path.join(work_dir, f"backing_ch{ch}_clean.wav")
                 sf.write(ch_raw, y_st[:, ch], sr_st, subtype="FLOAT")
                 if preprocess_vocal_for_midi(ch_raw, ch_clean):
-                    notes.extend(_run_basic_pitch_notes(ch_clean, active_intervals, midi_tempo, min_duration_sec))
+                    notes.extend(_run_basic_pitch_notes(ch_clean, active_intervals, midi_tempo, min_duration_sec, use_gpu=use_gpu))
             notes = _merge_duplicate_notes(notes)
         else:
-            notes = _run_basic_pitch_notes(cleaned_wav, active_intervals, midi_tempo, min_duration_sec)
+            notes = _run_basic_pitch_notes(cleaned_wav, active_intervals, midi_tempo, min_duration_sec, use_gpu=use_gpu)
 
         # 2. 過濾：泛音／次諧波假音、±1 半音抖音殘影、主唱漏音、調外極弱雜音
         notes = _filter_harmonic_ghosts(notes)
@@ -814,10 +912,11 @@ def transcribe_backing_vocal(
         ):
             ordered_voice = sorted(voice_notes, key=lambda n: n.start)
             if quantize_strength and quantize_strength > 0 and midi_tempo and ordered_voice:
-                q_tuples = quantize_notes_soft(
+                q_tuples = apply_quantization(
                     [(n.start, n.end, n.pitch) for n in ordered_voice],
                     bpm=midi_tempo,
-                    strength=float(quantize_strength),
+                    quantize_strength=float(quantize_strength),
+                    quantize_mode=quantize_mode,
                 )
                 ordered_voice = [
                     pretty_midi.Note(velocity=n.velocity, pitch=int(p), start=s, end=e)

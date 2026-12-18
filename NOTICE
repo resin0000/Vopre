@@ -13,6 +13,12 @@ must state, in its documentation and in any "About" information it shows, that
 it is based on Vopre by resin0000, with a link to the repository above.
 Modified versions must be marked as modified.
 
+Third-party attributions:
+This product includes adapted algorithms and exporter logic derived from
+Vocal2Midi (https://github.com/Xiantaidu/Vocal2Midi), Copyright 2026 Xiantaidu,
+licensed under the Apache License, Version 2.0. See THIRD_PARTY_NOTICES.md
+for details.
+
 ----
 
 依 GPL 第 3 版第 7(b) 條的附加條款（中文僅供參考，以英文為準）：

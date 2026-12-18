@@ -4,8 +4,10 @@
 #endif
 ; 裝完大約占用的空間（GB，顯示用）與安裝時需要的可用空間（含下載暫存）
 #define GpuSize "8"
+#define DmlSize "3.5"
 #define CpuSize "3"
 #define GpuFree "14"
+#define DmlFree "6"
 #define CpuFree "5"
 
 ; /DTestBuild：開發時驗證安裝流程用，不會動到正式版的登記與捷徑
@@ -56,40 +58,43 @@ zhtw.StepText=步驟 %1 / %2：%3
 zhtw.FailText=安裝沒有完成。請確認網路連線與硬碟空間後按「重試」，已下載的部分會保留。
 zhtw.DetailText=詳細訊息：%1
 zhtw.DeviceTitle=選擇版本
-zhtw.DeviceSub=AI 模型是在你自己的電腦上執行的：歌曲不用上傳，但需要下載數 GB，安裝可能超過一小時。
-zhtw.DeviceHelp=之後想換版本，重新執行這個安裝檔即可。
-zhtw.DeviceGpu=顯卡版（需要 NVIDIA 顯示卡與新版驅動）：約 {#GpuSize} GB；3 分鐘的歌約 1 分鐘處理完（依電腦而異）。RTX 50 系列尚未實測。
-zhtw.DeviceCpu=CPU 版（任何電腦都能用）：約 {#CpuSize} GB；3 分鐘的歌約需 6 分鐘以上。
+zhtw.DeviceSub=AI 模型是在你自己的電腦上執行的：歌曲不用上傳，依選擇需要下載數 GB 套件與模型。
+zhtw.DeviceHelp=之後想切換版本，隨時重新執行這個安裝檔即可。
+zhtw.DeviceGpu=[最高精度 A] 完整 NVIDIA 顯卡版：約 {#GpuSize} GB｜音質最好（支援 RoFormer），但體積最大、速度較慢且僅限 N 卡；RTX 50 系列尚未實測。
+zhtw.DeviceDml=[平衡全顯卡 C] 輕量 DirectML 版：約 {#DmlSize} GB｜免裝龐大 CUDA！NVIDIA／AMD／Intel 顯卡皆可加速，適用「平衡 ONNX / 輕量」方案。
+zhtw.DeviceCpu=[輕量相容 B] 純 CPU 版：約 {#CpuSize} GB｜不需顯卡、任何電腦都能跑，建議搭配「輕量」方案（3 分鐘的歌約 6 分鐘以上）。
 zhtw.NoNvidia=（這台電腦沒有偵測到 NVIDIA 顯示卡）
 zhtw.CancelAsk=要取消安裝嗎？已下載的部分會保留，重新執行安裝檔可以接著裝。
 zhtw.Cancelled=已取消。重新執行安裝檔可以接著裝。
 zhtw.PickDevice=請先選擇一個版本。
 zhtw.LowSpace=硬碟空間不足：安裝這個版本需要約 %1 GB 可用空間，目前剩 %2 GB。
 en.PrepareTitle=Preparing Vopre
-en.PrepareText=Several GB of packages and models will be downloaded. Please stay online.
+en.PrepareText=Packages and models (several GB) will be downloaded. Please stay online.
 en.StepText=Step %1 of %2: %3
 en.FailText=Setup did not finish. Check your internet connection and disk space, then press Retry. Downloaded parts are kept.
 en.DetailText=Details: %1
 en.DeviceTitle=Choose a version
-en.DeviceSub=The AI models run on your own computer: songs are never uploaded, but several GB must be downloaded and setup may take over an hour.
+en.DeviceSub=The AI models run on your own computer: songs are never uploaded, and packages/models must be downloaded once.
 en.DeviceHelp=To switch later, run this setup again.
-en.DeviceGpu=Graphics card version (NVIDIA with a recent driver): about {#GpuSize} GB; a 3-minute song takes about 1 minute (varies by PC). RTX 50 series is untested.
-en.DeviceCpu=CPU version (works on any PC): about {#CpuSize} GB; a 3-minute song takes 6 minutes or more.
+en.DeviceGpu=[Highest quality A] Full NVIDIA GPU: ~{#GpuSize} GB | Best vocals & harmony (BS-RoFormer), largest download, slower, NVIDIA only (RTX 50 untested).
+en.DeviceDml=[Balanced GPU C] Lightweight DirectML: ~{#DmlSize} GB | No huge CUDA runtime! GPU-accelerated on NVIDIA, AMD & Intel for Balanced ONNX / Fast models.
+en.DeviceCpu=[Light CPU B] CPU-only: ~{#CpuSize} GB | Works on any PC without a GPU (best with Fast models; a 3-min song takes 6+ min).
 en.NoNvidia=(no NVIDIA graphics card found on this PC)
 en.CancelAsk=Cancel setup? Downloaded parts are kept; run the setup again to continue.
 en.Cancelled=Cancelled. Run the setup again to continue.
 en.PickDevice=Please choose a version first.
 en.LowSpace=Not enough disk space: this version needs about %1 GB free, but only %2 GB is available.
 ja.PrepareTitle=Vopre を準備しています
-ja.PrepareText=数 GB のパッケージとモデルをダウンロードします。ネット接続を保ってください。
+ja.PrepareText=パッケージとモデル（数 GB）をダウンロードします。ネット接続を保ってください。
 ja.StepText=ステップ %1 / %2：%3
 ja.FailText=セットアップが完了しませんでした。ネット接続と空き容量を確認して「再試行」を押してください。ダウンロード済みの分は残ります。
 ja.DetailText=詳細：%1
 ja.DeviceTitle=バージョンを選択
-ja.DeviceSub=AI モデルはお使いの PC で動作します。曲はアップロードされませんが、数 GB のダウンロードが必要で、1 時間以上かかることがあります。
+ja.DeviceSub=AI モデルはお使いの PC で動作します。曲はアップロードされませんが、初回のみダウンロードが必要です。
 ja.DeviceHelp=後で変更するには、このセットアップをもう一度実行してください。
-ja.DeviceGpu=GPU 版（NVIDIA グラフィックカードと新しいドライバーが必要）：約 {#GpuSize} GB。3 分の曲で約 1 分（PC により異なります）。RTX 50 シリーズは未検証です。
-ja.DeviceCpu=CPU 版（どの PC でも動作）：約 {#CpuSize} GB。3 分の曲で 6 分以上かかります。
+ja.DeviceGpu=[最高精度 A] フル NVIDIA GPU 版：約 {#GpuSize} GB｜最も高音質（RoFormer 対応）ですが大容量・低速・NVIDIA 専用です（RTX 50 は未検証）。
+ja.DeviceDml=[バランス GPU C] 軽量 DirectML 版：約 {#DmlSize} GB｜巨大な CUDA 不要！NVIDIA / AMD / Intel GPU でバランス ONNX・軽量版を高速処理。
+ja.DeviceCpu=[軽量互換 B] CPU 版：約 {#CpuSize} GB｜GPU 不要でどの PC でも動作（軽量モデル推奨・3 分の曲で 6 分以上）。
 ja.NoNvidia=（この PC では NVIDIA グラフィックカードが見つかりません）
 ja.CancelAsk=セットアップを中止しますか？ダウンロード済みの分は残り、もう一度実行すると続きから進みます。
 ja.Cancelled=中止しました。もう一度実行すると続きから進みます。
@@ -155,6 +160,8 @@ begin
 end;
 
 procedure InitializeWizard;
+var
+  QuietDev: String;
 begin
   HasNvidia := DetectNvidia;
   DevicePage := CreateInputOptionPage(wpSelectDir, CustomMessage('DeviceTitle'), CustomMessage('DeviceSub'),
@@ -163,20 +170,24 @@ begin
     DevicePage.Add(CustomMessage('DeviceGpu'))
   else
     DevicePage.Add(CustomMessage('DeviceGpu') + ' ' + CustomMessage('NoNvidia'));
+  DevicePage.Add(CustomMessage('DeviceDml'));
   DevicePage.Add(CustomMessage('DeviceCpu'));
   DevicePage.CheckListBox.ItemEnabled[0] := HasNvidia;
-  // 不預選。靜默安裝沒有畫面可選，改看 /DEVICE=（預設 cpu）
+  // 不預選。靜默安裝沒有畫面可選，改看 /DEVICE=（預設 dml 或 cpu）
   DevicePage.SelectedValueIndex := -1;
   if WizardSilent then
   begin
-    if HasNvidia and (CompareText(ExpandConstant('{param:DEVICE|cpu}'), 'gpu') = 0) then
+    QuietDev := ExpandConstant('{param:DEVICE|dml}');
+    if HasNvidia and ((CompareText(QuietDev, 'gpu') = 0) or (CompareText(QuietDev, 'cuda') = 0)) then
       DevicePage.SelectedValueIndex := 0
+    else if CompareText(QuietDev, 'cpu') = 0 then
+      DevicePage.SelectedValueIndex := 2
     else
       DevicePage.SelectedValueIndex := 1;
   end;
 end;
 
-// 上次裝的版本：有紀錄就用紀錄，沒有就看已裝的 PyTorch；第一次安裝回傳 -1（不預選）
+// 上次裝的版本：有紀錄就用紀錄，沒有就看已裝的 PyTorch / onnxruntime-directml；第一次安裝回傳 -1（不預選）
 function PreviousDeviceIndex: Integer;
 var
   Saved, Packages: String;
@@ -185,18 +196,25 @@ begin
   Result := -1;
   Saved := GetPreviousData('Device', '');
   Packages := WizardDirValue + '\venv\Lib\site-packages\';
-  if (Saved = '') and FindFirst(Packages + 'torch-*.dist-info', Found) then
+  if (Saved = '') and FindFirst(Packages + 'onnxruntime_directml-*.dist-info', Found) then
+  begin
+    Saved := 'dml';
+    FindClose(Found);
+  end
+  else if (Saved = '') and FindFirst(Packages + 'torch-*.dist-info', Found) then
   begin
     if Pos('+cu', Found.Name) > 0 then
-      Saved := 'gpu'
+      Saved := 'cuda'
     else
       Saved := 'cpu';
     FindClose(Found);
   end;
-  if (Saved = 'gpu') and HasNvidia then
+  if ((Saved = 'cuda') or (Saved = 'gpu')) and HasNvidia then
     Result := 0
+  else if Saved = 'dml' then
+    Result := 1
   else if Saved = 'cpu' then
-    Result := 1;
+    Result := 2;
 end;
 
 procedure CurPageChanged(CurPageID: Integer);
@@ -221,6 +239,8 @@ begin
   end;
   if DevicePage.SelectedValueIndex = 0 then
     Need := {#GpuFree}
+  else if DevicePage.SelectedValueIndex = 1 then
+    Need := {#DmlFree}
   else
     Need := {#CpuFree};
   // 已經裝過（換版本）時，大部分空間早就占用了，不再檢查
@@ -240,7 +260,9 @@ end;
 function DeviceName: String;
 begin
   if DevicePage.SelectedValueIndex = 0 then
-    Result := 'gpu'
+    Result := 'cuda'
+  else if DevicePage.SelectedValueIndex = 1 then
+    Result := 'dml'
   else
     Result := 'cpu';
 end;

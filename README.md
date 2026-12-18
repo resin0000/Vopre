@@ -4,7 +4,7 @@
 
 # Vopre
 
-A desktop tool for cover songs. It splits a song into **instrumental, lead vocal and harmony** on your own computer, turns the **vocals** into MIDI, and exports DAW project files (`.dawproject`, `.rpp`, `.musicxml`).
+A desktop tool for cover songs. It splits a song into **instrumental, lead vocal and harmony** on your own computer, turns the **vocals** into MIDI, and exports DAW and vocal-synth project files (`.dawproject`, `.rpp`, `.musicxml`, `.ustx`, `.svp`, `.vsqx`).
 
 **MIDI is for vocals only** (lead and harmony). The instrumental stays as one audio track: it is not split into drums, bass or other instruments, and no instrument MIDI is made.
 
@@ -23,7 +23,8 @@ A desktop tool for cover songs. It splits a song into **instrumental, lead vocal
 - **Preview the stems**: play instrumental, lead or harmony, one at a time, then download a `.zip`.
 - **Safe cancel**: processing stops after the current step, and finished stems stay cached.
 - **Light and dark themes**.
-- **Uses your GPU when you have one** (NVIDIA), otherwise the CPU. GPU use is limited to 80% and CPU use to 60%.
+- **Uses your GPU when you have one** (NVIDIA CUDA, or AMD / Intel Arc via Windows DirectML for ONNX models), otherwise the CPU. GPU use is limited to 80% and CPU use to 60%.
+- **Musical smart quantization & optional ZH/JA lyric alignment**: global DP beat-ladder snapping, OpenUtau `.ustx` / Synthesizer V `.svp` / Vocaloid `.vsqx` export with 10 ms F0 pitch curves, and opt-in lightweight ONNX lyric alignment with legato splitting.
 
 ---
 
@@ -33,8 +34,9 @@ A desktop tool for cover songs. It splits a song into **instrumental, lead vocal
 
 | Version | Disk space | Free space needed | A 3-minute song takes |
 |---|---|---|---|
-| Graphics card (NVIDIA, recent driver) | about 8 GB | 14 GB | about 50 seconds |
-| CPU (any PC) | about 3 GB | 5 GB | about 6 minutes |
+| **Full NVIDIA GPU [A]** (supports BS-RoFormer Best Quality; largest & slowest, NVIDIA-only) | ~8 GB | 14 GB | ~1–2.5 minutes |
+| **Balanced DirectML GPU [C]** (no large CUDA runtime; accelerates Balanced / Fast ONNX on NVIDIA, AMD & Intel) | ~3.5 GB | 6 GB | ~1 minute |
+| **Light CPU [B]** (works on any PC without a GPU; best with Fast models) | ~3 GB | 5 GB | 6+ minutes |
 
 Measured on an RTX 4070 Ti PC with the Fast models (High quality takes over twice as long); other computers will differ. RTX 50 series cards are untested.
 
@@ -118,7 +120,7 @@ Each song is saved in `outputs\<song name>\`:
 | `04_Main_Vocal.mid` | Lead vocal MIDI (vocals only, no instruments) |
 | `05_Backing_Vocal.mid` | Harmony MIDI, one track per part (`Backing_Voice_1` is the highest) |
 | `06_Song_Info.txt` | BPM, key and other details |
-| `<song>.dawproject` / `.rpp` / `07_Score_Melody.musicxml` | The export formats you ticked |
+| `<song>.dawproject` / `.rpp` / `.ustx` / `.svp` / `.vsqx` / `07_Score_Melody.musicxml` | The export formats you ticked (`.ustx` / `.svp` include F0 pitch curves and harmony tracks) |
 | `<song>_CoverPack.zip` | Everything above |
 
 All WAV and MIDI files start with the same short silence (less than one bar), so the first downbeat lands on a bar line. Place every file at 0:00 in your DAW.

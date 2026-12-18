@@ -48,6 +48,7 @@ from beat_grid import (
 from config import (
     APP_HOME,
     DEFAULT_EXPORT_FORMATS,
+    DEVICE_PROFILE,
     DEVICE_STATUS_TEXT,
     GPU_NAME,
     ERROR_LOG_PATH,
@@ -61,6 +62,7 @@ from config import (
 )
 from game_engine import pick_default_game_size
 from i18n import LANGUAGES, language, set_language, tr
+from lyric_mapping import LyricOptions
 from update_check import DOWNLOAD_PAGE, REPO, check_for_update
 from version import __version__
 import model_download
@@ -92,6 +94,8 @@ class MidiSettings:
     manual_bpm: float
     quantize_strength: float
     export_formats: list
+    quantize_mode: str = "smart"
+    lyric_options: object = None
 
 
 GPU_LIMIT_PCT = 80  # 有 GPU 就用 GPU；CPU 上限見 runtime_env
@@ -201,7 +205,7 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, mode_badge, c
     prelim_key = estimate_key(meta["inst_chroma"])
     prelim_mod_segs = estimate_key_segments(meta.get("inst_chroma_blocks"), prelim_key, pad_sec=pad_sec)
     prelim_scale_segs = [(s, e, k.scale_pitch_classes) for s, e, k in prelim_mod_segs]
-    overlap_warnings = transcribe_main_vocal(
+    overlap_warnings, f0_curve = transcribe_main_vocal(
         dry_main,
         paths.main_mid,
         midi_tempo=bpm,
@@ -210,7 +214,10 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, mode_badge, c
         scale_pitch_classes=prelim_key.scale_pitch_classes,
         scale_segments=prelim_scale_segs,
         quantize_strength=settings.quantize_strength,
+        quantize_mode=settings.quantize_mode,
         game_model_size=settings.game_model_size,
+        return_f0_curve=True,
+        lyric_options=settings.lyric_options,
     )
     key_info = estimate_key(meta["inst_chroma"], paths.main_mid)  # 再結合主唱音符確認一次
     final_mod_segs = estimate_key_segments(meta.get("inst_chroma_blocks"), key_info, pad_sec=pad_sec)
@@ -232,6 +239,8 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, mode_badge, c
         scale_pitch_classes=key_info.scale_pitch_classes,
         scale_segments=final_scale_segs,
         quantize_strength=settings.quantize_strength,
+        quantize_mode=settings.quantize_mode,
+        use_gpu=use_gpu,
     )
     _checkpoint(cancel_event, "和聲轉譜")
 
@@ -250,6 +259,12 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, mode_badge, c
         export_formats=settings.export_formats,
         backing_voices_used=used_voices,
         key_modulations=format_key_modulations(final_mod_segs),
+        f0_curve=f0_curve,
+        synth_language=(
+            settings.lyric_options.language
+            if settings.lyric_options and getattr(settings.lyric_options, "enabled", False)
+            else "ja"
+        ),
     )
     if cancel_event.is_set():  # 匯出途中按了取消：不交付結果
         raise PipelineCancelled("DAW 打包")
@@ -652,10 +667,21 @@ def index_page():
         with ui.column().classes("col-span-12 md:col-span-4 gap-2"):
             with ui.card().classes("ec-card w-full p-3 gap-2 flex-grow"):
                 _field_label(tr("分軌品質"))
-                sep_radio = CardRadio([("fast", tr("快速")), ("quality", tr("高品質"))], pick_default_sep_mode(MODEL_DIR), columns=2,
-                                      on_select=lambda radio, previous: on_model_pick(radio, previous))
+                sep_radio = CardRadio(
+                    [("fast", tr("輕量")), ("balanced", tr("平衡")), ("quality", tr("最高精度"))],
+                    pick_default_sep_mode(MODEL_DIR),
+                    columns=3,
+                    on_select=lambda radio, previous: on_model_pick(radio, previous),
+                )
                 sep_hint = ui.label().classes("ec-hint ec-sep-hint")
-                sep_hints = {"fast": tr("速度快。只要伴奏的話很夠用。"), "quality": tr("和聲分得比較乾淨，時間約 2 倍多。")}
+                quality_hint = tr("BS-RoFormer 頂規分離（約 0.8 GB）；和聲最飽滿，速度較慢且顯卡加速僅限 NVIDIA。")
+                if DEVICE_PROFILE.backend == "dml":
+                    quality_hint = quality_hint + " " + tr("（目前為 DirectML 環境，選此項將改用 CPU 運算）")
+                sep_hints = {
+                    "fast": tr("速度最快、體積小（約 120 MB）；全顯卡皆可 ONNX 加速，適合做純伴奏或快速試聽。"),
+                    "balanced": tr("推薦平衡方案（約 120 MB）；純 ONNX 頂規主唱，不需 CUDA、全顯卡皆可加速。"),
+                    "quality": quality_hint,
+                }
                 sep_radio.on_change = lambda key: sep_hint.set_text(sep_hints[key])
                 sep_radio.on_change(sep_radio.value)
                 _section(tr("人聲 MIDI 設定"))
@@ -684,12 +710,33 @@ def index_page():
                 bpm_in = ui.number(tr("BPM（0 = 自動）"), value=0, min=0, max=400, precision=2, step=0.01) \
                     .props("outlined dense").classes("w-full")
 
-                with ui.column().classes("ec-subcard w-full px-3 py-2 gap-0"):
+                with ui.column().classes("ec-subcard w-full px-3 py-2 gap-1"):
                     with ui.row().classes("w-full items-center justify-between"):
                         _field_label(tr("節奏對齊（建議 0.3）"))
                         quant_label = ui.label().classes("ec-mono ec-accent-text text-xs font-bold")
                     quant_in = ui.slider(min=0.0, max=0.8, step=0.1, value=0.0).props("snap")
                     quant_label.bind_text_from(quant_in, "value", backward=lambda v: f"{v:.1f}" if v else tr("0 · 關閉"))
+                    quant_mode_in = ui.toggle(
+                        {"smart": tr("智慧樂譜"), "soft": tr("柔順")},
+                        value="smart",
+                    ).props("dense no-caps spread unelevated size=sm").classes("w-full text-xs")
+                    quant_mode_in.bind_enabled_from(quant_in, "value", backward=lambda v: bool(v and v > 0))
+
+                with ui.expansion(tr("歌詞對齊（選配）"), icon="lyrics").classes("ec-subcard w-full text-xs") as lyric_exp:
+                    with ui.column().classes("w-full gap-1.5 pt-1"):
+                        lyric_enabled_in = ui.switch(tr("自動辨識並對齊歌詞"), value=False).props("dense").classes("text-xs font-bold")
+                        with ui.column().classes("w-full gap-1.5") as lyric_body:
+                            lyric_lang_in = ui.toggle({"ja": tr("日文"), "zh": tr("中文")}, value="ja") \
+                                .props("dense no-caps spread unelevated size=sm").classes("w-full text-xs")
+                            lyric_mode_in = ui.toggle(
+                                {"auto": tr("假名／漢字"), "phonetic": tr("羅馬字／拼音")},
+                                value="auto",
+                            ).props("dense no-caps spread unelevated size=sm").classes("w-full text-xs")
+                            lyric_ref_in = ui.textarea(
+                                tr("參考歌詞（可留空）"),
+                                placeholder=tr("貼上歌詞可提高字詞與漢字準確率"),
+                            ).props("outlined dense rows=3").classes("w-full text-xs")
+                        lyric_body.bind_visibility_from(lyric_enabled_in, "value")
 
         # ===================== 右欄：進度與結果 =====================
         with ui.column().classes("col-span-12 md:col-span-4 gap-2"):
@@ -842,10 +889,22 @@ def index_page():
 
     def ready_to_run(sep_mode):
         """缺模型時先詢問安裝，回傳 False。"""
-        files = model_download.missing_files(sep_mode=sep_mode, game_size=game_radio.value, shared=True)
+        l_lang = lyric_lang_in.value if lyric_enabled_in.value else None
+        files = model_download.missing_files(
+            sep_mode=sep_mode, game_size=game_radio.value, shared=True, lyric_lang=l_lang,
+        )
         if files:
             ask_download(files)
         return not files
+
+    def on_lyric_toggle(_event=None):
+        if lyric_enabled_in.value:
+            files = model_download.missing_files(lyric_lang=lyric_lang_in.value)
+            if files:
+                ask_download(files)
+
+    lyric_enabled_in.on_value_change(on_lyric_toggle)
+    lyric_lang_in.on_value_change(on_lyric_toggle)
 
     # ---------------- 刪除快取確認 ----------------
     with ui.dialog() as delete_dialog, ui.card().classes("ec-card w-96 p-4 gap-3"):
@@ -920,6 +979,8 @@ def index_page():
     delete_confirm_btn.on_click(confirm_delete_cached)
 
     def current_settings():
+        lang_val = lyric_lang_in.value
+        mode_val = "auto" if lyric_mode_in.value == "auto" else ("pinyin" if lang_val == "zh" else "romaji")
         return MidiSettings(
             game_model_size=game_radio.value,
             auto_backing_voices=auto_backing_in.value,
@@ -927,6 +988,13 @@ def index_page():
             manual_bpm=float(bpm_in.value or 0),
             quantize_strength=round(float(quant_in.value), 1),
             export_formats=[key for key, box in format_boxes.items() if box.value],
+            quantize_mode=quant_mode_in.value,
+            lyric_options=LyricOptions(
+                enabled=bool(lyric_enabled_in.value),
+                language=lang_val,
+                output_mode=mode_val,
+                reference_lyrics=str(lyric_ref_in.value or ""),
+            ),
         )
 
     def submit_job(label, task_name, pipeline, *args):

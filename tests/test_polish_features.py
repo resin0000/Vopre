@@ -171,6 +171,37 @@ class PolishFeaturesTest(unittest.TestCase):
                     missing.append((fname, s))
         self.assertEqual(missing, [], f"Missing i18n entries: {missing}")
 
+    def test_three_tier_sep_modes_and_dereverb_resolution(self):
+        import config as cfg
+        import model_download
+
+        self.assertEqual(list(cfg.SEP_MODES.keys()), ["fast", "balanced", "quality"])
+        self.assertEqual(cfg.SEP_MODES["balanced"]["stage1"], "UVR-MDX-NET-Voc_FT.onnx")
+        self.assertEqual(cfg.SEP_MODES["balanced"]["stage2"], "UVR_MDXNET_KARA_2.onnx")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            # No weights installed on disk yet: missing_files('balanced') returns Voc_FT + KARA_2
+            orig_dir = model_download.MODEL_DIR
+            model_download.MODEL_DIR = tmp
+            try:
+                self.assertEqual(
+                    model_download.missing_files(sep_mode="balanced"),
+                    ["UVR-MDX-NET-Voc_FT.onnx", "UVR_MDXNET_KARA_2.onnx"],
+                )
+            finally:
+                model_download.MODEL_DIR = orig_dir
+
+            # Under DirectML without existing .pth, resolve_dereverb_model picks FoxJoy ONNX
+            orig_prof = cfg.DEVICE_PROFILE
+            cfg.DEVICE_PROFILE = type(orig_prof)(
+                backend="dml", adapter_index=0, adapter_name="AMD",
+                dedicated_vram_bytes=8 << 30, supports_torch_gpu=False, supports_onnx_gpu=True,
+            )
+            try:
+                self.assertEqual(cfg.resolve_dereverb_model(tmp), cfg.DEREVERB_ONNX_MODEL_NAME)
+            finally:
+                cfg.DEVICE_PROFILE = orig_prof
+
 
 if __name__ == "__main__":
     unittest.main()

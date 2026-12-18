@@ -9,6 +9,7 @@ from dawproject_export import generate_dawproject
 from i18n import tr
 from musicxml_export import export_musicxml
 from reaper_export import export_reaper_rpp
+from synth_export import export_svp, export_ustx, export_vsqx
 
 
 def resolve_midi_tempo(detected_bpm, manual_bpm=0):
@@ -47,13 +48,22 @@ def build_cover_pack_zip(paths, song_title, export_formats=None):
     info_txt_path = os.path.join(song_dir, "06_Song_Info.txt")
     rpp_path = os.path.join(song_dir, f"{song_title}.rpp")
     musicxml_path = os.path.join(song_dir, "07_Score_Melody.musicxml")
+    ustx_path = os.path.join(song_dir, f"{song_title}.ustx")
+    svp_path = os.path.join(song_dir, f"{song_title}.svp")
+    vsqx_path = os.path.join(song_dir, f"{song_title}.vsqx")
     zip_path = os.path.join(song_dir, f"{song_title}_CoverPack.zip")
 
     pack_files = [
         paths.out_inst, paths.out_main, paths.out_backing,
         paths.main_mid, paths.backing_mid, info_txt_path,
     ]
-    for fmt, path in (("rpp", rpp_path), ("musicxml", musicxml_path)):
+    for fmt, path in (
+        ("rpp", rpp_path),
+        ("musicxml", musicxml_path),
+        ("ustx", ustx_path),
+        ("svp", svp_path),
+        ("vsqx", vsqx_path),
+    ):
         if fmt in fmt_set:
             pack_files.append(path)
     with zipfile.ZipFile(zip_path, "w") as zf:
@@ -76,6 +86,8 @@ def write_exports_and_info(
     export_formats=None,
     backing_voices_used=None,
     key_modulations=None,
+    f0_curve=None,
+    synth_language="ja",
 ):
     """產生各格式匯出檔與 06_Song_Info.txt，回傳 (介面摘要 Markdown, dawproject 路徑或 None)。"""
     fmt_set = set(export_formats if export_formats is not None else DEFAULT_EXPORT_FORMATS)
@@ -84,6 +96,9 @@ def write_exports_and_info(
     dawproject_path = os.path.join(song_dir, f"{song_title}.dawproject")
     rpp_path = os.path.join(song_dir, f"{song_title}.rpp")
     musicxml_path = os.path.join(song_dir, "07_Score_Melody.musicxml")
+    ustx_path = os.path.join(song_dir, f"{song_title}.ustx")
+    svp_path = os.path.join(song_dir, f"{song_title}.svp")
+    vsqx_path = os.path.join(song_dir, f"{song_title}.vsqx")
 
     bpm_note = bpm_source + (tr("，") + bpm_hint if bpm_hint else "")
     bpm_text = fmt_bpm(bpm) + tr("（{value}）", value=bpm_note)
@@ -104,6 +119,12 @@ def write_exports_and_info(
         _export_safely("REAPER (.rpp)", export_reaper_rpp, song_title, rpp_path, audio_tracks, midi_tracks, bpm)
     if "musicxml" in fmt_set:
         _export_safely("MusicXML", export_musicxml, song_title, musicxml_path, paths.main_mid, bpm, key_info)
+    if "ustx" in fmt_set:
+        _export_safely("OpenUtau (.ustx)", export_ustx, song_title, ustx_path, paths.main_mid, paths.backing_mid, bpm, f0_curve)
+    if "svp" in fmt_set:
+        _export_safely("Synthesizer V (.svp)", export_svp, song_title, svp_path, paths.main_mid, paths.backing_mid, bpm, f0_curve, None, synth_language)
+    if "vsqx" in fmt_set:
+        _export_safely("Vocaloid (.vsqx)", export_vsqx, song_title, vsqx_path, paths.main_mid, bpm, f0_curve)
 
     with open(info_txt_path, "w", encoding="utf-8") as f:
         f.write(tr("曲名：{value}", value=song_title) + "\n")
@@ -123,6 +144,9 @@ def write_exports_and_info(
             ("dawproject", dawproject_path, "DAW 一鍵開案檔"),
             ("rpp", rpp_path, "REAPER 專案檔"),
             ("musicxml", musicxml_path, "MusicXML 樂譜檔"),
+            ("ustx", ustx_path, "OpenUtau 專案檔"),
+            ("svp", svp_path, "Synthesizer V 專案檔"),
+            ("vsqx", vsqx_path, "Vocaloid 專案檔"),
         ):
             if fmt in fmt_set and os.path.exists(path):
                 f.write(f"{tr(label)}: {os.path.basename(path)}\n")

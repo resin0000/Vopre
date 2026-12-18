@@ -9,17 +9,23 @@ Vopre\
 │   ├── progress_messages.py  # 進度條俏皮文案與背景定時輪播
 │   ├── runtime_env.py        # CPU 執行緒上限（必須最先載入）
 │   ├── config.py             # 路徑、模型常數、運算裝置選擇與 GPU 限速
+│   ├── device_utils.py       # DXGI 顯示卡列舉與 CUDA / DirectML / CPU 提供者選擇
 │   ├── song_cache.py         # 每首歌的資料夾配置、meta.json 快取、流水編號、舊版資料夾相容
 │   ├── audio_sep.py          # 來源識別與下載、兩階段分離、去混響、伴奏色度
 │   ├── beat_grid.py          # 拍點偵測（beat_this）、固定 BPM 擬合、第一小節對齊用的前置空白
 │   ├── music_key.py          # 調性判斷（KeyInfo：調名、調內音、調號）
 │   ├── midi_transcribe.py    # 主唱（GAME）與和聲（Basic Pitch）轉 MIDI、和聲聲部估計與拆軌
 │   ├── vocal_postproc.py     # 主唱轉譜後處理（雙 F0 共識、調內音吸附、氣息修剪、同音連唱切分、節奏對齊）
-│   ├── game_engine.py        # GAME ONNX 模型推論封裝
+│   ├── smart_quantize.py     # 智慧樂譜節奏量化（DP 節拍階梯對齊與自動細分）
+│   ├── game_engine.py        # GAME ONNX 模型批次推論與 5–15 秒切片封裝
+│   ├── lyric_mapping.py      # GAME-first 單調 DP 歌詞對齊與母音核切分（選配）
+│   ├── lyric_pipeline.py     # 輕量 ONNX 歌詞辨識與 TiFA 強制對齊管線（選配）
+│   ├── lyric_vendor\         # 內建的輕量 ONNX 歌詞推論與字典模組（Apache-2.0）
 │   ├── pack_export.py        # BPM 決定、各格式匯出、Song Info、ZIP 打包與結果摘要
 │   ├── dawproject_export.py  # .dawproject 匯出
 │   ├── reaper_export.py      # REAPER .rpp 匯出
 │   ├── musicxml_export.py    # MusicXML 主旋律樂譜匯出（music21）
+│   ├── synth_export.py       # OpenUtau .ustx / Synthesizer V .svp / Vocaloid .vsqx 匯出（含 F0 音高曲線）
 │   ├── templates\            # 介面標頭 HTML 模板
 │   ├── launcher.py           # 桌面視窗入口（啟動腳本執行的就是它）
 │   └── setup_wizard.py       # 互動式模型下載精靈（GAME 大中小與核心模型）

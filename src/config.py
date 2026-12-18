@@ -12,6 +12,7 @@ import os
 import sys
 import time
 
+from device_utils import detect_device_profile
 from runtime_env import CPU_THREADS
 
 
@@ -87,19 +88,27 @@ KARAOKE_MODEL_NAME = "bs_roformer_karaoke_anvuew.ckpt"
 
 # 效能版（MDX 輕量）：體積約 120 MB、速度大幅加快，適合 CPU／筆電／普及使用
 MDX_VOCAL_MODEL = "Kim_Vocal_2.onnx"
+MDX_VOCFT_MODEL = "UVR-MDX-NET-Voc_FT.onnx"
 MDX_KARAOKE_MODEL = "UVR_MDXNET_KARA_2.onnx"
 
 DEREVERB_MODEL_NAME = "UVR-DeEcho-DeReverb.pth"
+DEREVERB_ONNX_MODEL_NAME = "Reverb_HQ_By_FoxJoy.onnx"
 
 SEP_MODES = {
     "fast": {
-        "label": "效能版（MDX 輕量快速，約 120 MB）",
+        "label": "輕量版（Kim2 MDX，約 120 MB）",
         "quality_name": "MDX (Kim_Vocal_2 + UVR_MDXNET_KARA_2)",
         "stage1": MDX_VOCAL_MODEL,
         "stage2": MDX_KARAOKE_MODEL,
     },
+    "balanced": {
+        "label": "平衡版（Voc_FT ONNX，約 120 MB）",
+        "quality_name": "MDX (UVR-MDX-NET-Voc_FT + UVR_MDXNET_KARA_2)",
+        "stage1": MDX_VOCFT_MODEL,
+        "stage2": MDX_KARAOKE_MODEL,
+    },
     "quality": {
-        "label": "品質版（RoFormer 頂規精度，約 0.8 GB）",
+        "label": "最高精度版（BS-RoFormer，約 0.8 GB）",
         "quality_name": "BS-RoFormer + BS-RoFormer Karaoke (anvuew)",
         "stage1": ROFORMER_VOCAL_MODEL,
         "stage2": KARAOKE_MODEL_NAME,
@@ -130,12 +139,28 @@ def is_sep_mode_installed(sep_mode, model_dir=MODEL_DIR):
 
 
 def pick_default_sep_mode(model_dir=MODEL_DIR):
-    """本機已安裝品質版則優先沿用品質版；否則預設效能版（MDX 輕量快速）。"""
-    if is_sep_mode_installed("quality", model_dir):
+    """本機已安裝的模型依 CUDA / DirectML 優先沿用；都未裝時預設輕量快速版。"""
+    if DEVICE_PROFILE.backend == "cuda" and is_sep_mode_installed("quality", model_dir):
         return "quality"
+    if is_sep_mode_installed("balanced", model_dir):
+        return "balanced"
     if is_sep_mode_installed("fast", model_dir):
         return "fast"
+    if is_sep_mode_installed("quality", model_dir):
+        return "quality"
     return DEFAULT_SEP_MODE
+
+
+def resolve_dereverb_model(model_dir=MODEL_DIR):
+    """CUDA 環境沿用 UVR-DeEcho-DeReverb.pth；DirectML 環境優先選用純 ONNX 去混響模型以吃滿顯卡加速。"""
+    if DEVICE_PROFILE.backend == "dml":
+        if os.path.isfile(os.path.join(model_dir, DEREVERB_ONNX_MODEL_NAME)):
+            return DEREVERB_ONNX_MODEL_NAME
+        if not os.path.isfile(os.path.join(model_dir, DEREVERB_MODEL_NAME)):
+            return DEREVERB_ONNX_MODEL_NAME
+    elif os.path.isfile(os.path.join(model_dir, DEREVERB_ONNX_MODEL_NAME)) and not os.path.isfile(os.path.join(model_dir, DEREVERB_MODEL_NAME)):
+        return DEREVERB_ONNX_MODEL_NAME
+    return DEREVERB_MODEL_NAME
 
 # 拍點偵測模型（beat_this）。models 資料夾內有就用本機檔，否則首次執行自動下載。
 BEAT_THIS_CHECKPOINT = os.path.join(MODEL_DIR, "beat_this-final0.ckpt")
@@ -148,6 +173,9 @@ EXPORT_FORMAT_CHOICES = [
     ("Studio One / Bitwig / Fender Studio (.dawproject)", "dawproject"),
     ("REAPER 專案檔 (.rpp)", "rpp"),
     ("MusicXML 樂譜 (.musicxml)", "musicxml"),
+    ("OpenUtau 專案檔 (.ustx)", "ustx"),
+    ("Synthesizer V 專案檔 (.svp)", "svp"),
+    ("Vocaloid 專案檔 (.vsqx)", "vsqx"),
 ]
 DEFAULT_EXPORT_FORMATS = []  # 預設不勾：不需要專案檔的人不用另外取消
 
@@ -177,20 +205,25 @@ def clear_memory():
 # ---------------------------------------------------------------------------
 # 運算裝置
 # ---------------------------------------------------------------------------
+DEVICE_PROFILE = detect_device_profile()
+
+
 def detect_compute_device():
     """偵測目前硬體運算裝置，回傳 (是否啟用 GPU, 狀態說明文字)。"""
-    if HAS_TORCH and torch.cuda.is_available():
+    profile = detect_device_profile()
+    if profile.backend == "cuda":
         return True, "GPU 加速中 ({name})"
-    if "CUDAExecutionProvider" in ort.get_available_providers():
-        return True, "GPU 加速中 ({name})"
-    if HAS_TORCH and torch.version.cuda is None:  # 安裝時選的是 CPU 版，不是故障
+    if profile.backend == "dml":
+        return True, "DirectML 加速中 ({name})"
+    if HAS_TORCH and torch.version.cuda is None and "DmlExecutionProvider" not in ort.get_available_providers():
+        # 安裝時選的是純 CPU 版，不是故障
         return False, "CPU 版（3 分鐘的歌約需 6 分鐘以上）"
     return False, "偵測不到顯示卡，改用 CPU（請更新 NVIDIA 驅動程式）"
 
 
 USE_GPU, DEVICE_STATUS_TEXT = detect_compute_device()
 # 狀態文字是翻譯用的原文，顯示時代入顯示卡名稱
-GPU_NAME = torch.cuda.get_device_name(0) if HAS_TORCH and torch.cuda.is_available() else "ONNX CUDA"
+GPU_NAME = DEVICE_PROFILE.adapter_name or "CPU"
 
 
 def resolve_compute_device(device_choice="auto"):
