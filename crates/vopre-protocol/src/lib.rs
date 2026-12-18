@@ -540,8 +540,12 @@ pub enum Stage {
 pub struct JobProgress {
     /// The id of the `job.run` request.
     pub request: Value,
+    /// Progress of the whole job, 0 to 1.
     pub fraction: f64,
     pub stage: Stage,
+    /// Progress inside `stage`, 0 to 1; `None` when the stage can't measure it.
+    #[serde(default)]
+    pub step_fraction: Option<f64>,
 }
 
 #[derive(Debug, Clone)]
@@ -628,6 +632,22 @@ mod tests {
             Notification::parse("log", json!({})),
             Notification::Other { .. }
         ));
+    }
+
+    #[test]
+    fn step_fraction_is_optional() {
+        let parse = |params| match Notification::parse("job.progress", params) {
+            Notification::JobProgress(p) => p.step_fraction,
+            other => panic!("not progress: {other:?}"),
+        };
+        let base = json!({"request": 1, "fraction": 0.2, "stage": "sep_vocals"});
+        assert_eq!(parse(base.clone()), None);
+        let mut null = base.clone();
+        null["step_fraction"] = json!(null);
+        assert_eq!(parse(null), None);
+        let mut half = base;
+        half["step_fraction"] = json!(0.5);
+        assert_eq!(parse(half), Some(0.5));
     }
 
     #[test]

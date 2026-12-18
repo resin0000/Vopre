@@ -171,12 +171,19 @@ the models folder, then calls `job.run`.
 | Direction | Method | Params |
 |---|---|---|
 | app → sidecar | `$/cancel` | `{id}`: the request stops after its current step and fails with `REQUEST_CANCELLED` |
-| sidecar → app | `job.progress` | `{request, fraction, stage}` |
+| sidecar → app | `job.progress` | `{request, fraction, stage, step_fraction}` |
 
 `stage` values, in order: `probe_source`, `prepare_audio`, `sep_vocals`, `sep_karaoke`,
 `dereverb`, `beat_grid`, `analyze_key`, `pad_stems`, `main_midi`, `backing_midi`, `pack_zip`.
-`dereverb` is skipped when de-reverb is off or its cached copies fit. The app owns their display text.
-Clients must ignore notifications and stage values they don't know.
+Stages can be skipped: separation when cached stems are reused, `dereverb` when de-reverb is off
+or its cached copies fit, `beat_grid` and `analyze_key` when the cached analysis is still valid.
+The app owns their display text. Clients must ignore notifications and stage values they don't know.
+
+`fraction` is the whole job (0 to 1). `step_fraction` is progress inside `stage` (0 to 1), or
+`null` (or absent) for stages that can't measure it. The first message of a stage that measures
+progress has `step_fraction: 0`. Those stages are `sep_vocals`, `sep_karaoke` and `dereverb`
+(audio-separator's chunk loops) and `main_midi` (GAME slices). Messages within a stage are
+throttled to about 1 % steps and at most ten a second, and `step_fraction` never goes down.
 
 To stop **now** instead of after the current step, the app kills the process. Every finished
 step is cached, so the next run continues from there.
