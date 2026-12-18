@@ -202,6 +202,10 @@ pub struct ModelCatalog {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct ModelSpec {
+    /// Display name, e.g. `Kim Vocal 2` or `GAME small`. Missing from older sidecars; use
+    /// [`ModelCatalog::display_name`], which falls back to the id.
+    #[serde(default)]
+    pub name: Option<String>,
     /// Approximate download size, for "about 1.2 GB" before the download starts.
     /// 0 when unknown (most audio-separator models); see `vopre_env::model_sizes`.
     pub size_mb: u32,
@@ -298,6 +302,28 @@ impl ModelCatalog {
                 .then_with(|| a.1.name.cmp(&b.1.name))
         });
         ids.into_iter().map(|(id, _)| id).collect()
+    }
+
+    /// The model a preset ([`SepMode::Fast`] / [`SepMode::Quality`]) uses for one step.
+    /// `None` for [`SepMode::Custom`] or a preset the catalog doesn't list.
+    pub fn preset_model(&self, mode: SepMode, step: SepStep) -> Option<&str> {
+        let ix = match step {
+            SepStep::Vocals => 0,
+            SepStep::Karaoke => 1,
+        };
+        self.sep_modes
+            .get(mode.as_str())
+            .and_then(|ids| ids.get(ix))
+            .map(String::as_str)
+    }
+
+    /// A model's display name: the catalog's name, else the separator's, else the id.
+    pub fn display_name<'a>(&'a self, id: &'a str) -> &'a str {
+        self.models
+            .get(id)
+            .and_then(|m| m.name.as_deref())
+            .or_else(|| self.separators.get(id).map(|s| s.name.as_str()))
+            .unwrap_or(id)
     }
 }
 
@@ -628,6 +654,40 @@ mod tests {
             ["high.ckpt", "low.onnx", "none.ckpt"]
         );
         assert_eq!(catalog.separators_for(SepStep::Karaoke), ["kara.onnx"]);
+    }
+
+    #[test]
+    fn preset_models_and_display_names() {
+        let catalog: ModelCatalog = serde_json::from_value(json!({
+            "sep_modes": {"fast": ["v.onnx", "k.onnx"]},
+            "game_sizes": {}, "shared": [],
+            "models": {
+                "game:small": {"name": "GAME small", "size_mb": 44, "files": []},
+                "v.onnx": {"size_mb": 0, "files": []}
+            },
+            "separators": {
+                "v.onnx": {"name": "Vocal V", "arch": "MDX", "stems": [], "sdr": {},
+                           "steps": ["vocals"]}
+            }
+        }))
+        .unwrap();
+        assert_eq!(
+            catalog.preset_model(SepMode::Fast, SepStep::Vocals),
+            Some("v.onnx")
+        );
+        assert_eq!(
+            catalog.preset_model(SepMode::Fast, SepStep::Karaoke),
+            Some("k.onnx")
+        );
+        assert_eq!(
+            catalog.preset_model(SepMode::Quality, SepStep::Vocals),
+            None
+        );
+        assert_eq!(catalog.preset_model(SepMode::Custom, SepStep::Vocals), None);
+        // Catalog name, then separator name, then the id (older sidecars send no names).
+        assert_eq!(catalog.display_name("game:small"), "GAME small");
+        assert_eq!(catalog.display_name("v.onnx"), "Vocal V");
+        assert_eq!(catalog.display_name("beat_this"), "beat_this");
     }
 
     #[test]

@@ -104,10 +104,10 @@ the models folder, then calls `job.run`.
  "game_sizes": {"small": ["game:small"], "medium": ["game:medium"], "large": ["game:large"]},
  "shared": ["audio-separator:lists", "UVR-DeEcho-DeReverb.pth", "beat_this"],
  "models": {
-   "Kim_Vocal_2.onnx": {"size_mb": 67, "files": [
+   "Kim_Vocal_2.onnx": {"name": "Kim Vocal 2", "size_mb": 67, "files": [
      {"url": "https://github.com/nomadkaraoke/python-audio-separator/releases/download/model-configs/Kim_Vocal_2.onnx",
       "path": "Kim_Vocal_2.onnx", "size": null, "sha256": "ce74ef3b…"}]},
-   "game:small": {"size_mb": 44, "files": [
+   "game:small": {"name": "GAME small", "size_mb": 44, "files": [
      {"url": "https://github.com/openvpi/GAME/releases/download/v1.0.3/GAME-1.0.3-small-onnx.zip",
       "path": "GAME-1.0.3-small-onnx.zip", "size": 45676364, "sha256": "00ba0c64…"}]},
    "…": {}},
@@ -122,6 +122,8 @@ the models folder, then calls `job.run`.
 - A job needs `sep_modes[sep_mode] + game_sizes[size] + shared`, or for Custom the two
   `custom_sep` ids instead of the `sep_modes` pair (`ModelCatalog::required` in Rust).
   A model is installed when all its `files` exist.
+- `models[id].name` is the display name (for separators the same as `separators[id].name`).
+  Older sidecars leave it out; clients fall back to the id.
 - `separators` lists the models the installed audio-separator can load (from
   `Separator.list_supported_model_files`), keyed by model id (its filename; Demucs models by their
   yaml). Every key is also in `models` with its files; `size_mb` is 0 for most (unknown).

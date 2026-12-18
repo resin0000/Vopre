@@ -461,7 +461,16 @@ mod tests {
             separators: BTreeMap::new(),
             models: files
                 .into_iter()
-                .map(|(id, files)| (id.to_owned(), ModelSpec { size_mb: 10, files }))
+                .map(|(id, files)| {
+                    (
+                        id.to_owned(),
+                        ModelSpec {
+                            name: None,
+                            size_mb: 10,
+                            files,
+                        },
+                    )
+                })
                 .collect(),
         }
     }

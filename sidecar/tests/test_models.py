@@ -58,6 +58,9 @@ def test_catalog_shape(models_dir):
     assert referenced | set(cat["separators"]) == set(cat["models"])
     assert {"Kim_Vocal_2.onnx", "game:small", "beat_this", config.DEREVERB_MODEL_NAME} <= referenced
     for model_id, spec in cat["models"].items():
+        assert isinstance(spec["name"], str) and spec["name"], model_id
+        if model_id in cat["separators"]:
+            assert spec["name"] == cat["separators"][model_id]["name"], model_id
         assert isinstance(spec["size_mb"], int) and spec["size_mb"] >= 0, model_id
         assert spec["size_mb"] > 0 or model_id not in referenced, model_id
         assert spec["files"], model_id

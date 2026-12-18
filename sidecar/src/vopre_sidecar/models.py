@@ -234,16 +234,21 @@ def _build_catalog(allow_network: bool) -> dict:
     missing_presets = set(separator_models()) - set(sep_files)
     if missing_presets:
         raise ValueError(f"the installed audio-separator doesn't list {sorted(missing_presets)}")
-    models = {model_id: {"size_mb": _SIZE_MB.get(model_id, 0), "files": files} for model_id, files in sep_files.items()}
-    models[SEPARATOR_LISTS] = {"size_mb": 1, "files": list_files}
+    models = {
+        model_id: {"name": separators[model_id]["name"], "size_mb": _SIZE_MB.get(model_id, 0), "files": files}
+        for model_id, files in sep_files.items()
+    }
+    models[SEPARATOR_LISTS] = {"name": "audio-separator model lists", "size_mb": 1, "files": list_files}
     for size, info in GAME_MODEL_VARIANTS.items():
         models[f"game:{size}"] = {
+            "name": f"GAME {size}",
             "size_mb": _SIZE_MB[f"game:{size}"],
             "files": [_file(info["url"], game_zip_name(size), info["size"], info["sha256"])],
         }
     from beat_this.inference import CHECKPOINT_URL
 
     models["beat_this"] = {
+        "name": "beat_this",
         "size_mb": _SIZE_MB["beat_this"],
         "files": [
             _file(
