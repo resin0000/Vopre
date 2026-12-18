@@ -51,12 +51,18 @@ def _install(catalog, model_ids, root):
 
 def test_catalog_shape(models_dir):
     cat = models.catalog()
-    assert set(cat) == {"sep_modes", "game_sizes", "shared", "models", "separators"}
+    assert set(cat) == {"sep_modes", "dereverb_modes", "game_sizes", "shared", "models", "separators"}
     assert set(cat["sep_modes"]) == {"fast", "quality"}
+    assert set(cat["dereverb_modes"]) == {"fast", "quality"}
     assert set(cat["game_sizes"]) == {"small", "medium", "large"}
     referenced = {i for ids in [*cat["sep_modes"].values(), *cat["game_sizes"].values(), cat["shared"]] for i in ids}
+    referenced |= set(cat["dereverb_modes"].values())
     assert referenced | set(cat["separators"]) == set(cat["models"])
     assert {"Kim_Vocal_2.onnx", "game:small", "beat_this", config.DEREVERB_MODEL_NAME} <= referenced
+    # De-reverb is optional: its models are presets, never "shared"
+    assert not set(cat["dereverb_modes"].values()) & set(cat["shared"])
+    for model_id in cat["dereverb_modes"].values():
+        assert cat["separators"][model_id]["steps"] == ["dereverb"], model_id
     for model_id, spec in cat["models"].items():
         assert isinstance(spec["name"], str) and spec["name"], model_id
         if model_id in cat["separators"]:
@@ -100,7 +106,8 @@ PRESET_STEPS = {
     "model_bs_roformer_ep_317_sdr_12.9755.ckpt": ["vocals"],
     "UVR_MDXNET_KARA_2.onnx": ["karaoke"],
     "mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt": ["karaoke"],
-    config.DEREVERB_MODEL_NAME: [],
+    config.DEREVERB_MODES["fast"]: ["dereverb"],
+    config.DEREVERB_MODES["quality"]: ["dereverb"],
 }
 
 
@@ -118,7 +125,7 @@ def test_separators_in_catalog(models_dir):
         assert info["name"] and ":" not in info["name"]
         assert all(s == s.lower() for s in info["stems"])
         assert all(isinstance(v, float) for v in info["sdr"].values())
-        assert set(info["steps"]) <= {"vocals", "karaoke"}
+        assert set(info["steps"]) <= {"vocals", "karaoke", "dereverb"}
     # Demucs: four checkpoints and the yaml that names them, all straight into the models folder
     demucs = [f["path"] for f in models.catalog()["models"]["htdemucs_ft.yaml"]["files"]]
     assert len(demucs) == 5 and demucs[-1] == "htdemucs_ft.yaml" and all("/" not in p for p in demucs)
@@ -158,10 +165,21 @@ def test_separators_in_catalog(models_dir):
             ["vocals"],
         ),
         ("BS Roformer SW by jarredou", "BS-Roformer-SW.ckpt", [], []),
+        # de-reverb / de-echo (step 3): a dry stem, or no stems listed and the name says so
+        ("UVR-DeEcho-DeReverb by FoxJoy", "UVR-DeEcho-DeReverb.pth", ["no reverb", "reverb"], ["dereverb"]),
+        ("UVR-De-Echo-Normal by FoxJoy", "UVR-De-Echo-Normal.pth", ["no echo", "echo"], ["dereverb"]),
+        ("Reverb HQ By FoxJoy", "Reverb_HQ_By_FoxJoy.onnx", ["reverb", "no reverb"], ["dereverb"]),
+        (
+            "MDX23C De-Reverb by aufr33-jarredou",
+            "MDX23C-De-Reverb-aufr33-jarredou.ckpt",
+            ["dry", "no dry"],
+            ["dereverb"],
+        ),
+        ("BS-Roformer-De-Reverb", "deverb_bs_roformer_8_384dim_10depth.ckpt", ["noreverb", "reverb"], ["dereverb"]),
+        ("MelBand Roformer | De-Reverb Big by Sucial", "dereverb_big_mbr_ep_362.ckpt", [], ["dereverb"]),
+        ("Some De-Reverb", "x.ckpt", ["reverb", "other"], []),  # no dry stem to keep
         # not voice vs music
-        ("UVR-DeEcho-DeReverb by FoxJoy", "UVR-DeEcho-DeReverb.pth", ["no reverb", "reverb"], []),
         ("UVR-DeNoise by FoxJoy", "UVR-DeNoise.pth", ["noise", "no noise"], []),
-        ("MelBand Roformer | De-Reverb Big by Sucial", "dereverb_big_mbr_ep_362.ckpt", [], []),
         ("MelBand Roformer | Denoise-Debleed by Gabox", "mel_band_roformer_denoise_debleed_gabox.ckpt", [], []),
         ("BS Roformer | Male-Female by aufr33", "bs_roformer_male_female_by_aufr33_sdr_7.2889.ckpt", [], []),
         (
@@ -215,8 +233,8 @@ def test_full_uvr_list(models_dir):
         files = cat["models"][model_id]["files"]
         assert files and all(f["url"].startswith("https://") for f in files), model_id
         assert all(f["path"] and "/" not in f["path"] and "\\" not in f["path"] for f in files), model_id
-    by_step = {step: sum(step in i["steps"] for i in seps.values()) for step in ("vocals", "karaoke")}
-    assert by_step["vocals"] > 80 and 6 <= by_step["karaoke"] <= 20, by_step
+    by_step = {step: sum(step in i["steps"] for i in seps.values()) for step in ("vocals", "karaoke", "dereverb")}
+    assert by_step["vocals"] > 80 and 6 <= by_step["karaoke"] <= 20 and 8 <= by_step["dereverb"] <= 20, by_step
     assert not any(i["steps"] for i in seps.values() if i["arch"] == "Demucs")
     vip = {"MDX23C-8KFFT-InstVoc_HQ_2.ckpt", "MDX23C_D1581.ckpt", "UVR-MDX-NET-Inst_full_292.onnx"}
     assert not vip & set(cat["models"])
@@ -233,11 +251,36 @@ def test_custom_sep_validation(models_dir):
         ({**ok, "vocals": "nope.onnx"}, "'nope.onnx' is not a separator model"),
         ({**ok, "vocals": "UVR_MDXNET_KARA_2.onnx"}, "does not fit the vocals step"),
         ({**ok, "karaoke": "Kim_Vocal_2.onnx"}, "does not fit the karaoke step"),
-        ({**ok, "karaoke": config.DEREVERB_MODEL_NAME}, "it fits: no step"),
+        ({**ok, "karaoke": config.DEREVERB_MODEL_NAME}, "it fits: dereverb"),
+        ({**ok, "karaoke": "htdemucs_ft.yaml"}, "it fits: no step"),
     ]
     for custom, message in bad:
         assert message in (models.custom_sep_error(custom) or ""), custom
     assert models.required("custom", "small", ok) == [ok["vocals"], ok["karaoke"], "game:small", *models._shared()]
+
+
+def test_dereverb_validation(models_dir):
+    for model_id in config.DEREVERB_MODES.values():
+        assert models.dereverb_error(model_id) is None, model_id
+    bad = [
+        (None, "dereverb must be"),
+        ("", "dereverb must be"),
+        ("nope.pth", "'nope.pth' is not a separator model"),
+        ("Kim_Vocal_2.onnx", "is not a de-reverb model (it fits: vocals)"),
+    ]
+    for model_id, message in bad:
+        assert message in (models.dereverb_error(model_id) or ""), model_id
+    # Step 3 comes after separation; off (None) needs no de-reverb model
+    fast = config.SEP_MODES["fast"]
+    assert models.required("fast", "small", dereverb="d.pth") == [
+        fast["stage1"],
+        fast["stage2"],
+        "d.pth",
+        "game:small",
+        *models._shared(),
+    ]
+    assert models.required(None, "small", dereverb="d.pth") == ["d.pth", "game:small", *models._shared()]
+    assert config.DEREVERB_MODEL_NAME not in models.required("fast", "small")
 
 
 def test_custom_sep_quality_name():
@@ -279,6 +322,24 @@ def test_separator_never_downloads(models_dir, monkeypatch):
     with pytest.raises(audio_sep.ModelFileMissing):
         sep.load_model(model_filename="Kim_Vocal_2.onnx")
     assert sorted(os.listdir(models_dir)) == ["download_checks.json"]
+
+
+def test_dereverb_keeps_the_dry_output(tmp_path):
+    from vopre_sidecar import audio_sep
+
+    def outputs(*stems):
+        return [f"02_Main_Vocal_({s})_model.wav" for s in stems]
+
+    for stems, dry in [
+        (("No Reverb", "Reverb"), "No Reverb"),
+        (("reverb", "noreverb"), "noreverb"),
+        (("Dry", "No Dry"), "Dry"),
+        (("No Echo", "Echo"), "No Echo"),
+    ]:
+        picked = audio_sep._pick_dry_output(outputs(*stems), str(tmp_path), "model")
+        assert picked == str(tmp_path / f"02_Main_Vocal_({dry})_model.wav"), stems
+    with pytest.raises(RuntimeError):
+        audio_sep._pick_dry_output(outputs("Reverb", "Other"), str(tmp_path), "model")
 
 
 def test_beat_this_never_downloads(monkeypatch, tmp_path):

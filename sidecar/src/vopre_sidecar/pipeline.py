@@ -5,7 +5,7 @@
 - 新歌曲：讀取來源 → 三軌分離 → 產出
 - 已處理的歌曲：直接用快取裡的原始分軌 → 產出
 
-產出流程：去混響 → 拍點／調性分析 → 決定 BPM 與前置空白 → 輸出補好空白的分軌
+產出流程：去混響（可關閉）→ 拍點／調性分析 → 決定 BPM 與前置空白 → 輸出補好空白的分軌
           → 主唱 MIDI → 和聲 MIDI → 各格式匯出與打包
 
 取消只在步驟之間生效（_checkpoint），不中斷進行中的運算；
@@ -35,6 +35,7 @@ from .beat_grid import (
     write_padded_wav,
 )
 from .config import (
+    DEFAULT_DEREVERB,
     compute_device_context,
     gpu_throttle,
     resolve_compute_device,
@@ -106,16 +107,27 @@ def _separate_new_stems(paths, source_id, url, source_file, use_gpu, device_labe
     _checkpoint(cancel_event, "sep_karaoke")
 
 
-def _make_dry_stems(paths, temp_dir):
-    """主唱與和聲去混響（只給轉 MIDI 用），結果存進快取。"""
-    dry_main, dry_backing = dereverb_stems_for_midi([paths.raw_main, paths.raw_backing], temp_dir)
+def _make_dry_stems(paths, temp_dir, model, meta):
+    """主唱與和聲去混響（只給轉 MIDI 用），結果與所用模型存進快取。"""
+    dry_main, dry_backing = dereverb_stems_for_midi([paths.raw_main, paths.raw_backing], temp_dir, model)
     os.makedirs(paths.cache_dir, exist_ok=True)
     shutil.copy2(dry_main, paths.dry_main)
     shutil.copy2(dry_backing, paths.dry_backing)
+    meta["dereverb_model"] = model
+    save_meta(paths, meta)
 
 
-def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems, cancel_event, badge=None):
-    """從快取裡的原始分軌產出所有成品，回傳結果 dict。"""
+def _dry_stems_ready(paths, meta, model):
+    """快取裡的去混響副本是不是這個模型做的。舊快取沒記模型：那時只有效能版的模型。"""
+    return paths.has_dry_stems() and meta.get("dereverb_model", DEFAULT_DEREVERB) == model
+
+
+def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems, cancel_event, badge=None,
+                     dereverb=DEFAULT_DEREVERB):
+    """
+    從快取裡的原始分軌產出所有成品，回傳結果 dict。
+    dereverb：去混響模型 id；None = 不去混響，直接用原始分軌轉 MIDI。
+    """
     meta = load_meta(paths)
 
     # 1. 只跟原始分軌有關的分析：算過就記在 meta.json，下次重做 MIDI 直接沿用
@@ -123,9 +135,9 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
         chroma_job = None
         if meta.get("inst_chroma") is None:
             chroma_job = pool.submit(analyze_harmonic_chroma, paths.raw_inst)  # 純 CPU，和去混響同時跑
-        if not paths.has_dry_stems():
+        if dereverb is not None and not _dry_stems_ready(paths, meta, dereverb):
             report_stage(progress, 0.60, "dereverb")
-            _make_dry_stems(paths, temp_dir)
+            _make_dry_stems(paths, temp_dir, dereverb, meta)
             _checkpoint(cancel_event, "dereverb")
         if meta.get("tempo_analysis_version") != TEMPO_ANALYSIS_VERSION:
             report_stage(progress, 0.66, "beat_grid")
@@ -148,10 +160,13 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
     report_stage(progress, 0.72, "pad_stems")
     for raw, out in ((paths.raw_inst, paths.out_inst), (paths.raw_main, paths.out_main), (paths.raw_backing, paths.out_backing)):
         write_padded_wav(raw, out, pad_sec)
-    dry_main = os.path.join(temp_dir, "dry_main_padded.wav")
-    dry_backing = os.path.join(temp_dir, "dry_backing_padded.wav")
-    write_padded_wav(paths.dry_main, dry_main, pad_sec)
-    write_padded_wav(paths.dry_backing, dry_backing, pad_sec)
+    if dereverb is not None:
+        dry_main = os.path.join(temp_dir, "dry_main_padded.wav")
+        dry_backing = os.path.join(temp_dir, "dry_backing_padded.wav")
+        write_padded_wav(paths.dry_main, dry_main, pad_sec)
+        write_padded_wav(paths.dry_backing, dry_backing, pad_sec)
+    else:
+        dry_main, dry_backing = paths.out_main, paths.out_backing  # 已補好空白的原始分軌
     _checkpoint(cancel_event, "pad_stems")
 
     # 3. 主唱 MIDI（先用伴奏估調性，讓轉譜在兩個半音間猶豫時優先選調內音）
@@ -224,8 +239,11 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
 # 兩條流程
 # ---------------------------------------------------------------------------
 def run_full_pipeline(url, source_file, sep_mode, reuse_stem_cache, settings, temp_dir, progress, cancel_event,
-                      custom_sep=None):
-    """sep_mode: "fast" / "quality", or "custom" with custom_sep = {"vocals": model id, "karaoke": model id}."""
+                      custom_sep=None, dereverb=DEFAULT_DEREVERB):
+    """
+    sep_mode: "fast" / "quality", or "custom" with custom_sep = {"vocals": model id, "karaoke": model id}.
+    dereverb: the de-reverb model id, or None to make MIDI from the stems as separated.
+    """
     use_gpu, device_label = resolve_compute_device()
     mode_info = resolve_sep_mode(sep_mode, custom_sep)
     with compute_device_context(use_gpu), gpu_throttle(GPU_LIMIT_PCT if use_gpu else 100):
@@ -252,10 +270,11 @@ def run_full_pipeline(url, source_file, sep_mode, reuse_stem_cache, settings, te
 
         return _produce_outputs(
             paths, settings, use_gpu, temp_dir, progress, reused_stems=stems_ready, cancel_event=cancel_event,
+            dereverb=dereverb,
         )
 
 
-def run_midi_only_pipeline(song_name, settings, temp_dir, progress, cancel_event):
+def run_midi_only_pipeline(song_name, settings, temp_dir, progress, cancel_event, dereverb=DEFAULT_DEREVERB):
     paths = SongPaths(song_name)
     migrate_legacy_layout(paths)
     if not paths.has_raw_stems():
@@ -265,5 +284,5 @@ def run_midi_only_pipeline(song_name, settings, temp_dir, progress, cancel_event
     with compute_device_context(use_gpu), gpu_throttle(GPU_LIMIT_PCT if use_gpu else 100):
         return _produce_outputs(
             paths, settings, use_gpu, temp_dir, progress, reused_stems=True, cancel_event=cancel_event,
-            badge="badge.midi_only",
+            badge="badge.midi_only", dereverb=dereverb,
         )

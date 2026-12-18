@@ -86,6 +86,15 @@ MDX_KARAOKE_MODEL = "UVR_MDXNET_KARA_2.onnx"
 
 DEREVERB_MODEL_NAME = "UVR-DeEcho-DeReverb.pth"
 
+# Optional step 3: de-reverb the lead / backing copies MIDI is made from (the stems in the pack
+# stay as separated). Fast is the VR model every job used before de-reverb became optional;
+# quality is anvuew's Mel-RoFormer (SDR 19.17 on his de-reverb test set, about 870 MB).
+DEREVERB_MODES = {
+    "fast": DEREVERB_MODEL_NAME,
+    "quality": "dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt",
+}
+DEFAULT_DEREVERB = DEREVERB_MODES["fast"]
+
 SEP_MODES = {
     "fast": {
         "label": "效能版（MDX 輕量快速，約 120 MB）",

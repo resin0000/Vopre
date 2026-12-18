@@ -3,7 +3,7 @@
 - 來源識別（YouTube 影片 ID / 上傳檔案內容雜湊），供快取與流水編號使用
 - 下載或轉檔成 44.1 kHz 立體聲 WAV
 - 第一階段 BS-RoFormer 拆「全人聲 / 伴奏」，第二階段 Mel-RoFormer Karaoke 拆「主唱 / 和聲」
-- 轉 MIDI 用的去混響副本
+- 轉 MIDI 用的去混響副本（可關閉、可選模型）
 - 伴奏的諧波色度（給調性判斷用）
 """
 import hashlib
@@ -19,14 +19,15 @@ from audio_separator.separator import Separator
 
 from .config import (
     APP_HOME,
+    DEFAULT_DEREVERB,
     DEFAULT_SEP_MODE,
-    DEREVERB_MODEL_NAME,
     HAS_TORCH,
     MODEL_DIR,
     clear_memory,
     get_sep_mode_info,
 )
 from .i18n import tr
+from .models import DRY_STEMS
 from .progress import report_stage
 
 if HAS_TORCH:
@@ -209,8 +210,21 @@ def separate_three_stems(source_wav, temp_dir, paths, use_gpu=True, device_label
     clear_memory()
 
 
-def dereverb_stems_for_midi(wav_paths, temp_dir):
-    """僅針對轉 MIDI 用的副本去混響 (UVR-DeEcho-DeReverb.pth)，原始 WAV 不受影響。"""
+def _pick_dry_output(files, out_dir, model):
+    """The dry output of a de-reverb model (its stem tag is one of DRY_STEMS)."""
+    full = [f if os.path.isabs(f) else os.path.join(out_dir, os.path.basename(f)) for f in files]
+    dry = [p for p in full if _stem_tag(p) in DRY_STEMS]
+    if len(dry) != 1:
+        names = tr("punct.list_separator").join(os.path.basename(p) for p in full) or "-"
+        raise RuntimeError(tr("error.sep_outputs", model=model, files=names))
+    return dry[0]
+
+
+def dereverb_stems_for_midi(wav_paths, temp_dir, model=DEFAULT_DEREVERB):
+    """
+    De-reverbed copies of the stems MIDI is made from; the original WAVs stay as they are.
+    Silent or missing stems are returned unchanged. A model that fails raises: the user chose it.
+    """
     results = list(wav_paths)
     active_indices = []
     for idx, p in enumerate(wav_paths):
@@ -225,26 +239,15 @@ def dereverb_stems_for_midi(wav_paths, temp_dir):
     if not active_indices:
         return results
 
+    # Outputs are named after the input ("<input>_(<stem>)_<model>"); the stems have different names
     dereverb_dir = os.path.join(temp_dir, "dereverb_tmp")
     os.makedirs(dereverb_dir, exist_ok=True)
     sep = None
     try:
-        sep = _separator(
-            output_dir=dereverb_dir,
-            output_format="WAV",
-            output_single_stem="No Reverb",
-        )
-        sep.load_model(model_filename=DEREVERB_MODEL_NAME)
+        sep = _separator(output_dir=dereverb_dir, output_format="WAV")
+        sep.load_model(model_filename=model)
         for idx in active_indices:
-            out_files = sep.separate(wav_paths[idx])
-            if out_files:
-                candidate = out_files[0]
-                if not os.path.isabs(candidate):
-                    candidate = os.path.join(dereverb_dir, os.path.basename(candidate))
-                if os.path.exists(candidate):
-                    results[idx] = candidate
-    except Exception as exc:
-        print(f"[警告] 去混響模型執行失敗，改用原分軌音訊轉 MIDI：{exc}")
+            results[idx] = _pick_dry_output(sep.separate(wav_paths[idx]), dereverb_dir, model)
     finally:
         if sep is not None:
             del sep

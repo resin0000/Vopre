@@ -17,8 +17,8 @@ Only one piece of that lookup reads a file that isn't bundled with audio-separat
 isn't in the models folder yet, building the catalog fetches it (about 30 KB, in memory only).
 
 `separators` describes every model audio-separator can load (`Separator.list_supported_model_files`),
-for the model browser and the Custom separation mode. `classify_steps` decides which step of the
-two-step separation each one fits; it is a name heuristic, see its docstring.
+for the model browser and the Custom separation mode. `classify_steps` decides which step each one
+fits (the two separation steps, or the optional de-reverb); it is a name heuristic, see its docstring.
 """
 
 from __future__ import annotations
@@ -31,11 +31,12 @@ import shutil
 import tempfile
 import threading
 
-from .config import BEAT_THIS_CHECKPOINT, DEREVERB_MODEL_NAME, MODEL_DIR, SEP_MODES
+from .config import BEAT_THIS_CHECKPOINT, DEREVERB_MODES, MODEL_DIR, SEP_MODES
 from .game_engine import GAME_MODEL_VARIANTS, game_zip_name, is_game_model_installed
 
 STEP_VOCALS = "vocals"  # step 1: song → vocals + instrumental
 STEP_KARAOKE = "karaoke"  # step 2: vocals → lead + backing
+STEP_DEREVERB = "dereverb"  # step 3 (optional): lead / backing → dry copies for MIDI
 
 # Approximate download sizes (MB), only for "about 1.2 GB" hints before a download
 _SIZE_MB = {
@@ -43,7 +44,8 @@ _SIZE_MB = {
     "UVR_MDXNET_KARA_2.onnx": 53,
     "model_bs_roformer_ep_317_sdr_12.9755.ckpt": 610,
     "mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt": 871,
-    DEREVERB_MODEL_NAME: 213,
+    DEREVERB_MODES["fast"]: 213,
+    DEREVERB_MODES["quality"]: 871,
     "beat_this": 77,
     "game:small": 44,
     "game:medium": 171,
@@ -69,9 +71,9 @@ class ListsNotInstalled(Exception):
 
 
 def separator_models() -> list[str]:
-    """Every audio-separator model the engine loads: both stages of each quality, and de-reverb."""
+    """Every preset's audio-separator model: both stages of each quality, and each de-reverb preset."""
     ids = [m for info in SEP_MODES.values() for m in (info["stage1"], info["stage2"])]
-    return list(dict.fromkeys([*ids, DEREVERB_MODEL_NAME]))
+    return list(dict.fromkeys([*ids, *DEREVERB_MODES.values()]))
 
 
 def catalog(allow_network: bool = True) -> dict:
@@ -83,10 +85,13 @@ def catalog(allow_network: bool = True) -> dict:
         return _cached
 
 
-def required(sep_mode: str | None, game_size: str, custom_sep: dict | None = None) -> list[str]:
+def required(
+    sep_mode: str | None, game_size: str, custom_sep: dict | None = None, dereverb: str | None = None
+) -> list[str]:
     """
     Model ids a job needs, in download order. sep_mode=None: no separation (MIDI from cached
     stems). sep_mode="custom" takes the two models from custom_sep ({"vocals": id, "karaoke": id}).
+    dereverb is the de-reverb model id, None when de-reverb is off.
     """
     ids = []
     if sep_mode == "custom":
@@ -94,6 +99,8 @@ def required(sep_mode: str | None, game_size: str, custom_sep: dict | None = Non
     elif sep_mode is not None:
         info = SEP_MODES[sep_mode]
         ids += [info["stage1"], info["stage2"]]
+    if dereverb is not None:
+        ids.append(dereverb)
     ids.append(f"game:{game_size}")
     ids += _shared()
     return list(dict.fromkeys(ids))
@@ -125,7 +132,7 @@ def missing(ids: list[str]) -> list[str]:
 
 # ---------------------------------------------------------------------------
 def _shared() -> list[str]:
-    return [SEPARATOR_LISTS, DEREVERB_MODEL_NAME, "beat_this"]
+    return [SEPARATOR_LISTS, "beat_this"]
 
 
 def _local(rel_path: str) -> str:
@@ -165,10 +172,31 @@ def custom_sep_error(custom_sep) -> str | None:
     return None
 
 
+def dereverb_error(model_id) -> str | None:
+    """
+    Why model_id can't be job.run's de-reverb model, or None when it can: it must be a separator
+    that fits the dereverb step. Never touches the network; raises ListsNotInstalled when the
+    catalog can't be built offline.
+    """
+    if not isinstance(model_id, str) or not model_id:
+        return "dereverb must be a model id, or null to turn de-reverb off"
+    info = catalog(allow_network=False)["separators"].get(model_id)
+    if info is None:
+        return f"dereverb: {model_id!r} is not a separator model in models.catalog"
+    if STEP_DEREVERB not in info["steps"]:
+        fits = ", ".join(info["steps"]) or "no step"
+        return f"dereverb: {model_id!r} ({info['name']}) is not a de-reverb model (it fits: {fits})"
+    return None
+
+
 # ---------------------------------------------------------------------------
 # Which step a separator model fits (a heuristic on audio-separator's names and stems)
 _STEPS = (STEP_VOCALS, STEP_KARAOKE)
+# The dry output of a de-reverb / de-echo model, as audio-separator labels it (lower case)
+DRY_STEMS = ("no reverb", "noreverb", "no_reverb", "dry", "no echo", "noecho", "no_echo")
 _KARAOKE = re.compile(r"karaoke|kara|bve", re.I)
+# Models that take reverb or echo off a voice. Unknown stems are trusted by name only.
+_DEREVERB = re.compile(r"de-?reverb|deverb|de-?echo|reverb.?hq", re.I)
 # Models that separate something other than the voice from the music
 _NOT_VOCALS = re.compile(
     r"reverb|echo|denoise|crowd|drum|bass|guitar|piano|wind|aspiration|bleed(?!less)|(?<![a-z])(?:fe)?male",
@@ -198,13 +226,21 @@ def classify_steps(name: str, filename: str, stems: list[str]) -> list[str]:
     """
     The Custom-mode steps a model fits, from its name, filename and lower-case stems:
     - karaoke / BVE models → ["karaoke"] (they split a vocal track into lead and the rest);
-    - anything for reverb, echo, noise, crowd, single instruments, aspiration, bleed, male/female → [];
+    - de-reverb / de-echo models → ["dereverb"] when one known stem is the dry one (DRY_STEMS),
+      or the stems are unknown and the name says so;
+    - anything else for reverb, echo, noise, crowd, single instruments, aspiration, bleed,
+      male/female → [];
     - known stems: exactly two, one of them "vocals" → ["vocals"]; anything else (multi-stem) → [];
     - unknown stems: vocal / instrumental models by name → ["vocals"], the rest → [].
     """
     text = f"{name} {filename}"
     if _KARAOKE.search(text):
         return [STEP_KARAOKE]
+    if _DEREVERB.search(text):
+        dry = [s for s in stems if s in DRY_STEMS]
+        if (len(stems) == 2 and len(dry) == 1) or not stems:
+            return [STEP_DEREVERB]
+        return []
     if _NOT_VOCALS.search(text):
         return []
     if stems:
@@ -261,6 +297,7 @@ def _build_catalog(allow_network: bool) -> dict:
     }
     return {
         "sep_modes": {mode: [info["stage1"], info["stage2"]] for mode, info in SEP_MODES.items()},
+        "dereverb_modes": dict(DEREVERB_MODES),
         "game_sizes": {size: [f"game:{size}"] for size in GAME_MODEL_VARIANTS},
         "shared": _shared(),
         "models": models,

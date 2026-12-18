@@ -70,8 +70,8 @@ def test_initialize_catalog_and_models_missing(sidecar, tmp_path):
         return call(msg)
 
     assert reply(20, "models.catalog")["error"]["code"] == -32002
-    info = reply(21, "initialize", {"protocol": 3, "language": "en"})["result"]
-    assert info["protocol"] == 3
+    info = reply(21, "initialize", {"protocol": 4, "language": "en"})["result"]
+    assert info["protocol"] == 4
     audio = tmp_path / "a.wav"
     audio.write_bytes(b"")
     for i, (source, sep_mode, size) in enumerate(
@@ -85,6 +85,15 @@ def test_initialize_catalog_and_models_missing(sidecar, tmp_path):
         assert f"game:{size}" in missing and "beat_this" in missing and "audio-separator:lists" in missing
         has_sep = "Kim_Vocal_2.onnx" in missing or "model_bs_roformer_ep_317_sdr_12.9755.ckpt" in missing
         assert has_sep == ("file" in source)
+        assert "UVR-DeEcho-DeReverb.pth" in missing  # no "dereverb" key: the default model
+
+    # De-reverb: null turns it off (no model needed), anything but a model id is refused
+    error = reply(25, "job.run", {"source": {"song": "x"}, "dereverb": None})["error"]
+    assert error["code"] == -32003 and "UVR-DeEcho-DeReverb.pth" not in error["data"]["missing"], error
+    error = reply(26, "job.run", {"source": {"song": "x"}, "dereverb": "my.ckpt"})["error"]
+    assert error["code"] == -32003 and "my.ckpt" in error["data"]["missing"], error
+    for i, bad in enumerate([5, "", ["a"]], 27):
+        assert reply(i, "job.run", {"source": {"song": "x"}, "dereverb": bad})["error"]["code"] == -32602
 
     # Custom mode: the shape is checked first; the ids need UVR's list, so they come back as missing
     custom = {"vocals": "a.ckpt", "karaoke": "b.onnx"}

@@ -19,7 +19,7 @@ from dataclasses import fields
 from .i18n import LANGUAGES, set_language
 from .rpc import MODELS_MISSING, REQUEST_CANCELLED, InvalidParams, Request, RpcError, Server
 
-PROTOCOL_VERSION = 3
+PROTOCOL_VERSION = 4
 
 
 def register(server: Server) -> None:
@@ -80,7 +80,11 @@ def register(server: Server) -> None:
             custom_sep = _custom_sep(models, custom_sep)
         else:
             custom_sep = None
-        lacking = models.missing(models.required(sep_mode, settings.game_model_size, custom_sep))
+        # Missing: the default model (as before de-reverb was optional); null: off
+        dereverb = req.params.get("dereverb", config.DEFAULT_DEREVERB)
+        if dereverb is not None:
+            dereverb = _dereverb(models, dereverb)
+        lacking = models.missing(models.required(sep_mode, settings.game_model_size, custom_sep, dereverb))
         if lacking:
             raise RpcError(MODELS_MISSING, f"models not installed: {', '.join(lacking)}", {"missing": lacking})
 
@@ -90,7 +94,9 @@ def register(server: Server) -> None:
         temp_dir = tempfile.mkdtemp(prefix="vopre_job_")
         try:
             if "song" in source:
-                return pipeline.run_midi_only_pipeline(source["song"], settings, temp_dir, progress, req.cancel)
+                return pipeline.run_midi_only_pipeline(
+                    source["song"], settings, temp_dir, progress, req.cancel, dereverb=dereverb
+                )
             source_file = source.get("file")
             if source_file is not None and not os.path.isfile(source_file):
                 raise InvalidParams(f"file not found: {source_file}")
@@ -104,6 +110,7 @@ def register(server: Server) -> None:
                 progress,
                 req.cancel,
                 custom_sep=custom_sep,
+                dereverb=dereverb,
             )
         except pipeline.PipelineCancelled as exc:
             raise RpcError(REQUEST_CANCELLED, "cancelled", {"after_stage": exc.stage}) from None
@@ -157,6 +164,20 @@ def _custom_sep(models, raw) -> dict:
     if problem:
         raise InvalidParams(problem)
     return {"vocals": raw["vocals"], "karaoke": raw["karaoke"]}
+
+
+def _dereverb(models, model_id) -> str:
+    """Check job.run's dereverb model id against the catalog's separators."""
+    if not isinstance(model_id, str) or not model_id:
+        raise InvalidParams("dereverb must be a model id, or null to turn de-reverb off")
+    try:
+        problem = models.dereverb_error(model_id)
+    except models.ListsNotInstalled:
+        # Can't be checked without UVR's list; the lists (and this model) are reported missing next
+        return model_id
+    if problem:
+        raise InvalidParams(problem)
+    return model_id
 
 
 def _midi_settings(cls, raw: dict):
