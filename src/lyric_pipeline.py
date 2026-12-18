@@ -216,7 +216,7 @@ def align_and_map_lyrics(
             if lang == "zh":
                 ref_text = traditional_to_simplified(ref_text)
             matcher_kwargs = (
-                {"japanese_g2p_engine": "kashi-g2p-onnx", "kashi_g2p_model_dir": kashi_dir}
+                {"engine": "kashi-g2p-onnx", "model_dir": kashi_dir}
                 if lang == "ja"
                 else {}
             )

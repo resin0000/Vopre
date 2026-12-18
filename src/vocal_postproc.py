@@ -195,10 +195,10 @@ def scale_at_time(time_sec, default_scale, scale_segments=None):
     return default_scale
 
 
-def _snap_pitch_to_scale(pitch_float, scale_pitch_classes, ambiguous_margin=0.28):
+def _snap_pitch_to_scale(pitch_float, scale_pitch_classes, ambiguous_margin=0.38):
     """
-    只在音高落於半音交界模糊地帶（離整數半音中心 > 0.28，即小數 .28~.72）且上下半音只有一個在調內時，
-    才依調性決定歸屬；唱準在調外音中心 ±0.28 半音內的臨時記號會被原樣保留。
+    只在音高落於半音交界模糊地帶（離整數半音中心 > 0.38，即小數 .38~.62）且上下半音只有一個在調內時，
+    才依調性決定歸屬；其餘音高單純四捨五入，避免把調外變化音（例如和聲小調導音）硬拉回調內。
     不知道調性時單純四捨五入。
     """
     rounded = float(round(pitch_float))

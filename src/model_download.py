@@ -47,6 +47,7 @@ _LYRIC_ARCHIVE_SPECS = {
         "folder": TIFA_DIRNAME,
         "url": "https://github.com/openvpi/TIFA/releases/download/v1.0.0/TIFA-1.0.zip",
         "required": ("config.json", "vocabulary.json", "spectrogram.onnx", "prepare.onnx", "score.onnx", "select.onnx", "model.onnx"),
+        "pt_required": ("config.yaml", "vocabulary.json", "model.pt"),
     },
     "lyric:pinyin_asr": {
         "folder": PINYIN_ASR_DIRNAME,
@@ -166,10 +167,14 @@ def _find_extracted_lyric_dir(extract_dir, spec):
         fset = set(files)
         if "required" in spec:
             if all(fn in fset for fn in spec["required"]):
-                return cur_dir
+                return cur_dir, False
         elif any(fn in fset for fn in spec["any_onnx"]) and any(fn in fset for fn in spec["any_vocab"]):
-            return cur_dir
-    return None
+            return cur_dir, False
+    if "pt_required" in spec:
+        for cur_dir, _, files in os.walk(extract_dir):
+            if all(fn in set(files) for fn in spec["pt_required"]):
+                return cur_dir, True
+    return None, False
 
 
 def _download_lyric_item(item, on_progress, cancel_event):
@@ -192,9 +197,17 @@ def _download_lyric_item(item, on_progress, cancel_event):
         _fetch(spec["url"], zip_path, on_progress, cancel_event)
         os.makedirs(extract_dir, exist_ok=True)
         _safe_extract_zip(zip_path, extract_dir)
-        found = _find_extracted_lyric_dir(extract_dir, spec)
+        found, needs_pt_export = _find_extracted_lyric_dir(extract_dir, spec)
         if not found:
             raise RuntimeError(f"下載的歌詞模型壓縮檔缺少必要檔案：{spec['folder']}")
+        if needs_pt_export:
+            from lyric_vendor.TiFA.torch_export import export_tifa_pt_to_onnx
+
+            onnx_dir = os.path.join(tmp_dir, "onnx_bundle")
+            export_tifa_pt_to_onnx(found, onnx_dir)
+            if cancel_event.is_set():
+                raise DownloadCancelled
+            found = onnx_dir
         if os.path.exists(dest_dir):
             shutil.rmtree(dest_dir, ignore_errors=True)
         shutil.move(found, dest_dir)

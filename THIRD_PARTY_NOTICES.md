@@ -34,6 +34,7 @@ Separation models come from the [Ultimate Vocal Remover](https://github.com/Anjo
 | Component | Licence |
 |---|---|
 | [python-audio-separator](https://github.com/nomadkaraoke/python-audio-separator) | MIT |
+| [openvpi/TIFA](https://github.com/openvpi/TIFA) (vendored ONNX host pipeline & PyTorch-to-ONNX export helpers) | MIT |
 | [Vocal2Midi](https://github.com/Xiantaidu/Vocal2Midi) (adapted smart quantization, GAME batching, vocal synth exporters, DirectML DXGI helper, and lyric mapping logic; Copyright 2026 Xiantaidu) | Apache-2.0 |
 | PyTorch | BSD-3-Clause |
 | ONNX Runtime, ONNX | MIT, Apache-2.0 |

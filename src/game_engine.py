@@ -248,11 +248,11 @@ class GameExtractor:
         language=0,
         use_gpu=True,
         model_size=DEFAULT_GAME_MODEL_SIZE,
-        batch_size=4,
+        batch_size=1,
     ):
         """language: 0 = 不指定，其餘代碼見模型 config.json；model_size: 'small' / 'medium' / 'large'。"""
         self.model_size = normalize_game_size(model_size)
-        self.batch_size = max(1, int(batch_size or 4))
+        self.batch_size = max(1, int(batch_size or 1))
         model_dir = ensure_game_model(model_root, model_size=self.model_size)
         config_path = os.path.join(model_dir, "config.json")
         with open(config_path, "r", encoding="utf8") as f:
@@ -262,6 +262,7 @@ class GameExtractor:
         self.language = int(language or 0)
 
         providers = resolve_onnx_providers(use_gpu=use_gpu)
+        self._is_dml = any((p[0] if isinstance(p, tuple) else p) == "DmlExecutionProvider" for p in providers)
         # DmlExecutionProvider tuple 包含 dict，需轉成可雜湊的 cache key
         providers_key = tuple(
             (p[0], tuple(sorted(p[1].items()))) if isinstance(p, tuple) else str(p)
@@ -349,7 +350,8 @@ class GameExtractor:
         """回傳 [(start_sec, end_sec, midi_pitch_float)]，不含休止符，依時間排序。"""
         y, _ = librosa.load(wav_path, sr=self.sr, mono=True)
         y = y.astype(np.float32, copy=False)
-        slices = _slice_waveform(y, self.sr)
+        max_sec = 15.0 if getattr(self, "_is_dml", False) else 30.0
+        slices = _slice_waveform(y, self.sr, max_sec=max_sec)
         if not slices:
             return []
 

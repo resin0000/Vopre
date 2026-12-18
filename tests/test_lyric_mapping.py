@@ -145,6 +145,27 @@ class LyricMappingTests(unittest.TestCase):
             finally:
                 model_download.MODEL_DIR = orig_dir
 
+    def test_tifa_archive_pt_fallback_detection(self):
+        from lyric_vendor.TiFA.torch_export import export_tifa_pt_to_onnx
+
+        self.assertTrue(callable(export_tifa_pt_to_onnx))
+        spec = model_download._LYRIC_ARCHIVE_SPECS["lyric:tifa"]
+        with tempfile.TemporaryDirectory() as tmp:
+            pt_dir = os.path.join(tmp, "TIFA-1.0")
+            os.makedirs(pt_dir, exist_ok=True)
+            for fn in ("config.yaml", "vocabulary.json", "model.pt"):
+                open(os.path.join(pt_dir, fn), "wb").close()
+            found, needs_export = model_download._find_extracted_lyric_dir(tmp, spec)
+            self.assertEqual(found, pt_dir)
+            self.assertTrue(needs_export)
+
+    def test_japanese_processor_accepts_lyric_pipeline_kwargs(self):
+        from lyric_vendor.LyricFA.tools.lyric_matcher import LyricMatcher
+
+        matcher = LyricMatcher("ja", engine="kana", model_dir=None)
+        data = matcher.process_lyric_text("あいうえお")
+        self.assertGreaterEqual(len(data.text_list), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
