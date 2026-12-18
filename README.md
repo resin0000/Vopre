@@ -38,55 +38,24 @@ A desktop tool for cover songs. It splits a song into **instrumental, lead vocal
 
 Measured on an RTX 4070 Ti PC with the Fast models (High quality takes over twice as long); other computers will differ. RTX 50 series cards are untested.
 
-### Setup wizard
+> **The app is being rewritten** on this branch: a native Rust UI (gpui) that manages its own data folder and runs the AI engine as a Python sidecar. Nothing is installed on the system; everything lives in a folder you choose. The old setup wizard and NiceGUI window are gone here; until the new UI is ready, use the command-line proof of concept below. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-Download `EasyCover_Setup.exe` from [Releases](https://github.com/resin0000/EasyCover/releases/latest), run it, pick a language, and follow the steps. It downloads Python, the AI packages, FFmpeg and the basic models into its own folder, then creates a shortcut. No administrator rights are needed.
+### Development
 
-To build the installer yourself, install [Inno Setup](https://jrsoftware.org/isinfo.php) 6.4 or later and run:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File installer\build.ps1
-```
-
-The file appears in `installer\build\`. It is not code-signed, so Windows may show a blue SmartScreen warning: choose **More info → Run anyway**.
-
-### Updates
-
-When it starts, the app asks GitHub whether a newer version exists. If so, a button appears at the top right and opens the download page. Nothing is downloaded or installed automatically. To update, run the new setup file: your language, version choice and folder are remembered.
-
-### From the source folder
-
-Double-click **`scripts\安裝EasyCover.bat`** (the script messages are in Chinese). It installs Python 3.11 and FFmpeg through `winget`, creates `venv\`, and lets you pick which models to download. Then open **EasyCover** from the desktop shortcut.
-
-<details>
-<summary>Manual installation</summary>
-
-You need [Python 3.11 (64-bit)](https://www.python.org/downloads/release/python-3119/) and [FFmpeg](https://www.gyan.dev/ffmpeg/builds/) (on `PATH`, or in `EasyCover\ffmpeg\`).
+You need [Rust](https://rustup.rs/). Python, uv, FFmpeg and the models are downloaded into the data folder.
 
 ```powershell
-python -m venv venv
-.\venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-
-# With an NVIDIA GPU (recommended)
-pip install torch==2.7.1 torchaudio==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu128
-pip install onnxruntime-gpu==1.24.4
-# CPU only (much slower)
-# pip install torch torchaudio torchvision --index-url https://download.pytorch.org/whl/cpu
-# pip install onnxruntime
-
-pip install -r requirements.txt
-pip install --no-deps audio-separator basic-pitch
-
-# With an NVIDIA GPU: swift-f0 pulls in the CPU build of onnxruntime, so put the GPU build back
-pip uninstall -y onnxruntime
-pip install --force-reinstall --no-deps onnxruntime-gpu==1.24.4
-
-python src\launcher.py
+cargo build -p vopre-cli
+$env:VOPRE_DATA_DIR = "D:\VopreData"        # any folder; can be on another drive
+.\target\debug\vopre-cli setup              # uv, FFmpeg, Python environment (GPU or CPU build picked automatically)
+.\target\debug\vopre-cli models --sep fast --game small
+.\target\debug\vopre-cli run --file song.flac --formats dawproject,rpp
+.\target\debug\vopre-cli run --song "song"  # redo the MIDI only
 ```
 
-</details>
+Add `--dev` to run the Python code from `sidecar/` in this checkout instead of the copy built into the binary, and `-v` to see the engine's log (always written to `<data>\logs\sidecar.log`). Ctrl+C cancels after the current step; press it again to stop at once.
 
+Python side: `cd sidecar; uv sync --extra cu128` (or `--extra cpu`), then `uv run pytest`.
 ### macOS
 
 A macOS version is **planned**. It is not available yet.

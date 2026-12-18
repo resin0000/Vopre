@@ -37,86 +37,24 @@
 
 以 RTX 4070 Ti 的電腦、快速版模型實測（高品質約 2 倍多），其他電腦會不同。RTX 50 系列尚未實測。
 
-### 安裝精靈
+> **本分支正在改寫程式**：改用 Rust 原生介面（gpui），由程式自己管理資料夾，AI 運算交給 Python 背景程序（sidecar）。不會在系統裡安裝任何東西，全部放在你選的資料夾中。舊的安裝精靈與 NiceGUI 視窗在本分支已移除；新介面完成前，請用下面的命令列版本。架構說明見 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
-到 [Releases](https://github.com/resin0000/EasyCover/releases/latest) 下載 `EasyCover_Setup.exe`，執行後選擇語言，照畫面操作。它會把 Python、AI 套件、FFmpeg 與基本模型下載到自己的資料夾並建立捷徑，不需要系統管理員權限（需要網路與數 GB 硬碟空間）。
+### 開發
 
-要自己建置安裝檔，請先安裝 [Inno Setup](https://jrsoftware.org/isinfo.php) 6.4 以上，再執行 `powershell -ExecutionPolicy Bypass -File installer\build.ps1`，成品在 `installer\build\`。安裝檔沒有數位簽章，Windows 可能跳出藍色警告，按「其他資訊」→「仍要執行」。
-
-### 更新
-
-程式啟動時會向 GitHub 查詢有沒有新版本。有的話右上角會出現按鈕，按下去打開下載頁。程式不會自動下載或安裝任何東西。更新時執行新的安裝檔即可，語言、顯卡版或 CPU 版、安裝位置都會沿用。
-
-### 從原始碼資料夾安裝
-
-為了縮小專案體積，本專案不含 `venv\`、`models\` 大型權重與 `outputs\`。直接雙擊 **`scripts\安裝EasyCover.bat`** 即可自動完成所有環境與模型建置：
-1. 自動檢查並透過 `winget` 安裝 **Python 3.11** 與 **FFmpeg**。
-2. 自動偵測是否有 NVIDIA 顯示卡，建立 `venv\` 並安裝對應版本的 PyTorch、ONNX Runtime 與全部相依套件。
-3. 啟動互動式模型下載精靈（`setup_wizard.py`），一鍵選擇 **效能版（MDX + GAME Small，全套約 450 MB）** 或 **品質版（RoFormer + GAME Large，全套約 2.1 GB）**，也可自訂個別模型。
-4. 完成後雙擊桌面的 **EasyCover** 捷徑（或 `scripts\啟動EasyCover.bat`），就像一般軟體一樣開啟視窗，不會出現終端機。啟動失敗時的訊息記在 `easycover.log`。
-
-> 視窗使用系統的 Microsoft Edge WebView2（Windows 11 內建）。
-
-<details>
-<summary>手動安裝步驟（進階使用者）</summary>
-
-### 1. 安裝基礎軟體
-- **Python 3.11 (64-bit)**：https://www.python.org/downloads/release/python-3119/
-  （安裝時請勾選 **Add python.exe to PATH**）
-- **FFmpeg**（供 YouTube 下載與音訊轉檔）：
-  - Windows 預編譯版（選 `ffmpeg-release-essentials.zip`）：https://www.gyan.dev/ffmpeg/builds/
-  - 解壓後將 `ffmpeg.exe`、`ffprobe.exe` 所在路徑加入系統 `PATH`（或放入 `EasyCover\ffmpeg\`）。
-
-### 2. 建立虛擬環境並安裝套件
-在 `EasyCover\` 資料夾開啟 PowerShell：
+需要 [Rust](https://rustup.rs/)。Python、uv、FFmpeg 與模型都會下載到資料夾裡。
 
 ```powershell
-python -m venv venv
-.\venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-
-# PyTorch 與 ONNX Runtime（依顯卡二選一）
-# 【A. 有 NVIDIA GPU（推薦）】
-pip install torch==2.7.1 torchaudio==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu128
-pip install onnxruntime-gpu==1.24.4
-# 【B. 純 CPU（非常慢，分離一首歌可能要數十分鐘）】
-pip install torch torchaudio torchvision --index-url https://download.pytorch.org/whl/cpu
-pip install onnxruntime
-
-# 其餘套件
-pip install -r requirements.txt
-
-# 分軌與轉譜核心（加 --no-deps 避免 Windows 編譯 diffq 與拉入 tensorflow）
-pip install --no-deps audio-separator basic-pitch
-
-# 有 NVIDIA GPU 時：swift-f0 會帶入 CPU 版 onnxruntime，需換回 GPU 版
-pip uninstall -y onnxruntime
-pip install --force-reinstall --no-deps onnxruntime-gpu==1.24.4
+cargo build -p vopre-cli
+$env:VOPRE_DATA_DIR = "D:\VopreData"        # 任何資料夾，可在其他磁碟
+.\target\debug\vopre-cli setup              # uv、FFmpeg、Python 環境（自動判斷顯卡版或 CPU 版）
+.\target\debug\vopre-cli models --sep fast --game small
+.\target\debug\vopre-cli run --file song.flac --formats dawproject,rpp
+.\target\debug\vopre-cli run --song "song"  # 只重做 MIDI
 ```
 
-</details>
+加 `--dev` 會直接執行本資料夾 `sidecar/` 裡的 Python 程式（而不是內建在執行檔裡的版本）；加 `-v` 會顯示引擎的紀錄（一律寫在 `<資料夾>\logs\sidecar.log`）。按 Ctrl+C 會在目前步驟完成後取消，再按一次立即停止。
 
-### 3. 模型（全自動下載，也支援離線手動放置）
-
-#### (1) 主唱轉 MIDI：GAME ONNX（可於介面自由切換 Small / Medium / Large）
-- 介面上可直接選擇 **Small（~44 MB，輕量快速）**、**Medium（~171 MB，均衡推薦）** 或 **Large（~345 MB，最高精度）**；發行包若未預先附帶模型，首次執行時會**自動從官方 GitHub Releases 下載並解壓**至 `models\`（預設 Small，若有本機已安裝的模型則自動沿用）。
-- 若需離線安裝，可至 https://github.com/openvpi/GAME/releases 手動下載對應壓縮檔並解壓至 `models\GAME-1.0.3-{small|medium|large}-onnx\`。
-
-#### (2) 分離、去混響、拍點偵測（支援效能版／品質版切換，首次執行自動下載）
-可於介面或安裝精靈選擇 **效能版（約 120 MB，輕量快速）** 或 **品質版（約 1.48 GB，頂規精度）**，首次處理歌曲時會自動下載到 `models\`：
-
-| 用途 | 效能版（MDX，預設普及） | 品質版（RoFormer，最高精度） |
-|---|---|---|
-| 第一階段：全人聲／伴奏 | `Kim_Vocal_2.onnx` (~67 MB) | `model_bs_roformer_ep_317_sdr_12.9755.ckpt` (~610 MB) |
-| 第二階段：主唱／和聲 | `UVR_MDXNET_KARA_2.onnx` (~53 MB) | `mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt` (~871 MB) |
-| 去混響（只給轉 MIDI 用） | `UVR-DeEcho-DeReverb.pth` (~213 MB) | 同左 |
-| 拍點與小節偵測 | `beat_this-final0.ckpt` (~77 MB) | 同左 |
-
-### 4. 啟動
-雙擊 `scripts\啟動EasyCover.bat`，或執行 `.\venv\Scripts\python.exe src\launcher.py` 開啟桌面視窗；改執行 `src/app.py` 則用瀏覽器開啟（除錯用）。
-
----
-
+Python 部分：`cd sidecar; uv sync --extra cu128`（或 `--extra cpu`），再執行 `uv run pytest`。
 ## 分軌品質怎麼選
 
 | | 快速 | 高品質 |
