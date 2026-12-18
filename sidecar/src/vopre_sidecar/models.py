@@ -36,14 +36,15 @@ from .game_engine import GAME_MODEL_VARIANTS, game_zip_name, is_game_model_insta
 
 STEP_VOCALS = "vocals"  # step 1: song → vocals + instrumental
 STEP_KARAOKE = "karaoke"  # step 2: vocals → lead + backing
-STEP_DEREVERB = "dereverb"  # step 3 (optional): lead / backing → dry copies for MIDI
+STEP_DEREVERB = "dereverb"  # step 3 (optional): lead → dry copy for MIDI
 
 # Approximate download sizes (MB), only for "about 1.2 GB" hints before a download
 _SIZE_MB = {
     "Kim_Vocal_2.onnx": 67,
+    "UVR-MDX-NET-Voc_FT.onnx": 67,
     "UVR_MDXNET_KARA_2.onnx": 53,
     "model_bs_roformer_ep_317_sdr_12.9755.ckpt": 610,
-    "mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt": 871,
+    "bs_roformer_karaoke_anvuew.ckpt": 204,
     DEREVERB_MODES["fast"]: 213,
     DEREVERB_MODES["quality"]: 871,
     "beat_this": 77,

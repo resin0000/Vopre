@@ -1,6 +1,6 @@
-EasyCover
+Vopre
 Copyright (C) 2026 resin0000
-https://github.com/resin0000/EasyCover
+https://github.com/resin0000/Vopre
 
 This program is free software: you can redistribute it and/or modify it under
 the terms of the GNU General Public License as published by the Free Software
@@ -10,11 +10,17 @@ version. It is distributed WITHOUT ANY WARRANTY. See the LICENSE file.
 Additional term under section 7(b) of the GNU GPL version 3:
 Any copy or modified version that you distribute must keep this NOTICE file and
 must state, in its documentation and in any "About" information it shows, that
-it is based on EasyCover by resin0000, with a link to the repository above.
+it is based on Vopre by resin0000, with a link to the repository above.
 Modified versions must be marked as modified.
+
+Third-party attributions:
+This product includes adapted algorithms and exporter logic derived from
+Vocal2Midi (https://github.com/Xiantaidu/Vocal2Midi), Copyright 2026 Xiantaidu,
+licensed under the Apache License, Version 2.0. See THIRD_PARTY_NOTICES.md
+for details.
 
 ----
 
 依 GPL 第 3 版第 7(b) 條的附加條款（中文僅供參考，以英文為準）：
 散布本程式或修改版時，必須保留本 NOTICE 檔，並在說明文件與程式的「關於」
-資訊中標明「基於 resin0000 的 EasyCover」及上方儲存庫連結；修改版須註明已修改。
+資訊中標明「基於 resin0000 的 Vopre」及上方儲存庫連結；修改版須註明已修改。

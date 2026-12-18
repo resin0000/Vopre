@@ -15,13 +15,12 @@ progress(fraction, stage, step_fraction) 由呼叫端提供：stage 是階段代
 step_fraction 是階段內的進度或 None（見 progress.py）；顯示文字由前端依語言決定。
 """
 import os
-import shutil
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 from . import runtime_env  # noqa: F401  # 必須最先載入：設定 CPU 執行緒上限
 from .audio_sep import (
-    analyze_harmonic_chroma,
+    analyze_harmonic_chroma_with_blocks,
     dereverb_stems_for_midi,
     prepare_source_wav,
     probe_source,
@@ -43,7 +42,7 @@ from .config import (
 )
 from .i18n import tr
 from .midi_transcribe import transcribe_backing_vocal, transcribe_main_vocal
-from .music_key import estimate_key
+from .music_key import estimate_key, estimate_key_segments, format_key_modulations
 from .pack_export import fmt_bpm, resolve_midi_tempo, write_info_and_pack_zip
 from .progress import StepProgress, report_stage
 from .song_cache import (
@@ -51,6 +50,7 @@ from .song_cache import (
     load_meta,
     migrate_legacy_layout,
     resolve_song_paths,
+    save_cached_audio,
     save_meta,
 )
 
@@ -63,7 +63,9 @@ class MidiSettings:
     backing_voices: int = 2
     manual_bpm: float = 0.0
     quantize_strength: float = 0.5
+    quantize_mode: str = "smart"
     export_formats: list = field(default_factory=list)
+    lyric_options: object = None  # lyric_mapping.LyricOptions；前端還沒有這個選項
 
 
 GPU_LIMIT_PCT = 80  # 有 GPU 就用 GPU；CPU 上限見 runtime_env
@@ -90,7 +92,8 @@ def _separate_new_stems(paths, source_id, url, source_file, use_gpu, device_labe
     """下載／轉檔並重新分離三軌；舊的去混響與分析結果一併作廢。mode_info 見 config.resolve_sep_mode。"""
     meta = {"source_id": source_id, "sep_quality": None}  # 分離到一半失敗時，下次會重新分離
     save_meta(paths, meta)
-    for stale in (paths.dry_main, paths.dry_backing):
+    for name in ("02_Main_Vocal_dry.flac", "02_Main_Vocal_dry.wav", "03_Backing_Vocal_dry.wav"):
+        stale = os.path.join(paths.cache_dir, name)
         if os.path.exists(stale):
             os.remove(stale)
 
@@ -107,14 +110,15 @@ def _separate_new_stems(paths, source_id, url, source_file, use_gpu, device_labe
     _checkpoint(cancel_event, "sep_karaoke")
 
 
-def _make_dry_stems(paths, temp_dir, model, meta, progress):
-    """主唱與和聲去混響（只給轉 MIDI 用），結果與所用模型存進快取。"""
-    dry_main, dry_backing = dereverb_stems_for_midi(
-        [paths.raw_main, paths.raw_backing], temp_dir, model, step=StepProgress(progress, "dereverb"),
+def _make_dry_stems(paths, temp_dir, model, meta, progress, use_gpu):
+    """
+    主唱去混響（只給轉 MIDI 用），結果以無損 FLAC 和所用模型存進快取。
+    和聲不做：去混響會把和聲當成殘響削掉。
+    """
+    (dry_main,) = dereverb_stems_for_midi(
+        [paths.raw_main], temp_dir, model, step=StepProgress(progress, "dereverb"), use_gpu=use_gpu,
     )
-    os.makedirs(paths.cache_dir, exist_ok=True)
-    shutil.copy2(dry_main, paths.dry_main)
-    shutil.copy2(dry_backing, paths.dry_backing)
+    save_cached_audio(dry_main, paths.dry_main_target)
     meta["dereverb_model"] = model
     save_meta(paths, meta)
 
@@ -135,11 +139,11 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
     # 1. 只跟原始分軌有關的分析：算過就記在 meta.json，下次重做 MIDI 直接沿用
     with ThreadPoolExecutor(max_workers=1) as pool:
         chroma_job = None
-        if meta.get("inst_chroma") is None:
-            chroma_job = pool.submit(analyze_harmonic_chroma, paths.raw_inst)  # 純 CPU，和去混響同時跑
+        if meta.get("inst_chroma") is None or meta.get("inst_chroma_blocks") is None:
+            chroma_job = pool.submit(analyze_harmonic_chroma_with_blocks, paths.raw_inst)  # 純 CPU，和去混響同時跑
         if dereverb is not None and not _dry_stems_ready(paths, meta, dereverb):
             report_stage(progress, "dereverb")
-            _make_dry_stems(paths, temp_dir, dereverb, meta, progress)
+            _make_dry_stems(paths, temp_dir, dereverb, meta, progress, use_gpu)
             _checkpoint(cancel_event, "dereverb")
         if meta.get("tempo_analysis_version") != TEMPO_ANALYSIS_VERSION:
             report_stage(progress, "beat_grid")
@@ -150,7 +154,7 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
             meta["tempo_analysis_version"] = TEMPO_ANALYSIS_VERSION
         if chroma_job is not None:
             report_stage(progress, "analyze_key")
-            meta["inst_chroma"] = chroma_job.result()
+            meta["inst_chroma"], meta["inst_chroma_blocks"] = chroma_job.result()
 
     # 2. 決定 BPM 與前置空白，輸出補好空白的分軌
     bpm, bpm_source = resolve_midi_tempo(meta["bpm_detected"], settings.manual_bpm)
@@ -164,36 +168,41 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
         write_padded_wav(raw, out, pad_sec)
     if dereverb is not None:
         dry_main = os.path.join(temp_dir, "dry_main_padded.wav")
-        dry_backing = os.path.join(temp_dir, "dry_backing_padded.wav")
         write_padded_wav(paths.dry_main, dry_main, pad_sec)
-        write_padded_wav(paths.dry_backing, dry_backing, pad_sec)
     else:
-        dry_main, dry_backing = paths.out_main, paths.out_backing  # 已補好空白的原始分軌
+        dry_main = paths.out_main  # 已補好空白的原始分軌
+    backing_wav = paths.out_backing  # 和聲一律用原始分軌（去混響會削掉和聲）
     _checkpoint(cancel_event, "pad_stems")
 
-    # 3. 主唱 MIDI（先用伴奏估調性，讓轉譜在兩個半音間猶豫時優先選調內音）
+    # 3. 主唱 MIDI（先用伴奏估全曲調性與轉調區段，讓轉譜在半音間優先選該段調內音）
     report_stage(progress, "main_midi")
     prelim_key = estimate_key(meta["inst_chroma"])
-    overlap_warnings = transcribe_main_vocal(
+    prelim_mod_segs = estimate_key_segments(meta.get("inst_chroma_blocks"), prelim_key, pad_sec=pad_sec)
+    overlap_warnings, f0_curve = transcribe_main_vocal(
         dry_main,
         paths.main_mid,
         midi_tempo=bpm,
-        backing_audio_path=dry_backing,
+        backing_audio_path=backing_wav,
         use_gpu=use_gpu,
         scale_pitch_classes=prelim_key.scale_pitch_classes,
+        scale_segments=[(s, e, k.scale_pitch_classes) for s, e, k in prelim_mod_segs],
         quantize_strength=settings.quantize_strength,
+        quantize_mode=settings.quantize_mode,
         game_model_size=settings.game_model_size,
+        return_f0_curve=True,
+        lyric_options=settings.lyric_options,
         step=StepProgress(progress, "main_midi"),
     )
     key_info = estimate_key(meta["inst_chroma"], paths.main_mid)  # 再結合主唱音符確認一次
+    final_mod_segs = estimate_key_segments(meta.get("inst_chroma_blocks"), key_info, pad_sec=pad_sec)
     meta["key"] = key_info.label
     save_meta(paths, meta)
     _checkpoint(cancel_event, "main_midi")
 
-    # 4. 和聲 MIDI
+    # 4. 和聲 MIDI（共用相同的轉調區段與節奏對齊強度）
     report_stage(progress, "backing_midi")
     used_voices = transcribe_backing_vocal(
-        dry_backing,
+        backing_wav,
         paths.backing_mid,
         midi_tempo=bpm,
         backing_voices=settings.backing_voices,
@@ -201,6 +210,10 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
         main_audio_path=dry_main,
         main_mid_path=paths.main_mid,
         scale_pitch_classes=key_info.scale_pitch_classes,
+        scale_segments=[(s, e, k.scale_pitch_classes) for s, e, k in final_mod_segs],
+        quantize_strength=settings.quantize_strength,
+        quantize_mode=settings.quantize_mode,
+        use_gpu=use_gpu,
     )
     _checkpoint(cancel_event, "backing_midi")
 
@@ -219,6 +232,9 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
         overlap_warnings=overlap_warnings,
         export_formats=settings.export_formats,
         backing_voices_used=used_voices,
+        key_modulations=format_key_modulations(final_mod_segs),
+        f0_curve=f0_curve,
+        synth_language=getattr(settings.lyric_options, "language", "ja") if getattr(settings.lyric_options, "enabled", False) else "ja",
     )
     if cancel_event.is_set():  # 打包途中按了取消：不交付素材包
         os.remove(zip_path)

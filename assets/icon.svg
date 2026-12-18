@@ -1,9 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
-  <title>EasyCover Icon - Right Pill (Transparent Cutout)</title>
-  <!-- Black rounded square with transparent right-bleeding oval cutout -->
-  <path fill-rule="evenodd" fill="#0B0B0C" d="
-    M 44 0 H 212 A 44 44 0 0 1 256 44 V 54 C 122 26, 48 68, 48 128 C 48 188, 122 230, 256 202 V 212 A 44 44 0 0 1 212 256 H 44 A 44 44 0 0 1 0 212 V 44 A 44 44 0 0 1 44 0 Z
-  "/>
-  <!-- Long horizontal pill stretched right, leaving clean breathing room before right edge -->
-  <rect x="118" y="115" width="114" height="26" rx="13" fill="#0B0B0C"/>
+  <title>Vopre Icon - V cutout with pill</title>
+  <path fill="#0B0B0C" d="M44 0H212A44 44 0 0 1 256 44V212A44 44 0 0 1 212 256H44A44 44 0 0 1 0 212V44A44 44 0 0 1 44 0Z"/>
+  <path fill="#F4F3EE" d="M36 46H88L128 160 168 46H220L162 204Q154 222 134 222H122Q102 222 94 204ZM116 46H140A12 12 0 0 1 140 70H116A12 12 0 0 1 116 46Z"/>
 </svg>

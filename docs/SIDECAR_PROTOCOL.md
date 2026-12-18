@@ -75,8 +75,9 @@ is `INVALID_PARAMS` with a message saying which id is wrong and why. Leave `cust
 the presets (it is ignored). Cached stems are reused only when they were made by the same two
 models (a custom pair equal to a preset counts as that preset).
 
-`dereverb` is step 3, optional: the model that takes reverb off copies of the lead and backing
-vocal before they become MIDI (the stems in the result stay as separated). It is a key of the
+`dereverb` is step 3, optional: the model that takes reverb off a copy of the lead vocal before
+it becomes MIDI (the stems in the result stay as separated; the backing vocal is never de-reverbed,
+since de-reverb strips harmony as if it were reverb). It is a key of the
 catalog's `separators` with `"dereverb"` in its `steps` (the presets are in `dereverb_modes`), or
 `null` to turn de-reverb off and make MIDI from the stems as they are. Anything else is
 `INVALID_PARAMS`. Leaving the key out uses `dereverb_modes.fast`, which is what every job did

@@ -10,6 +10,7 @@ import hashlib
 import os
 import re
 import shutil
+from contextlib import contextmanager
 
 import librosa
 import numpy as np
@@ -21,14 +22,17 @@ from .config import (
     APP_HOME,
     DEFAULT_DEREVERB,
     DEFAULT_SEP_MODE,
+    DEVICE_PROFILE,
     HAS_TORCH,
     MODEL_DIR,
     clear_memory,
     get_sep_mode_info,
 )
+from .device_utils import resolve_onnx_providers
 from .i18n import tr
 from .models import DRY_STEMS
 from .progress import StepProgress, report_stage, separator_progress
+from .song_cache import save_cached_audio
 
 if HAS_TORCH:
     import torch
@@ -54,7 +58,8 @@ def _youtube_options(work_dir=None):
     opts = {"quiet": True, "no_warnings": True}
     node_path = shutil.which("node")
     if node_path:
-        opts["js_runtimes"] = {"node": {"path": node_path}}
+        # deno 一起列出：電腦上的 Node 太舊時，yt-dlp 會改用 deno（有裝的話）
+        opts["js_runtimes"] = {"deno": {}, "node": {"path": node_path}}
     local_cookies = os.path.join(APP_HOME, "cookies.txt")
     if os.path.exists(local_cookies):
         opts["cookiefile"] = local_cookies
@@ -176,40 +181,68 @@ def _pick_output(files, temp_dir, step, model):
     return vocal[0], rest[0]
 
 
+@contextmanager
+def _dml_ort_guard(use_gpu):
+    """在 DirectML 環境暫時將 audio-separator 建立的 ORT Session 導向挑選出來的獨立顯卡。"""
+    if not (use_gpu and DEVICE_PROFILE.backend == "dml"):
+        yield
+        return
+    import onnxruntime as _ort
+
+    dml_providers = resolve_onnx_providers(use_gpu=True)
+    orig_inf = _ort.InferenceSession
+
+    class _DmlSession(orig_inf):
+        def __init__(self, path_or_bytes, sess_options=None, providers=None, **kwargs):
+            if sess_options is None:
+                sess_options = _ort.SessionOptions()
+            sess_options.enable_mem_pattern = False
+            sess_options.enable_cpu_mem_arena = False
+            super().__init__(path_or_bytes, sess_options=sess_options, providers=dml_providers, **kwargs)
+
+    _ort.InferenceSession = _DmlSession
+    try:
+        yield
+    finally:
+        _ort.InferenceSession = orig_inf
+
+
 def separate_three_stems(source_wav, temp_dir, paths, use_gpu=True, device_label="", progress=None, sep_info=None):
     """
-    兩階段三軌分離，結果寫入 paths.raw_inst / raw_main / raw_backing（未補空白的原始分軌）。
-    sep_info 是 config.resolve_sep_mode() 的結果（預設效能版）：
-    - 效能版（fast）：Kim_Vocal_2.onnx → UVR_MDXNET_KARA_2.onnx
-    - 品質版（quality）：BS-RoFormer → Mel-RoFormer Karaoke
+    兩階段三軌分離，結果以無損 FLAC 寫入 paths.raw_*_target（未補空白的原始分軌）。
+    sep_info 是 config.resolve_sep_mode() 的結果（預設輕量版）：
+    - 輕量（fast）：Kim_Vocal_2.onnx → UVR_MDXNET_KARA_2.onnx
+    - 平衡（balanced）：UVR-MDX-NET-Voc_FT.onnx → UVR_MDXNET_KARA_2.onnx
+    - 最高精度（quality）：BS-RoFormer → BS-RoFormer Karaoke (anvuew)
     - 自訂（custom）：使用者選的第一步（人聲）與第二步（Karaoke）模型
     """
     mode_info = sep_info or get_sep_mode_info(DEFAULT_SEP_MODE)
     use_fp16 = bool(use_gpu and HAS_TORCH and torch.cuda.is_available())
     os.makedirs(paths.raw_stems_dir, exist_ok=True)
 
-    report_stage(progress, "sep_vocals")
-    sep1 = _separator(output_dir=temp_dir, output_format="WAV", use_native_fp16=use_fp16)
-    sep1.load_model(model_filename=mode_info["stage1"])
-    with separator_progress(StepProgress(progress, "sep_vocals")):
-        stage1_files = sep1.separate(source_wav)
-    total_vocal_path = os.path.join(temp_dir, "total_vocals.wav")
-    vocals, instrumental = _pick_output(stage1_files, temp_dir, "vocals", mode_info["stage1"])
-    shutil.move(instrumental, paths.raw_inst)
-    shutil.move(vocals, total_vocal_path)
-    del sep1
-    clear_memory()
+    with _dml_ort_guard(use_gpu):
+        report_stage(progress, "sep_vocals")
+        sep1 = _separator(output_dir=temp_dir, output_format="WAV", use_native_fp16=use_fp16)
+        sep1.load_model(model_filename=mode_info["stage1"])
+        with separator_progress(StepProgress(progress, "sep_vocals")):
+            stage1_files = sep1.separate(source_wav)
+        total_vocal_path = os.path.join(temp_dir, "total_vocals.wav")
+        vocals, instrumental = _pick_output(stage1_files, temp_dir, "vocals", mode_info["stage1"])
+        save_cached_audio(instrumental, paths.raw_inst_target)
+        shutil.move(vocals, total_vocal_path)
+        del sep1
+        clear_memory()
 
-    report_stage(progress, "sep_karaoke")
-    sep2 = _separator(output_dir=temp_dir, output_format="WAV", use_native_fp16=use_fp16)
-    sep2.load_model(model_filename=mode_info["stage2"])
-    with separator_progress(StepProgress(progress, "sep_karaoke")):
-        stage2_files = sep2.separate(total_vocal_path)
-    lead, backing = _pick_output(stage2_files, temp_dir, "karaoke", mode_info["stage2"])
-    shutil.move(lead, paths.raw_main)
-    shutil.move(backing, paths.raw_backing)
-    del sep2
-    clear_memory()
+        report_stage(progress, "sep_karaoke")
+        sep2 = _separator(output_dir=temp_dir, output_format="WAV", use_native_fp16=use_fp16)
+        sep2.load_model(model_filename=mode_info["stage2"])
+        with separator_progress(StepProgress(progress, "sep_karaoke")):
+            stage2_files = sep2.separate(total_vocal_path)
+        lead, backing = _pick_output(stage2_files, temp_dir, "karaoke", mode_info["stage2"])
+        save_cached_audio(lead, paths.raw_main_target)
+        save_cached_audio(backing, paths.raw_backing_target)
+        del sep2
+        clear_memory()
 
 
 def _pick_dry_output(files, out_dir, model):
@@ -222,7 +255,7 @@ def _pick_dry_output(files, out_dir, model):
     return dry[0]
 
 
-def dereverb_stems_for_midi(wav_paths, temp_dir, model=DEFAULT_DEREVERB, step=None):
+def dereverb_stems_for_midi(wav_paths, temp_dir, model=DEFAULT_DEREVERB, step=None, use_gpu=True):
     """
     De-reverbed copies of the stems MIDI is made from; the original WAVs stay as they are.
     Silent or missing stems are returned unchanged. A model that fails raises: the user chose it.
@@ -247,14 +280,15 @@ def dereverb_stems_for_midi(wav_paths, temp_dir, model=DEFAULT_DEREVERB, step=No
     os.makedirs(dereverb_dir, exist_ok=True)
     sep = None
     try:
-        sep = _separator(output_dir=dereverb_dir, output_format="WAV")
-        sep.load_model(model_filename=model)
-        count = len(active_indices)
-        for n, idx in enumerate(active_indices):
-            stem_step = step.sub(n / count, (n + 1) / count) if step is not None else None
-            with separator_progress(stem_step):
-                files = sep.separate(wav_paths[idx])
-            results[idx] = _pick_dry_output(files, dereverb_dir, model)
+        with _dml_ort_guard(use_gpu):
+            sep = _separator(output_dir=dereverb_dir, output_format="WAV")
+            sep.load_model(model_filename=model)
+            count = len(active_indices)
+            for n, idx in enumerate(active_indices):
+                stem_step = step.sub(n / count, (n + 1) / count) if step is not None else None
+                with separator_progress(stem_step):
+                    files = sep.separate(wav_paths[idx])
+                results[idx] = _pick_dry_output(files, dereverb_dir, model)
     finally:
         if sep is not None:
             del sep
@@ -266,14 +300,17 @@ def dereverb_stems_for_midi(wav_paths, temp_dir, model=DEFAULT_DEREVERB, step=No
 # ---------------------------------------------------------------------------
 # 伴奏色度（調性判斷用）
 # ---------------------------------------------------------------------------
-def analyze_harmonic_chroma(inst_wav):
+CHROMA_BLOCK_SEC = 4.0
+
+
+def analyze_harmonic_chroma_with_blocks(inst_wav, block_sec=CHROMA_BLOCK_SEC):
     """
-    回傳伴奏的 12 維音級能量分布（加總為 1），無聲時回傳 None。
-    先估計整首的音準偏移（例如整體降了 20 cents），避免色度落在兩個半音之間。
+    同時回傳 (全曲 12 維音級能量分布, 每 block_sec 秒一段的 12 維音級序列)，
+    供全曲調性與轉調區段偵測共用；無聲時回傳 (None, [])。
     """
     y, sr = librosa.load(inst_wav, sr=22050, mono=True)
     if len(y) == 0 or float(np.max(np.abs(y))) < 1e-6:
-        return None
+        return None, []
 
     y_harm = librosa.effects.harmonic(y, margin=3.0)
     if float(np.max(np.abs(y_harm))) < 1e-6:
@@ -284,8 +321,35 @@ def analyze_harmonic_chroma(inst_wav):
     except Exception:
         tuning = 0.0
 
-    v_cens = np.sum(librosa.feature.chroma_cens(y=y_harm, sr=sr, tuning=tuning), axis=1)
-    v_cqt = np.sum(librosa.feature.chroma_cqt(y=y_harm, sr=sr, tuning=tuning), axis=1)
+    hop = 512
+    c_cens = librosa.feature.chroma_cens(y=y_harm, sr=sr, hop_length=hop, tuning=tuning)
+    c_cqt = librosa.feature.chroma_cqt(y=y_harm, sr=sr, hop_length=hop, tuning=tuning)
+
+    v_cens = np.sum(c_cens, axis=1)
+    v_cqt = np.sum(c_cqt, axis=1)
     v_cens = v_cens / (np.sum(v_cens) + 1e-9)
     v_cqt = v_cqt / (np.sum(v_cqt) + 1e-9)
-    return [float(v) for v in (0.65 * v_cens + 0.35 * v_cqt)]
+    global_chroma = [float(v) for v in (0.65 * v_cens + 0.35 * v_cqt)]
+
+    step_f = max(1, int(round(block_sec * sr / hop)))
+    n_f = min(c_cens.shape[1], c_cqt.shape[1])
+    blocks = []
+    for a in range(0, n_f, step_f):
+        b = min(n_f, a + step_f)
+        if b - a < max(1, step_f // 4):
+            continue
+        bc = np.sum(c_cens[:, a:b], axis=1)
+        bq = np.sum(c_cqt[:, a:b], axis=1)
+        tot_q = float(np.sum(bq))
+        if tot_q < 1e-6:
+            blocks.append([0.0] * 12)
+        else:
+            vec = 0.65 * bc / (np.sum(bc) + 1e-9) + 0.35 * bq / (tot_q + 1e-9)
+            blocks.append([round(float(v), 5) for v in vec])
+    return global_chroma, blocks
+
+
+def analyze_harmonic_chroma(inst_wav):
+    """回傳伴奏的 12 維音級能量分布（加總為 1），無聲時回傳 None。"""
+    global_chroma, _ = analyze_harmonic_chroma_with_blocks(inst_wav)
+    return global_chroma

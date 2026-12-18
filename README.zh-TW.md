@@ -1,8 +1,8 @@
-![EasyCover Banner](assets/banner.png)
+![Vopre Banner](assets/banner.png)
 
 [English](README.md) | **繁體中文**
 
-# EasyCover
+# Vopre
 
 簡易**人聲**分軌與**人聲** MIDI 輔助工具（獨立桌面應用程式）。協助音樂創作者與翻唱愛好者離線將歌曲拆分為**伴奏、主唱、和聲**，並將主唱與和聲轉換為 MIDI 及多種 DAW 專案格式（`.dawproject`、`.rpp`、`.musicxml`）。
 
@@ -10,7 +10,7 @@
 
 > ※ 本工具所有 AI 分軌與轉譜產出皆**僅供參考**，實際音高、節拍與和聲編排仍建議依個人聽感手動微調。
 
-![EasyCover 主畫面](docs/screenshot.zh-TW.png)
+![Vopre 主畫面](docs/screenshot.zh-TW.png)
 
 ---
 
@@ -23,6 +23,8 @@
 - **三軌試聽**：處理完直接試聽伴奏、主唱、和聲（一次只播一軌），再下載 `.zip`。
 - **安全取消**：按「取消處理」後，目前步驟做完就停止；已完成的分軌快取會保留。
 - **淺色／深色主題**：右上角切換，下次啟動沿用（存在 `ui_settings.json`）。
+- **轉調與智慧量化**：以每 4 秒一段追蹤調性，音符會對齊各段落的調內音；節奏量化依音樂結構而不是死板的格線。
+- **引擎已支援、介面尚未開放**：平衡版分軌方案、含音高曲線的 OpenUtau `.ustx`／Synthesizer V `.svp`／Vocaloid `.vsqx` 匯出、選配的中／日文歌詞對齊，以及 DirectML（AMD／Intel 顯卡）加速。
 
 ---
 
@@ -61,18 +63,28 @@ $env:VOPRE_DATA_DIR = "D:\VopreData"        # 可省略；任何資料夾，可�
 `vopre-cli run` 會先下載缺少的模型。加 `--dev`（主程式：debug 版加 `--dev`，或設定 `VOPRE_DEV_SIDECAR=1`）會直接執行本資料夾 `sidecar/` 裡的 Python 程式（而不是內建在執行檔裡的版本）；加 `-v` 會顯示引擎的紀錄（一律寫在 `<資料夾>\logs\sidecar.log`）。按 Ctrl+C 會在目前步驟完成後取消，再按一次立即停止。
 
 Python 部分：`cd sidecar; uv sync --extra cu128`（或 `--extra cpu`），再執行 `uv run pytest`。
+
 ## 分軌品質怎麼選
 
 | | 快速 | 高品質 |
 |---|---|---|
 | 3 分鐘的歌（顯卡版） | 約 1 分鐘 | 約 2 分半 |
-| 模型大小 | 約 120 MB（安裝時附上） | 約 1.5 GB（第一次選用時下載） |
+| 模型大小 | 約 120 MB | 約 800 MB（第一次選用時下載） |
 | 伴奏 | 好 | 差不多 |
 | 主唱 | 有時混進和聲或雜音 | 比較乾淨 |
 | 和聲 | 容易偏小聲、缺漏 | 明顯比較完整 |
 | 適合 | 做伴奏、先試聽 | 扒和聲、用 MIDI 編曲 |
 
 時間是在 RTX 4070 Ti 上實測；音質差異是用一首歌比較的結果，不同歌曲會不一樣。CPU 版跑高品質的時間沒有量過，會慢很多。
+
+| 用途 | 快速 | 高品質 |
+|---|---|---|
+| 全人聲／伴奏 | `Kim_Vocal_2.onnx` (~67 MB) | `model_bs_roformer_ep_317_sdr_12.9755.ckpt` (~610 MB) |
+| 主唱／和聲 | `UVR_MDXNET_KARA_2.onnx` (~53 MB) | `bs_roformer_karaoke_anvuew.ckpt` (~204 MB) |
+| 去混響（可關閉，只給主唱轉 MIDI 用） | `UVR-DeEcho-DeReverb.pth` (~213 MB) | `dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt` (~871 MB) |
+| 拍點偵測 | `beat_this-final0.ckpt` (~77 MB) | 同左 |
+
+引擎另有**平衡版**（`UVR-MDX-NET-Voc_FT.onnx` + `UVR_MDXNET_KARA_2.onnx`，全 ONNX）；在主程式裡可用「自訂」選這兩個模型。
 
 ---
 
@@ -87,7 +99,7 @@ Python 部分：`cd sidecar; uv sync --extra cu128`（或 `--extra cpu`），再
 | `05_Backing_Vocal.mid` | 和聲 MIDI，每個聲部一軌（`Backing_Voice_1` 為最高聲部） |
 | `06_Song_Info.txt` | 歌曲資訊 |
 | `<歌名>.dawproject` / `.rpp` / `07_Score_Melody.musicxml` | 依勾選的格式匯出 |
-| `<歌名>_CoverPack.zip` | 以上全部打包 |
+| `<歌名>_CoverPack.zip` | 以上全部打包（`.dawproject` 除外，它已內含分軌） |
 
 **第一小節對齊格線**：所有 WAV 與 MIDI 最前面都補了同樣長度的靜音（不超過一小節），讓歌曲的第一個強拍剛好落在小節線上。全部檔案從 0 秒開始擺放，DAW 的小節格線就會和音樂對齊。
 
@@ -95,11 +107,11 @@ Python 部分：`cd sidecar; uv sync --extra cu128`（或 `--extra cpu`），再
 
 ---
 
-開發者可參考[系統架構](docs/ARCHITECTURE.zh-TW.md)。
+開發者可參考[系統架構](docs/ARCHITECTURE.md)（英文）。
 
 ## 授權與出處
 
-EasyCover 是開源軟體，採用 [GPL-3.0](LICENSE)。Copyright (C) 2026 resin0000。散布本程式或修改版時，必須以相同授權開源、保留 [NOTICE](NOTICE)，並標明出自 resin0000 與本儲存庫連結。
+Vopre 是開源軟體，採用 [GPL-3.0](LICENSE)。Copyright (C) 2026 resin0000。散布本程式或修改版時，必須以相同授權開源、保留 [NOTICE](NOTICE)，並標明出自 resin0000 與本儲存庫連結。
 
 AI 模型與第三方套件依各自作者的條款，列在 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。請注意 GAME 模型權重限非商業使用（CC BY-NC-SA 4.0），部分分離模型作者未聲明授權。感謝 Ultimate Vocal Remover 與其開發者，以及所有模型作者。
 

@@ -1,8 +1,8 @@
-![EasyCover Banner](assets/banner.en.png)
+![Vopre Banner](assets/banner.en.png)
 
 **English** | [繁體中文](README.zh-TW.md)
 
-# EasyCover
+# Vopre
 
 A desktop tool for cover songs. It splits a song into **instrumental, lead vocal and harmony** on your own computer, turns the **vocals** into MIDI, and exports DAW project files (`.dawproject`, `.rpp`, `.musicxml`).
 
@@ -10,7 +10,7 @@ A desktop tool for cover songs. It splits a song into **instrumental, lead vocal
 
 > All separation and transcription results are **for reference only**. Check pitch, timing and harmony by ear.
 
-![EasyCover main window](docs/screenshot.en.png)
+![Vopre main window](docs/screenshot.en.png)
 
 ---
 
@@ -24,6 +24,8 @@ A desktop tool for cover songs. It splits a song into **instrumental, lead vocal
 - **Safe cancel**: processing stops after the current step, and finished stems stay cached.
 - **Light and dark themes**.
 - **Uses your GPU when you have one** (NVIDIA), otherwise the CPU. GPU use is limited to 80% and CPU use to 60%.
+- **Key changes and smart quantization**: the key is tracked in 4-second blocks, so notes snap to the key of each section, and timing is quantized musically rather than to a fixed grid.
+- **In the engine, not yet in the app**: a Balanced preset, OpenUtau `.ustx` / Synthesizer V `.svp` / Vocaloid `.vsqx` export with pitch curves, optional Chinese / Japanese lyric alignment, and DirectML (AMD / Intel) acceleration.
 
 ---
 
@@ -62,6 +64,7 @@ $env:VOPRE_DATA_DIR = "D:\VopreData"        # optional; any folder, can be on an
 `vopre-cli run` downloads any missing models first. Add `--dev` (app: `--dev` in debug builds, or `VOPRE_DEV_SIDECAR=1`) to run the Python code from `sidecar/` in this checkout instead of the copy built into the binary, and `-v` to see the engine's log (always written to `<data>\logs\sidecar.log`). Ctrl+C cancels after the current step; press it again to stop at once.
 
 Python side: `cd sidecar; uv sync --extra cu128` (or `--extra cpu`), then `uv run pytest`.
+
 ### macOS
 
 A macOS version is **planned**. It is not available yet.
@@ -73,7 +76,7 @@ A macOS version is **planned**. It is not available yet.
 | | Fast | High quality |
 |---|---|---|
 | A 3-minute song (GPU) | about 1 minute | about 2.5 minutes |
-| Model size | about 120 MB (installed with the app) | about 1.5 GB (downloaded when first chosen) |
+| Model size | about 120 MB | about 800 MB (downloaded when first chosen) |
 | Instrumental | Good | About the same |
 | Lead vocal | Sometimes picks up harmony or noise | Cleaner |
 | Harmony | Often quiet or missing parts | Clearly more complete |
@@ -94,7 +97,7 @@ Each song is saved in `outputs\<song name>\`:
 | `05_Backing_Vocal.mid` | Harmony MIDI, one track per part (`Backing_Voice_1` is the highest) |
 | `06_Song_Info.txt` | BPM, key and other details |
 | `<song>.dawproject` / `.rpp` / `07_Score_Melody.musicxml` | The export formats you ticked |
-| `<song>_CoverPack.zip` | Everything above |
+| `<song>_CoverPack.zip` | Everything above except the `.dawproject` (it already contains the stems) |
 
 All WAV and MIDI files start with the same short silence (less than one bar), so the first downbeat lands on a bar line. Place every file at 0:00 in your DAW.
 
@@ -105,9 +108,11 @@ All WAV and MIDI files start with the same short silence (less than one bar), so
 | Purpose | Fast | High quality |
 |---|---|---|
 | Vocals / instrumental | `Kim_Vocal_2.onnx` (~67 MB) | `model_bs_roformer_ep_317_sdr_12.9755.ckpt` (~610 MB) |
-| Lead / harmony | `UVR_MDXNET_KARA_2.onnx` (~53 MB) | `mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt` (~871 MB) |
-| De-reverb (optional, for MIDI only) | `UVR-DeEcho-DeReverb.pth` (~213 MB) | `dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt` (~871 MB) |
+| Lead / harmony | `UVR_MDXNET_KARA_2.onnx` (~53 MB) | `bs_roformer_karaoke_anvuew.ckpt` (~204 MB) |
+| De-reverb (optional, lead vocal MIDI only) | `UVR-DeEcho-DeReverb.pth` (~213 MB) | `dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt` (~871 MB) |
 | Beat detection | `beat_this-final0.ckpt` (~77 MB) | same |
+
+The engine also has a **Balanced** preset (`UVR-MDX-NET-Voc_FT.onnx` + `UVR_MDXNET_KARA_2.onnx`, all ONNX); in the app, pick those two models under Custom.
 
 Lead vocal transcription uses [GAME](https://github.com/openvpi/GAME) in three sizes: Fast (~44 MB), Standard (~171 MB) and Precise (~345 MB). Harmony transcription uses Basic Pitch. Models are stored in `models\`.
 
@@ -115,7 +120,7 @@ Lead vocal transcription uses [GAME](https://github.com/openvpi/GAME) in three s
 
 ## Licence and credits
 
-EasyCover is open source under [GPL-3.0](LICENSE). Copyright (C) 2026 resin0000. If you share it or a modified version, you must keep it open source under the same licence, keep the [NOTICE](NOTICE), and credit resin0000 with a link to this repository.
+Vopre is open source under [GPL-3.0](LICENSE). Copyright (C) 2026 resin0000. If you share it or a modified version, you must keep it open source under the same licence, keep the [NOTICE](NOTICE), and credit resin0000 with a link to this repository.
 
 The AI models and libraries keep their own terms, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Note that the GAME model weights are non-commercial (CC BY-NC-SA 4.0), and several separation models state no licence. Thanks to Ultimate Vocal Remover and its developers, and to all model authors.
 

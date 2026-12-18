@@ -6,8 +6,8 @@ readme = "README.md"
 license = "GPL-3.0-only"
 requires-python = "==3.11.*"
 dependencies = [
-    # Audio I/O and download
-    "yt-dlp",
+    # Audio I/O and download ([default] brings yt-dlp-ejs, which YouTube's JS challenge needs)
+    "yt-dlp[default]",
     "librosa",
     "soundfile",
     "scipy",
@@ -30,6 +30,9 @@ dependencies = [
     "onnxruntime-gpu==1.24.4; sys_platform != 'darwin'",
     "onnxruntime==1.24.4; sys_platform == 'darwin'",
     "requests",
+    # Lyric alignment: Traditional → Simplified Chinese, and exporting the TiFA checkpoint to ONNX
+    "opencc-python-reimplemented",
+    "onnx",
     # Reads locales/messages.yml (audio-separator already depends on it)
     "pyyaml",
     # resampy (used by basic-pitch) imports pkg_resources. `python -m venv` used to ship setuptools,
@@ -95,6 +98,8 @@ explicit = true
 [tool.ruff]
 line-length = 120
 target-version = "py311"
+# Vendored third-party code (lyric alignment): kept close to upstream
+extend-exclude = ["src/vopre_sidecar/lyric_vendor"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]

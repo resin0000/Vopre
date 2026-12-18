@@ -1,5 +1,5 @@
 """
-EasyCover 共用設定與硬體／環境管理：
+Vopre 共用設定與硬體／環境管理：
 - NVIDIA CUDA / cuDNN DLL 路徑與 ONNX Runtime 預載
 - 路徑與模型常數
 - 運算裝置選擇（GPU / CPU）與 GPU 佔空比限速
@@ -76,17 +76,18 @@ os.makedirs(MODEL_DIR, exist_ok=True)
 ROFORMER_VOCAL_MODEL = "model_bs_roformer_ep_317_sdr_12.9755.ckpt"
 
 # 第二階段：主唱 / 和聲（輸出 (Vocals) = 主唱、(Instrumental) = 和聲）。
-# 2026-12-16 曾試過三個 Karaoke 模型平均融合（再加 gabox_v2、becruily），但在「和聲與主唱同節奏」
-# 的測試中，另外兩個模型會把和聲留在主唱軌（和聲 SDR 約 0 dB），融合後反而比單一模型差 3~6 dB，故只用這一個。
-KARAOKE_MODEL_NAME = "mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt"
+# 2026-12-17 實聽比較後由 aufr33 改為 anvuew。三個 Karaoke 模型平均融合（aufr33、gabox_v2、becruily）
+# 測過較差；分離前先去混響／去回音也較差（和聲被當成殘響拿掉），所以直接分離原始人聲。
+KARAOKE_MODEL_NAME = "bs_roformer_karaoke_anvuew.ckpt"
 
 # 效能版（MDX 輕量）：體積約 120 MB、速度大幅加快，適合 CPU／筆電／普及使用
 MDX_VOCAL_MODEL = "Kim_Vocal_2.onnx"
+MDX_VOCFT_MODEL = "UVR-MDX-NET-Voc_FT.onnx"
 MDX_KARAOKE_MODEL = "UVR_MDXNET_KARA_2.onnx"
 
 DEREVERB_MODEL_NAME = "UVR-DeEcho-DeReverb.pth"
 
-# Optional step 3: de-reverb the lead / backing copies MIDI is made from (the stems in the pack
+# Optional step 3: de-reverb the lead vocal copy MIDI is made from (never the backing: it strips harmony; the stems in the pack
 # stay as separated). Fast is the VR model every job used before de-reverb became optional;
 # quality is anvuew's Mel-RoFormer (SDR 19.17 on his de-reverb test set, about 870 MB).
 DEREVERB_MODES = {
@@ -97,16 +98,25 @@ DEFAULT_DEREVERB = DEREVERB_MODES["fast"]
 
 SEP_MODES = {
     "fast": {
-        "label": "效能版（MDX 輕量快速，約 120 MB）",
+        "label": "輕量版（Kim2 MDX + GAME Small，約 165 MB）",
         "quality_name": "MDX (Kim_Vocal_2 + UVR_MDXNET_KARA_2)",
         "stage1": MDX_VOCAL_MODEL,
         "stage2": MDX_KARAOKE_MODEL,
+        "game_size": "small",
+    },
+    "balanced": {
+        "label": "平衡版（Voc_FT ONNX + GAME Medium，約 290 MB）",
+        "quality_name": "MDX (UVR-MDX-NET-Voc_FT + UVR_MDXNET_KARA_2)",
+        "stage1": MDX_VOCFT_MODEL,
+        "stage2": MDX_KARAOKE_MODEL,
+        "game_size": "medium",
     },
     "quality": {
-        "label": "品質版（RoFormer 頂規精度，約 1.48 GB）",
-        "quality_name": "BS-RoFormer + Mel-RoFormer Karaoke (aufr33)",
+        "label": "最高精度版（BS-RoFormer + GAME Large，約 1.1 GB）",
+        "quality_name": "BS-RoFormer + BS-RoFormer Karaoke (anvuew)",
         "stage1": ROFORMER_VOCAL_MODEL,
         "stage2": KARAOKE_MODEL_NAME,
+        "game_size": "large",
     },
 }
 SEP_MODE_CHOICES = [(info["label"], key) for key, info in SEP_MODES.items()]
@@ -141,6 +151,11 @@ def resolve_sep_mode(sep_mode, custom_sep=None):
     return {"quality_name": f"Custom ({stage1} + {stage2})", "stage1": stage1, "stage2": stage2}
 
 
+def game_size_for_sep_mode(sep_mode):
+    """分軌品質與主唱轉譜模型一一對應：fast→small、balanced→medium、quality→large。"""
+    return get_sep_mode_info(sep_mode)["game_size"]
+
+
 def is_sep_mode_installed(sep_mode, model_dir=MODEL_DIR):
     info = get_sep_mode_info(sep_mode)
     return (
@@ -150,12 +165,17 @@ def is_sep_mode_installed(sep_mode, model_dir=MODEL_DIR):
 
 
 def pick_default_sep_mode(model_dir=MODEL_DIR):
-    """本機已安裝品質版則優先沿用品質版；否則預設效能版（MDX 輕量快速）。"""
-    if is_sep_mode_installed("quality", model_dir):
+    """本機已安裝的模型依 CUDA / DirectML 優先沿用；都未裝時預設輕量快速版。"""
+    if DEVICE_PROFILE.backend == "cuda" and is_sep_mode_installed("quality", model_dir):
         return "quality"
+    if is_sep_mode_installed("balanced", model_dir):
+        return "balanced"
     if is_sep_mode_installed("fast", model_dir):
         return "fast"
+    if is_sep_mode_installed("quality", model_dir):
+        return "quality"
     return DEFAULT_SEP_MODE
+
 
 # 拍點偵測模型（beat_this），由前端下載到 models 資料夾（見 models.py）。
 BEAT_THIS_CHECKPOINT = os.path.join(MODEL_DIR, "beat_this-final0.ckpt")
@@ -168,6 +188,9 @@ EXPORT_FORMAT_CHOICES = [
     ("Studio One / Bitwig / Fender Studio (.dawproject)", "dawproject"),
     ("REAPER 專案檔 (.rpp)", "rpp"),
     ("MusicXML 樂譜 (.musicxml)", "musicxml"),
+    ("OpenUtau 專案檔 (.ustx)", "ustx"),
+    ("Synthesizer V 專案檔 (.svp)", "svp"),
+    ("Vocaloid 專案檔 (.vsqx)", "vsqx"),
 ]
 DEFAULT_EXPORT_FORMATS = []  # 預設不勾：不需要專案檔的人不用另外取消
 
@@ -197,6 +220,11 @@ def clear_memory():
 # ---------------------------------------------------------------------------
 # 運算裝置
 # ---------------------------------------------------------------------------
+from .device_utils import detect_device_profile  # noqa: E402  # 匯入 onnxruntime，要在 DLL 路徑設定之後
+
+DEVICE_PROFILE = detect_device_profile()
+
+
 def detect_compute_device():
     """
     偵測運算裝置，回傳 (是否啟用 GPU, 狀態代碼)。

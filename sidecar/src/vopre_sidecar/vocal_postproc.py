@@ -6,11 +6,90 @@
 4. 調性輔助：音高落在兩個半音正中間時，優先選調內音
 5. 長音同音連唱 RMS 谷底切分與選用性輕度節奏對齊
 """
+from dataclasses import dataclass
 from functools import lru_cache
 
 import librosa
 import numpy as np
 import torch
+
+
+@dataclass
+class VocalNote:
+    """統一音符結構（對齊 bar-1 t=0 起算，支援主唱與和聲並可選附掛歌詞）。"""
+    start: float
+    end: float
+    pitch: int
+    velocity: int = 100
+    lyric: str = ""
+
+    def __post_init__(self):
+        self.start = max(0.0, float(self.start))
+        self.end = max(self.start + 1e-4, float(self.end))
+        self.pitch = int(min(108, max(21, int(round(self.pitch)))))
+        self.velocity = int(min(127, max(1, int(round(self.velocity)))))
+        self.lyric = "" if self.lyric is None else str(self.lyric)
+
+
+@dataclass(frozen=True)
+class F0Curve:
+    """10 ms 連續基頻軌跡（重用自 TorchFCPE / SwiftF0，供歌聲合成器匯出音高曲線）。"""
+    time_step_sec: float
+    midi_pitch: np.ndarray
+    voiced_mask: np.ndarray
+
+
+VALID_QUANTIZE_MODES = ("off", "soft", "smart")
+
+
+@dataclass(frozen=True)
+class QuantizeConfig:
+    """節奏量化設定（對應 data-model.md QuantizeConfig）。"""
+    quantize_mode: str = "smart"
+    quantize_strength: float = 0.0
+    quantize_grid_div: int = 4
+
+    def __post_init__(self):
+        mode = normalize_quantize_mode(self.quantize_mode)
+        strength = min(0.8, max(0.0, float(self.quantize_strength)))
+        grid_div = int(self.quantize_grid_div) if int(self.quantize_grid_div) in (4, 8, 16) else 4
+        object.__setattr__(self, "quantize_mode", mode)
+        object.__setattr__(self, "quantize_strength", strength)
+        object.__setattr__(self, "quantize_grid_div", grid_div)
+
+
+def normalize_quantize_mode(mode) -> str:
+    """將量化模式字串正規化為 'off' | 'soft' | 'smart'，無效值安全退回 'smart'。"""
+    if not mode:
+        return "off"
+    key = str(mode).strip().lower()
+    return key if key in VALID_QUANTIZE_MODES else "smart"
+
+
+def strength_to_simplicity(strength: float) -> float:
+    """將介面量化強度 (0.0..0.8) 線性映射到智慧量化 simplicity ∈ [0.5, 4.0]。"""
+    s = min(0.8, max(0.0, float(strength)))
+    return 0.5 + (s / 0.8) * 3.5
+
+
+def validate_quantize_config(
+    quantize_mode="smart",
+    quantize_strength=0.0,
+    quantize_grid_div=4,
+) -> QuantizeConfig:
+    """驗證並建立 QuantizeConfig；strength <= 0 時自動視為停用量化。"""
+    cfg = QuantizeConfig(
+        quantize_mode=quantize_mode,
+        quantize_strength=quantize_strength,
+        quantize_grid_div=quantize_grid_div,
+    )
+    if cfg.quantize_strength <= 0.0:
+        return QuantizeConfig(
+            quantize_mode="off",
+            quantize_strength=0.0,
+            quantize_grid_div=cfg.quantize_grid_div,
+        )
+    return cfg
 
 
 @lru_cache(maxsize=1)
@@ -107,20 +186,34 @@ def _trim_unvoiced_edges(f0_track, start_t, end_t, pad_sec=0.015, min_dur=0.04):
     return new_s, new_e
 
 
-def _snap_pitch_to_scale(pitch_float, scale_pitch_classes):
+def scale_at_time(time_sec, default_scale, scale_segments=None):
+    """依音符所在時間取得對應的調內音級；有偵測到轉調區段時改用該段調性。"""
+    if scale_segments:
+        for seg_s, seg_e, seg_scale in scale_segments:
+            if seg_s <= time_sec < seg_e:
+                return seg_scale
+    return default_scale
+
+
+def _snap_pitch_to_scale(pitch_float, scale_pitch_classes, ambiguous_margin=0.38):
     """
-    四捨五入成整數音高；若剛好落在兩個半音正中間附近（小數 .38~.62），
-    且兩邊只有一個是調內音，就選調內音。不知道調性時單純四捨五入。
+    只在音高落於半音交界模糊地帶（離整數半音中心 > 0.38，即小數 .38~.62）且上下半音只有一個在調內時，
+    才依調性決定歸屬；其餘音高單純四捨五入，避免把調外變化音（例如和聲小調導音）硬拉回調內。
+    不知道調性時單純四捨五入。
     """
+    rounded = float(round(pitch_float))
+    if not scale_pitch_classes:
+        return rounded
+    if abs(float(pitch_float) - rounded) <= ambiguous_margin:
+        return rounded
     lo = int(np.floor(pitch_float))
     hi = lo + 1
-    frac = pitch_float - lo
-    if scale_pitch_classes and 0.38 <= frac <= 0.62:
+    if float(pitch_float) != lo:
         lo_in = (lo % 12) in scale_pitch_classes
         hi_in = (hi % 12) in scale_pitch_classes
         if lo_in != hi_in:
             return float(lo if lo_in else hi)
-    return float(round(pitch_float))
+    return rounded
 
 
 def _band_peak_energy(spec, freqs, midi_pitch):
@@ -197,6 +290,26 @@ def _split_on_rms_dips(y16, sr, start_t, end_t, pitch, min_note_sec=0.38):
     ]
 
 
+def apply_quantization(notes, bpm, quantize_strength=0.0, quantize_mode="smart", grid_div=4):
+    """依 QuantizeConfig 選擇「智慧樂譜 DP」或「柔順拉近」進行節奏對齊。"""
+    cfg = validate_quantize_config(
+        quantize_mode=quantize_mode,
+        quantize_strength=quantize_strength,
+        quantize_grid_div=grid_div,
+    )
+    if not notes or cfg.quantize_mode == "off" or not bpm or float(bpm) <= 0.0:
+        return list(notes)
+    if cfg.quantize_mode == "smart":
+        from .smart_quantize import quantize_notes_smart
+        return quantize_notes_smart(
+            notes,
+            bpm=float(bpm),
+            simplicity=strength_to_simplicity(cfg.quantize_strength),
+            grid_div=cfg.quantize_grid_div,
+        )
+    return quantize_notes_soft(notes, bpm=bpm, strength=cfg.quantize_strength, grid_div=cfg.quantize_grid_div)
+
+
 def quantize_notes_soft(notes, bpm, strength=0.35, grid_div=4):
     """
     依固定 BPM 把起音點往 1/16 拍格線拉近（strength=0 關閉、1 = 完全對齊）。
@@ -257,14 +370,47 @@ def _merge_conflict_ranges(events, max_gap_sec=3.5, min_count=2, min_span_sec=0.
     return ranges
 
 
+def _build_f0_curve(fcpe_res, sw_res):
+    """從 TorchFCPE (10 ms) 與 SwiftF0 重用建立 F0Curve，無須下載額外音高模型。"""
+    if fcpe_res is not None:
+        _, hz, _ = fcpe_res
+        hz_arr = np.asarray(hz, dtype=np.float32)
+        voiced = hz_arr > 0.0
+        midi = np.full(hz_arr.shape, np.nan, dtype=np.float32)
+        if np.any(voiced):
+            midi[voiced] = librosa.hz_to_midi(hz_arr[voiced]).astype(np.float32)
+        return F0Curve(time_step_sec=0.01, midi_pitch=midi, voiced_mask=voiced)
+    if sw_res is not None:
+        times, hz, _ = sw_res
+        times_arr = np.asarray(times, dtype=np.float64)
+        hz_arr = np.asarray(hz, dtype=np.float64)
+        if len(times_arr) > 0:
+            max_t = float(times_arr[-1])
+            grid_t = np.arange(0.0, max_t + 0.005, 0.01, dtype=np.float64)
+            midi = np.full(grid_t.shape, np.nan, dtype=np.float32)
+            voiced = np.zeros(grid_t.shape, dtype=bool)
+            valid = hz_arr > 0.0
+            if np.any(valid):
+                valid_midi = librosa.hz_to_midi(hz_arr[valid])
+                interp_m = np.interp(grid_t, times_arr[valid], valid_midi)
+                nearest_idx = np.clip(np.searchsorted(times_arr, grid_t), 0, len(hz_arr) - 1)
+                voiced = hz_arr[nearest_idx] > 0.0
+                midi[voiced] = interp_m[voiced].astype(np.float32)
+            return F0Curve(time_step_sec=0.01, midi_pitch=midi, voiced_mask=voiced)
+    return F0Curve(time_step_sec=0.01, midi_pitch=np.zeros(0, dtype=np.float32), voiced_mask=np.zeros(0, dtype=bool))
+
+
 def refine_main_vocal_notes(
     notes,
     cleaned_wav_path,
     backing_active_intervals=None,
     use_gpu=True,
     scale_pitch_classes=None,
+    scale_segments=None,
     bpm=None,
     quantize_strength=0.0,
+    quantize_mode="smart",
+    return_f0_curve=False,
 ):
     """
     對 GAME 產出的主唱音符 [(start_t, end_t, pitch), ...] 進行精煉：
@@ -274,11 +420,13 @@ def refine_main_vocal_notes(
     4. 長音同音連唱 RMS 谷底切分 + 選用性輕度拍點對齊
     """
     if not notes:
-        return [], []
+        empty_f0 = F0Curve(time_step_sec=0.01, midi_pitch=np.zeros(0, dtype=np.float32), voiced_mask=np.zeros(0, dtype=bool))
+        return ([], [], empty_f0) if return_f0_curve else ([], [])
 
     y16, _ = librosa.load(cleaned_wav_path, sr=16000, mono=True)
     if len(y16) < 512:
-        return list(notes), []
+        empty_f0 = F0Curve(time_step_sec=0.01, midi_pitch=np.zeros(0, dtype=np.float32), voiced_mask=np.zeros(0, dtype=bool))
+        return (list(notes), [], empty_f0) if return_f0_curve else (list(notes), [])
 
     sw_res, fcpe_res = _extract_dual_f0(y16, sr=16000, use_gpu=use_gpu)
 
@@ -319,6 +467,7 @@ def refine_main_vocal_notes(
 
         final_pitch = gp
         dropped = False
+        note_scale = scale_at_time(0.5 * (start_t + end_t), scale_pitch_classes, scale_segments)
 
         # 規則 1：雙 F0 共識修正（八度誤判 + 1~4 半音偏差）
         if sm is not None and fm is not None and sc >= 0.45 and sv >= 0.45 and fv >= 0.45:
@@ -339,9 +488,9 @@ def refine_main_vocal_notes(
                         if e_low < 0.02 * max(e_high, 1e-9) and e_3low < 0.35 * max(e_2high, 1e-9):
                             allow_fix = False
                 if allow_fix:
-                    final_pitch = _snap_pitch_to_scale(f0_cons, scale_pitch_classes)
+                    final_pitch = _snap_pitch_to_scale(f0_cons, note_scale)
             elif is_tight_semi:
-                final_pitch = _snap_pitch_to_scale(f0_cons, scale_pitch_classes)
+                final_pitch = _snap_pitch_to_scale(f0_cons, note_scale)
 
         # 規則 2：極端向下離群錯音救援
         both_confirm_gp = (
@@ -355,7 +504,7 @@ def refine_main_vocal_notes(
                 e_gp = _band_peak_energy(spec, freqs, gp)
                 e_ym = _band_peak_energy(spec, freqs, ym)
                 if e_ym >= 2.0 * max(e_gp, 1e-9) and (abs(ym - local_ctx) <= abs(gp - local_ctx) or e_ym >= 3.0 * max(e_gp, 1e-9)):
-                    final_pitch = _snap_pitch_to_scale(ym, scale_pitch_classes)
+                    final_pitch = _snap_pitch_to_scale(ym, note_scale)
 
         # 規則 3：孤立極低頻噴麥／雜音碎片剔除
         if final_pitch == gp and gp <= center_pitch - 15.0 and dur < 0.20:
@@ -366,11 +515,22 @@ def refine_main_vocal_notes(
                 if ym is None or ym <= center_pitch - 12.0:
                     dropped = True
 
+        # 規則 4：沒被前面規則改過的音，也依調性吸附（GAME 原始音高是帶小數的）
+        if final_pitch == gp and note_scale and not dropped:
+            final_pitch = _snap_pitch_to_scale(gp, note_scale)
+
         if not dropped:
             refined.extend(_split_on_rms_dips(y16, 16000, start_t, end_t, final_pitch))
 
     if quantize_strength and quantize_strength > 0 and bpm:
-        refined = quantize_notes_soft(refined, bpm=bpm, strength=float(quantize_strength))
+        refined = apply_quantization(
+            refined,
+            bpm=bpm,
+            quantize_strength=float(quantize_strength),
+            quantize_mode=quantize_mode,
+        )
 
     overlap_warnings = _merge_conflict_ranges(conflict_events)
+    if return_f0_curve:
+        return refined, overlap_warnings, _build_f0_curve(fcpe_res, sw_res)
     return refined, overlap_warnings

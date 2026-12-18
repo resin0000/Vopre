@@ -52,7 +52,7 @@ def _install(catalog, model_ids, root):
 def test_catalog_shape(models_dir):
     cat = models.catalog()
     assert set(cat) == {"sep_modes", "dereverb_modes", "game_sizes", "shared", "models", "separators"}
-    assert set(cat["sep_modes"]) == {"fast", "quality"}
+    assert set(cat["sep_modes"]) == {"fast", "balanced", "quality"}
     assert set(cat["dereverb_modes"]) == {"fast", "quality"}
     assert set(cat["game_sizes"]) == {"small", "medium", "large"}
     referenced = {i for ids in [*cat["sep_modes"].values(), *cat["game_sizes"].values(), cat["shared"]] for i in ids}
@@ -87,7 +87,7 @@ def test_catalog_follows_audio_separator(models_dir):
         "model_bs_roformer_ep_317_sdr_12.9755.ckpt",
         "model_bs_roformer_ep_317_sdr_12.9755.yaml",
     ]
-    karaoke = files["mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt"]
+    karaoke = files["bs_roformer_karaoke_anvuew.ckpt"]
     assert len(karaoke) == 2 and karaoke[1].endswith(".yaml")
     # The lists audio-separator reads at load time
     assert set(files[models.SEPARATOR_LISTS]) == {"download_checks.json", "vr_model_data.json", "mdx_model_data.json"}
@@ -103,9 +103,10 @@ def test_catalog_follows_audio_separator(models_dir):
 
 PRESET_STEPS = {
     "Kim_Vocal_2.onnx": ["vocals"],
+    "UVR-MDX-NET-Voc_FT.onnx": ["vocals"],
     "model_bs_roformer_ep_317_sdr_12.9755.ckpt": ["vocals"],
     "UVR_MDXNET_KARA_2.onnx": ["karaoke"],
-    "mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt": ["karaoke"],
+    "bs_roformer_karaoke_anvuew.ckpt": ["karaoke"],
     config.DEREVERB_MODES["fast"]: ["dereverb"],
     config.DEREVERB_MODES["quality"]: ["dereverb"],
 }

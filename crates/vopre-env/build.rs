@@ -1,7 +1,8 @@
 //! Embeds the sidecar's Python source into the binary.
 //!
-//! Only a whitelist is embedded (pyproject.toml, uv.lock, .python-version, and the .py and
-//! .yml/.yaml files under src/, e.g. the sidecar's locales), so a local .venv or __pycache__
+//! Only a whitelist is embedded (pyproject.toml, uv.lock, .python-version, and the .py,
+//! .yml/.yaml and .txt files under src/, e.g. the sidecar's locales and the lyric aligners'
+//! pinyin / kana dictionaries), so a local .venv or __pycache__
 //! never ends up in the exe. Files are sorted by their /-separated relative path and line
 //! endings are normalised, so the hashes are the same on every machine. Two hashes are
 //! generated:
@@ -17,7 +18,7 @@ use sha2::{Digest, Sha256};
 const TOP_LEVEL: &[&str] = &["pyproject.toml", "uv.lock", ".python-version"];
 const DEPS: &[&str] = &["pyproject.toml", "uv.lock"];
 /// File types embedded from src/.
-const SRC_EXTENSIONS: &[&str] = &[".py", ".yml", ".yaml"];
+const SRC_EXTENSIONS: &[&str] = &[".py", ".yml", ".yaml", ".txt"];
 
 fn main() {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());

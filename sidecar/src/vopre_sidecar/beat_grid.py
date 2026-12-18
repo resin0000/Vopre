@@ -139,13 +139,24 @@ def detect_tempo_grid(stem_paths, use_gpu=True):
     )
 
 
+def tempo_alt_bpm(bpm):
+    """太快回傳半速參考、太慢回傳倍速參考；適中回傳 None。回傳 (標籤鍵, BPM)。"""
+    bpm = float(bpm)
+    if bpm >= 146:
+        return "half", round(bpm / 2.0, 2)
+    if bpm <= 78:
+        return "double", round(bpm * 2.0, 2)
+    return None, None
+
+
 def bpm_hint(bpm, confidence=1.0):
     """附加說明：太快或太慢附上半速／倍速參考；速度不固定時提醒格線僅供參考。"""
     notes = []
-    if bpm >= 146:
-        notes.append(tr("bpm.half_time", bpm=f"{bpm / 2.0:.2f}"))
-    elif bpm <= 78:
-        notes.append(tr("bpm.double_time", bpm=f"{bpm * 2.0:.2f}"))
+    kind, alt = tempo_alt_bpm(bpm)
+    if kind == "half":
+        notes.append(tr("bpm.half_time", bpm=f"{alt:.2f}"))
+    elif kind == "double":
+        notes.append(tr("bpm.double_time", bpm=f"{alt:.2f}"))
     if confidence < STEADY_TEMPO_MIN_CONFIDENCE:
         notes.append(tr("bpm.unsteady"))
     return tr("punct.list_separator").join(notes)
@@ -166,12 +177,19 @@ def compute_bar_padding(first_downbeat_sec, bpm):
     return round(bar_len - offset, 6)
 
 
+_WAV_SUBTYPES = {"PCM_16", "PCM_24", "PCM_32", "FLOAT", "DOUBLE"}
+
+
 def write_padded_wav(src_path, dst_path, pad_sec):
-    """複製一份音檔，最前面補 pad_sec 秒靜音（保留原本的取樣率、聲道數與位元深度）。"""
-    if pad_sec <= 0:
+    """複製或轉存成 WAV，最前面補 pad_sec 秒靜音（支援 .flac 快取與 .wav 來源）。"""
+    same_ext = os.path.splitext(src_path)[1].lower() == os.path.splitext(dst_path)[1].lower()
+    if pad_sec <= 0 and same_ext:
         shutil.copy2(src_path, dst_path)
         return
     info = sf.info(src_path)
+    subtype = info.subtype if info.subtype in _WAV_SUBTYPES else "PCM_24"
     data, sr = sf.read(src_path, dtype="float32", always_2d=True)
-    silence = np.zeros((int(round(pad_sec * sr)), data.shape[1]), dtype=np.float32)
-    sf.write(dst_path, np.concatenate([silence, data]), sr, subtype=info.subtype)
+    if pad_sec > 0:
+        silence = np.zeros((int(round(pad_sec * sr)), data.shape[1]), dtype=np.float32)
+        data = np.concatenate([silence, data])
+    sf.write(dst_path, data, sr, subtype=subtype)

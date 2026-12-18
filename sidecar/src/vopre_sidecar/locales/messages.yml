@@ -122,6 +122,22 @@ info.file.musicxml:
   zh-TW: "MusicXML 樂譜檔"
   en: "MusicXML score"
   ja: "MusicXML 楽譜"
+info.file.ustx:
+  zh-TW: "OpenUtau 專案檔"
+  en: "OpenUtau project"
+  ja: "OpenUtau プロジェクト"
+info.file.svp:
+  zh-TW: "Synthesizer V 專案檔"
+  en: "Synthesizer V project"
+  ja: "Synthesizer V プロジェクト"
+info.file.vsqx:
+  zh-TW: "Vocaloid 專案檔"
+  en: "Vocaloid project"
+  ja: "Vocaloid プロジェクト"
+info.key_modulations:
+  zh-TW: "偵測到轉調區段：{value}"
+  en: "Detected key changes: {value}"
+  ja: "転調区間を検出：{value}"
 
 # Result summary (summary_md)
 badge.done:
@@ -164,3 +180,7 @@ summary.harmony_bleed:
   zh-TW: "- **疑似和聲混入主唱**：{value}"
   en: "- **Possible harmony bleed into lead**: {value}"
   ja: "- **メインへのハモリ混入の可能性**：{value}"
+summary.key_modulations:
+  zh-TW: "- **偵測到轉調**：{value}"
+  en: "- **Key changes**: {value}"
+  ja: "- **転調区間**：{value}"

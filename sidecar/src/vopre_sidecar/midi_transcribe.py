@@ -19,8 +19,9 @@ from basic_pitch.inference import predict as bp_predict
 from scipy.signal import butter, sosfiltfilt
 
 from .config import BP_MODEL_PATH, MODEL_DIR, clear_memory
+from .device_utils import resolve_onnx_providers
 from .game_engine import DEFAULT_GAME_MODEL_SIZE, GameExtractor, normalize_game_size
-from .vocal_postproc import note_in_intervals, refine_main_vocal_notes
+from .vocal_postproc import VocalNote, apply_quantization, note_in_intervals, refine_main_vocal_notes, scale_at_time
 
 ANALYSIS_SR = 16000
 
@@ -102,10 +103,36 @@ def _segment_rms(y, sr, start_t, end_t):
     return float(np.sqrt(np.mean(seg ** 2))) if len(seg) else 0.0
 
 
-def _write_midi(instruments, out_mid_path, midi_tempo):
+def _write_midi(instruments, out_mid_path, midi_tempo, lyrics=None):
     pm = pretty_midi.PrettyMIDI(initial_tempo=float(midi_tempo))
     pm.instruments.extend(instruments)
     pm.write(out_mid_path)
+    if lyrics:
+        import mido
+
+        mid = mido.MidiFile(out_mid_path, charset="utf8")
+        tr_idx = 1 if len(mid.tracks) > 1 else 0
+        track = mid.tracks[tr_idx]
+        tempo_us = mido.bpm2tempo(float(midi_tempo))
+        abs_msgs = []
+        abs_t = 0
+        for msg in track:
+            abs_t += msg.time
+            if msg.type != "end_of_track":
+                abs_msgs.append((abs_t, 1, msg))
+        for t_sec, text in lyrics:
+            if text:
+                tick = max(0, int(mido.second2tick(float(t_sec), mid.ticks_per_beat, tempo_us)))
+                abs_msgs.append((tick, 0, mido.MetaMessage("lyrics", text=str(text), time=0)))
+        abs_msgs.sort(key=lambda item: (item[0], item[1]))
+        new_tr = mido.MidiTrack()
+        last_t = 0
+        for t_val, _, msg in abs_msgs:
+            new_tr.append(msg.copy(time=max(0, t_val - last_t)))
+            last_t = t_val
+        new_tr.append(mido.MetaMessage("end_of_track", time=0))
+        mid.tracks[tr_idx] = new_tr
+        mid.save(out_mid_path)
 
 
 # ===========================================================================
@@ -116,6 +143,9 @@ def _get_game_extractor(model_size=DEFAULT_GAME_MODEL_SIZE, use_gpu=True):
     return GameExtractor(MODEL_DIR, use_gpu=use_gpu, model_size=model_size)
 
 
+SILENT_NOTE_RATIO = 0.01  # 比整首大聲處小 40 dB 以上視為沒在唱
+
+
 def transcribe_main_vocal(
     audio_path,
     out_mid_path,
@@ -123,18 +153,24 @@ def transcribe_main_vocal(
     backing_audio_path=None,
     use_gpu=True,
     scale_pitch_classes=None,
+    scale_segments=None,
     quantize_strength=0.0,
+    quantize_mode="smart",
     game_model_size=DEFAULT_GAME_MODEL_SIZE,
+    return_f0_curve=False,
+    lyric_options=None,
     step=None,
 ):
     """
-    主唱轉譜：前處理 -> GAME -> vocal_postproc 精煉 -> 輸出 MIDI。回傳「疑似混入和聲」的時間區段清單。
+    主唱轉譜：前處理 -> GAME -> vocal_postproc 精煉 ->（選配歌詞對齊與切分）-> 輸出 MIDI。
+    回傳「疑似混入和聲」的時間區段清單；return_f0_curve=True 時回傳 (清單, f0 曲線)。
     step：progress.StepProgress 或 None。前處理後到 5%，載入 GAME 模型後到 20%，
     逐段推論佔 20%~90%，精煉與輸出之後補滿。
     """
     game_step = step.sub(0.20, 0.90) if step is not None else None
     work_dir = tempfile.mkdtemp()
     overlap_warnings = []
+    f0_curve = None
     try:
         cleaned_wav = os.path.join(work_dir, "main_clean.wav")
         notes = []
@@ -149,34 +185,70 @@ def transcribe_main_vocal(
             backing_intervals = None
             if backing_audio_path and os.path.exists(backing_audio_path):
                 backing_intervals = get_active_backing_intervals(backing_audio_path, pad_sec=0.06)
-            notes, overlap_warnings = refine_main_vocal_notes(
+            # 若啟用歌詞對齊，先以未量化音符對齊音節並切分同音連唱，再統一進行節奏量化
+            use_lyrics = bool(lyric_options and getattr(lyric_options, "enabled", False))
+            notes, overlap_warnings, f0_curve = refine_main_vocal_notes(
                 notes,
                 cleaned_wav,
                 backing_active_intervals=backing_intervals,
                 use_gpu=use_gpu,
                 scale_pitch_classes=scale_pitch_classes,
+                scale_segments=scale_segments,
                 bpm=midi_tempo,
-                quantize_strength=quantize_strength,
+                quantize_strength=0.0 if use_lyrics else quantize_strength,
+                quantize_mode=quantize_mode,
+                return_f0_curve=True,
             )
 
         vocal_inst = pretty_midi.Instrument(program=0, name="Main_Vocal")
+        midi_lyrics = []
         if notes:
             # 力度：依每顆音的實際音量，對應到 48~124
             y, sr = librosa.load(cleaned_wav, sr=ANALYSIS_SR, mono=True)
             levels = [_segment_rms(y, sr, s, e) for s, e, _ in notes]
             loud_ref = max(float(np.percentile(levels, 98)), 1e-4)
+            v_notes = []
             for (start_t, end_t, pitch), level in zip(notes, levels):
+                if level < loud_ref * SILENT_NOTE_RATIO:  # 轉譜模型偶爾在靜音處生出假音
+                    continue
                 rel = float(np.clip(level / loud_ref, 0.0, 1.0))
-                vocal_inst.notes.append(pretty_midi.Note(
-                    velocity=int(np.clip(round(48.0 + (rel ** 0.65) * 76.0), 48, 124)),
-                    pitch=int(np.clip(round(pitch), 21, 108)),
-                    start=start_t,
-                    end=end_t,
-                ))
+                vel = int(np.clip(round(48.0 + (rel ** 0.65) * 76.0), 48, 124))
+                v_notes.append(VocalNote(start=start_t, end=end_t, pitch=int(np.clip(round(pitch), 21, 108)), velocity=vel))
 
-        _write_midi([vocal_inst], out_mid_path, midi_tempo)
+            if v_notes and lyric_options and getattr(lyric_options, "enabled", False):
+                from .lyric_pipeline import align_and_map_lyrics
+
+                v_notes, lyric_warnings = align_and_map_lyrics(
+                    cleaned_wav, v_notes, lyric_options, MODEL_DIR, use_gpu=use_gpu,
+                )
+                overlap_warnings.extend(lyric_warnings)
+                if quantize_strength and quantize_strength > 0 and midi_tempo and v_notes:
+                    q_tuples = apply_quantization(
+                        [(vn.start, vn.end, vn.pitch) for vn in v_notes],
+                        bpm=midi_tempo,
+                        quantize_strength=float(quantize_strength),
+                        quantize_mode=quantize_mode,
+                    )
+                    v_notes = [
+                        VocalNote(start=qs, end=qe, pitch=int(qp), velocity=vn.velocity, lyric=vn.lyric)
+                        for vn, (qs, qe, qp) in zip(v_notes, q_tuples)
+                    ]
+
+            for vn in v_notes:
+                vocal_inst.notes.append(pretty_midi.Note(
+                    velocity=vn.velocity,
+                    pitch=vn.pitch,
+                    start=vn.start,
+                    end=vn.end,
+                ))
+                if vn.lyric:
+                    midi_lyrics.append((vn.start, vn.lyric))
+
+        _write_midi([vocal_inst], out_mid_path, midi_tempo, lyrics=midi_lyrics)
         if step is not None:
             step(1.0)
+        if return_f0_curve:
+            return overlap_warnings, f0_curve
         return overlap_warnings
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
@@ -250,27 +322,31 @@ def _filter_semitone_clashes(notes):
     return [n for idx, n in enumerate(notes) if idx not in dropped]
 
 
-def _filter_out_of_scale_weak_notes(notes, scale_pitch_classes):
+def _filter_out_of_scale_weak_notes(notes, scale_pitch_classes, scale_segments=None):
     """
-    調性輔助過濾：只踢掉「不在歌曲調內、且明顯偏弱又短」的疑似分離殘留雜音；
+    調性輔助過濾：只踢掉「不在該段調內、且明顯偏弱又短」的疑似分離殘留雜音；
     夠大聲或夠長的真實經過音／借用和弦／轉調音全數保留。
     """
-    if not notes or not scale_pitch_classes:
+    if not notes or (not scale_pitch_classes and not scale_segments):
         return notes
-    scale_set = set(scale_pitch_classes)
     median_vel = float(np.median([n.velocity for n in notes]))
     weak_vel = max(52.0, 0.60 * median_vel)
     very_weak_vel = max(46.0, 0.48 * median_vel)
     kept = []
     for n in notes:
         dur = n.end - n.start
-        if (n.pitch % 12) not in scale_set and (
+        scale_set = scale_at_time(0.5 * (n.start + n.end), scale_pitch_classes, scale_segments)
+        if scale_set and (n.pitch % 12) not in scale_set and (
             (n.velocity < weak_vel and dur < 0.25)
             or (n.velocity < very_weak_vel and dur < 0.45)
         ):
             continue
         kept.append(n)
     return kept
+
+
+# 實測：移除疑似主唱漏音會連真正的和聲一起刪掉（LET ME BATTLE 召回 19→26 %），預設關閉
+REMOVE_MAIN_BLEED = False
 
 
 def _remove_main_vocal_bleed(notes, main_notes, backing_wav, main_wav):
@@ -362,50 +438,136 @@ def _merge_into_sections(intervals, max_gap_sec=1.0):
     return sections
 
 
+_POLY_HARMONICS = (12, 19, 24, 28, 31, 36)  # 估聲部數時排除的上方泛音半音差
+_POLY_HARM_VEL_RATIO = 0.60                  # 泛音力度低於基音此比例才不計入獨立聲部
+
+
+def _clean_polyphony_grid(notes, dt=0.02, tail_trim=0.10, max_trim_frac=0.60):
+    """
+    計算每個時間格的「乾淨同時發聲數」：
+    - 非對稱修剪音尾（最多 tail_trim、不超過音長 max_trim_frac），消掉殘響與連音換字拖尾，
+      同時保留短和弦的起音重疊
+    - 同時間格內若某音正好落在較強音的上方泛音（+12/+19/+24/+28/+31/+36）且力度低於其 60%，
+      僅在估計聲部數時不計入獨立聲部（不刪除 MIDI 裡的音符）
+    """
+    if not notes:
+        return np.zeros(1, dtype=np.int32)
+    grid_len = int(np.ceil(max(n.end for n in notes) / dt)) + 1
+    frames = [[] for _ in range(grid_len)]
+    for n in notes:
+        dur = n.end - n.start
+        trimmed_end = n.end - min(tail_trim, max_trim_frac * dur)
+        s_i = int(np.ceil(n.start / dt))
+        e_i = int(np.floor(trimmed_end / dt))
+        if e_i <= s_i and dur >= 0.05:
+            s_i = int(round(n.start / dt))
+            e_i = min(grid_len, s_i + 1)
+        for t in range(max(0, s_i), min(grid_len, e_i)):
+            frames[t].append((n.pitch, n.velocity))
+
+    poly = np.zeros(grid_len, dtype=np.int32)
+    for t, items in enumerate(frames):
+        if len(items) <= 1:
+            poly[t] = len(items)
+            continue
+        by_pitch = {}
+        for p, v in items:
+            if p not in by_pitch or v > by_pitch[p]:
+                by_pitch[p] = v
+        poly[t] = sum(
+            1 for p, v in by_pitch.items()
+            if not any((p - h) in by_pitch and v < _POLY_HARM_VEL_RATIO * by_pitch[p - h] for h in _POLY_HARMONICS)
+        )
+    return poly
+
+
 def estimate_backing_voice_count(notes, sections, stereo_wide=False):
     """
     估計和聲聲部數 (1~4)：
-    1. 只計算穩定重疊的同時發聲（每顆音頭尾各縮 30 ms，忽略換字瞬間的拖尾重疊）
-    2. 逐段落估計：段落內「同時 k 個音」佔該段有聲時間 >= 20% 且累計 >= 1 秒，該段就算 k 部；
-       全曲取各段最大值（只有副歌出現的三部和聲不會被整首平均掉）
-    3. 全曲層級：同時 k 個音佔全曲有聲時間 >= 12%，也算 k 部
+    1. 以乾淨同時發聲數計算（修剪音尾拖尾、排除上方弱泛音，避免單／雙聲部被誤膨脹）
+    2. 依聲部數遞減門檻（2/3/4 部同時被 Basic Pitch 抓到的機率隨遮蔽指數下降，
+       全曲門檻依序為 10% / 2.5% / 0.8%，最短累計 0.6 / 0.4 / 0.25 秒）
+    3. 局部 12 秒滑動視窗（步進 2 秒）：門檻 20% / 12% / 5%、累計 1.2 / 0.8 / 0.4 秒，
+       讓只有副歌才出現的多部和聲不會被整首長段落稀釋
     4. 判斷為 1 部、但和聲明顯比主唱寬且有少量雙音時，升為 2 部
     """
     if not notes:
         return 0
     dt = 0.02
-    grid_len = int(np.ceil(max(n.end for n in notes) / dt)) + 1
-    poly = np.zeros(grid_len, dtype=np.int32)
-    for n in notes:
-        s_i = int(np.ceil((n.start + 0.03) / dt))
-        e_i = int(np.floor((n.end - 0.03) / dt))
-        if e_i > s_i:
-            poly[max(0, s_i):min(grid_len, e_i)] += 1
-
-    def level_for(active, min_ratio):
-        level = 1
-        for k in (2, 3, 4):
-            k_frames = np.sum(active >= k)
-            if k_frames / len(active) >= min_ratio and k_frames * dt >= 1.0:
-                level = k
-        return level
-
+    poly = _clean_polyphony_grid(notes, dt=dt, tail_trim=0.10)
     all_active = poly[poly > 0]
     if len(all_active) == 0:
         return 1
-    estimate = level_for(all_active, 0.12)
 
-    for s, e in sections:
-        if e - s < 3.0:
-            continue
-        seg = poly[int(s / dt):int(e / dt)]
+    def level_for(active, ratios, min_secs):
+        level = 1
+        n_act = len(active)
+        for k, min_r, min_s in zip((2, 3, 4), ratios, min_secs):
+            k_frames = int(np.sum(active >= k))
+            if k_frames / n_act >= min_r and k_frames * dt >= min_s:
+                level = k
+        return level
+
+    estimate = level_for(all_active, (0.10, 0.025, 0.008), (0.60, 0.40, 0.25))
+
+    win = int(round(12.0 / dt))
+    step = int(round(2.0 / dt))
+    for i in range(0, max(1, len(poly) - win + 1), step):
+        seg = poly[i:i + win]
         seg_active = seg[seg > 0]
-        if len(seg_active) * dt >= 1.0:
-            estimate = max(estimate, level_for(seg_active, 0.20))
+        if len(seg_active) * dt >= 3.0:
+            estimate = max(estimate, level_for(seg_active, (0.20, 0.12, 0.05), (1.20, 0.80, 0.40)))
 
-    if estimate == 1 and stereo_wide and np.mean(all_active >= 2) >= 0.05:
+    if (
+        estimate == 1
+        and stereo_wide
+        and float(np.mean(all_active >= 2)) >= 0.05
+        and int(np.sum(all_active >= 2)) * dt >= 0.5
+    ):
         estimate = 2
     return estimate
+
+
+def estimate_section_voice_counts(notes, sections, max_voices):
+    """
+    逐段估聲部數，回傳 [(起, 迄, 聲部數)]。長段落切成約 4 秒一塊（切在音與音之間），
+    使用乾淨同時發聲數與隨聲部數遞減的門檻（2/3/4 部：10%/4%/1.5%，最短 0.25/0.16/0.08 秒）；
+    相鄰同數量的塊合併。
+    """
+    dt = 0.02
+    ordered = sorted(notes, key=lambda n: n.start)
+    poly_full = _clean_polyphony_grid(ordered, dt=dt, tail_trim=0.06)
+    chunks = []
+    for s, e in sections:
+        start, reach = s, s
+        for n in ordered:
+            if n.start < s or n.start >= e:
+                continue
+            if n.start - start >= 4.0 and n.start >= reach - 0.1:
+                chunks.append((start, n.start))
+                start = n.start
+            reach = max(reach, n.end)
+        chunks.append((start, max(e, reach)))
+
+    ratios = {2: 0.10, 3: 0.04, 4: 0.015}
+    min_secs = {2: 0.25, 3: 0.16, 4: 0.08}
+    counts = []
+    for s, e in chunks:
+        a = max(0, int(s / dt))
+        b = min(len(poly_full), max(a + 1, int(np.ceil(e / dt))))
+        seg = poly_full[a:b]
+        active = seg[seg > 0]
+        level = 1
+        if len(active):
+            for k in range(2, max_voices + 1):
+                frames = int(np.sum(active >= k))
+                if frames / len(active) >= ratios[k] and frames * dt >= min_secs[k]:
+                    level = k
+        if counts and counts[-1][2] == level and s - counts[-1][1] < 1.0:
+            counts[-1] = (counts[-1][0], e, level)
+        else:
+            counts.append((s, e, level))
+    return counts
 
 
 # ===========================================================================
@@ -469,6 +631,12 @@ def _is_sounding(voice_notes, at_time):
     return bool(voice_notes) and voice_notes[-1].end > at_time + LEGATO_OVERLAP_SEC
 
 
+BEAM_WIDTH = 200            # 同時保留幾種分法
+LANE_CONTEXT_NOTES = 24     # 判斷聲部音域時參考齊唱段落最近的幾顆音
+KEEP_ALL_NOTES = True       # 段落聲部不夠時借用其他空聲部，不丟音
+DROPPED_NOTE_PENALTY = 30.0  # 沒地方放而丟掉一個音的成本
+
+
 def _assignment_cost(voice_ids, group, voices, start, anchors, voice_pan, note_pans, use_pan):
     """
     把 group（已依音高由高到低排序）依序放進 voice_ids 的綜合成本：
@@ -502,39 +670,97 @@ def _assignment_cost(voice_ids, group, voices, start, anchors, voice_pan, note_p
     return cost
 
 
-def assign_notes_to_voices(notes, num_voices, note_pans=None, use_pan=False):
+def _choose_lanes(section_notes, k, voices, anchors, full_notes=None):
     """
-    依時間順序把音符分配到各聲部，Voice_1 固定是最高聲部、Voice_2 次高……
-    - 同時起音的一組音，依音高由高到低放進「空著的聲部」（保持上下順序），
-      在所有可能的放法中選音高跳動最小、擺位最連貫、交錯最少的
-    - 空的聲部不夠時，丟掉這組裡最弱最短的音，不去截斷正在唱的音
+    這一段只有 k 部：挑 k 個音域最接得上的聲部（保持高到低的順序）。
+    音域以時間上最近的「全部聲部齊唱」段落（前後都看）為準；沒有的話看各聲部上一顆音。
+    """
+    pitches = np.array([n.pitch for n in section_notes], dtype=float)
+    targets = [np.percentile(pitches, q) for q in (np.linspace(82.0, 18.0, k) if k > 1 else [50.0])]
+    home = [voices[v][-1].pitch if voices[v] else anchors[v] for v in range(len(voices))]
+    if full_notes:
+        now = float(np.mean([n.start for n in section_notes]))
+        for v, lane in enumerate(full_notes):
+            near = sorted(lane, key=lambda n: abs(n.start - now))[:LANE_CONTEXT_NOTES]
+            if near:
+                home[v] = float(np.median([n.pitch for n in near]))
+    return min(
+        combinations(range(len(voices)), k),
+        key=lambda vs: sum(abs(home[v] - t) + 0.01 * v for v, t in zip(vs, targets)),
+    )
+
+
+def assign_notes_to_voices(notes, num_voices, note_pans=None, use_pan=False, section_counts=None):
+    """
+    有部數較少的段落時分兩輪：第一輪分完，記下各聲部在齊唱段落的音域；第二輪照那個音域決定
+    少部段落該放哪幾軌。分配規則見 _search_voices。
+    """
+    full_notes = None
+    full = [(s, e) for s, e, k in section_counts or [] if k >= num_voices]
+    if full and len(full) < len(section_counts):
+        copies = [pretty_midi.Note(n.velocity, n.pitch, n.start, n.end) for n in notes]
+        pans = None if note_pans is None else {id(c): note_pans.get(id(n)) for c, n in zip(copies, notes)}
+        first = _search_voices(copies, num_voices, pans, use_pan, section_counts)
+        full_notes = [[n for n in lane if any(s <= n.start < e for s, e in full)] for lane in first]
+    return _search_voices(notes, num_voices, note_pans, use_pan, section_counts, full_notes)
+
+
+def _search_voices(notes, num_voices, note_pans, use_pan, section_counts, full_notes=None):
+    """
+    把音符分配到各聲部，Voice_1 固定是最高聲部、Voice_2 次高……
+    不是一個音定一個音：同時保留多種分法往後算（束搜尋），整體成本最低的那條才算數。
+    - 同時起音的一組音，依音高由高到低放進「空著的聲部」（保持上下順序）
+    - 成本看音高跳動、擺位連貫、交錯；空的聲部不夠時丟掉最弱最短的音，不截斷正在唱的音
+    - 有給 section_counts 時，只有 k 部的段落只用其中 k 個聲部，其餘留白
     """
     voices = [[] for _ in range(num_voices)]
     if not notes or num_voices <= 0:
         return voices
     anchors = _compute_register_anchors(notes, num_voices)
-    voice_pan = [None] * num_voices
+    pending = list(section_counts or [])
+    # 一種分法：(累計成本, 各聲部最後一顆音, 各聲部擺位, 目前可用聲部, 已放音符的鏈結串列)
+    beam = [(0.0, [[] for _ in range(num_voices)], [None] * num_voices, range(num_voices), None)]
 
     for group in _group_by_onset(notes):
         start = group[0].start
-        free = [v for v in range(num_voices) if not _is_sounding(voices[v], start)]
-        if len(group) > len(free):
-            group = sorted(group, key=lambda n: n.velocity * (n.end - n.start), reverse=True)[:len(free)]
-        if not group:
-            continue
-        group.sort(key=lambda n: -n.pitch)
-        best = min(
-            combinations(free, len(group)),
-            key=lambda vs: _assignment_cost(vs, group, voices, start, anchors, voice_pan, note_pans, use_pan),
-        )
-        for v, note in zip(best, group):
-            if voices[v] and voices[v][-1].end > note.start:  # 連音換字：修掉前一顆的尾巴
-                voices[v][-1].end = max(voices[v][-1].start + 0.03, note.start)
-            voices[v].append(note)
-            if note_pans is not None:
-                n_pan = note_pans.get(id(note))
-                if n_pan is not None:
-                    voice_pan[v] = n_pan if voice_pan[v] is None else (0.35 * n_pan + 0.65 * voice_pan[v])
+        while pending and start >= pending[0][0] - ONSET_GROUP_SEC:
+            s, e, k = pending.pop(0)
+            inside = [n for n in notes if s - ONSET_GROUP_SEC <= n.start < e]
+            if inside:
+                beam = [(c, tails, pan, _choose_lanes(inside, min(k, num_voices), tails, anchors, full_notes), path)
+                        for c, tails, pan, _, path in beam]
+        strongest = sorted(group, key=lambda n: n.velocity * (n.end - n.start), reverse=True)
+        candidates = {}
+        for cost, tails, pan, lanes, path in beam:
+            free = [v for v in lanes if not _is_sounding(tails[v], start)]
+            if KEEP_ALL_NOTES and len(free) < len(group):
+                # 段落的聲部數估少了：借用其他空著的聲部，而不是把音丟掉
+                free += [v for v in range(num_voices) if v not in lanes and not _is_sounding(tails[v], start)]
+                free.sort()
+            chosen = sorted(strongest[:len(free)], key=lambda n: -n.pitch)
+            cost += DROPPED_NOTE_PENALTY * (len(group) - len(chosen))
+            for vs in combinations(free, len(chosen)):
+                total = cost + _assignment_cost(vs, chosen, tails, start, anchors, pan, note_pans, use_pan)
+                new_tails, new_pan, new_path = list(tails), list(pan), path
+                for v, note in zip(vs, chosen):
+                    new_tails[v] = [note]
+                    new_path = (v, note, new_path)
+                    n_pan = None if note_pans is None else note_pans.get(id(note))
+                    if n_pan is not None:
+                        new_pan[v] = n_pan if new_pan[v] is None else (0.35 * n_pan + 0.65 * new_pan[v])
+                key = (tuple(id(x[0]) if x else 0 for x in new_tails), tuple(lanes))
+                if key not in candidates or total < candidates[key][0]:
+                    candidates[key] = (total, new_tails, new_pan, lanes, new_path)
+        beam = sorted(candidates.values(), key=lambda h: h[0])[:BEAM_WIDTH]
+
+    path, placed = beam[0][4], []
+    while path:
+        placed.append(path[:2])
+        path = path[2]
+    for v, note in reversed(placed):
+        if voices[v] and voices[v][-1].end > note.start:  # 連音換字：修掉前一顆的尾巴
+            voices[v][-1].end = max(voices[v][-1].start + 0.03, note.start)
+        voices[v].append(note)
     return voices
 
 
@@ -546,10 +772,42 @@ BP_BACKING_FRAME_THRESHOLD = 0.25
 STEREO_SPLIT_MIN_WIDTH = 0.15  # Side/Mid >= 此值才把 L/R 分開辨識，純雙單聲道只跑一次
 
 
-def _run_basic_pitch_notes(cleaned_wav, active_intervals, midi_tempo, min_duration_sec):
+_BP_MODEL_CACHE = {}
+
+
+def _get_basic_pitch_model(use_gpu=True):
+    """建立並快取 Basic Pitch ONNX Model，依裝置自動套用 CUDA / DirectML / CPU Provider。"""
+    import onnxruntime as ort
+    from basic_pitch.inference import Model as BasicPitchModel
+
+    providers = resolve_onnx_providers(use_gpu=use_gpu)
+    key = tuple(
+        (p[0], tuple(sorted(p[1].items()))) if isinstance(p, tuple) else str(p)
+        for p in providers
+    )
+    cached = _BP_MODEL_CACHE.get(key)
+    if cached is not None:
+        return cached
+
+    model_path = str(BP_MODEL_PATH)
+    if model_path.endswith(".onnx") and os.path.isfile(model_path):
+        sess_opts = ort.SessionOptions()
+        sess_opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        sess_opts.enable_mem_pattern = False
+        sess_opts.enable_cpu_mem_arena = False
+        bp_model = BasicPitchModel.__new__(BasicPitchModel)
+        bp_model.model_type = BasicPitchModel.MODEL_TYPES.ONNX
+        bp_model.model = ort.InferenceSession(model_path, sess_options=sess_opts, providers=providers)
+    else:
+        bp_model = BasicPitchModel(model_path)
+    _BP_MODEL_CACHE[key] = bp_model
+    return bp_model
+
+
+def _run_basic_pitch_notes(cleaned_wav, active_intervals, midi_tempo, min_duration_sec, use_gpu=True):
     _, _, note_events = bp_predict(
         cleaned_wav,
-        model_or_model_path=BP_MODEL_PATH,
+        model_or_model_path=_get_basic_pitch_model(use_gpu=use_gpu),
         onset_threshold=BP_BACKING_ONSET_THRESHOLD,
         frame_threshold=BP_BACKING_FRAME_THRESHOLD,
         minimum_note_length=max(min_duration_sec * 1000.0, 40.0),
@@ -596,6 +854,10 @@ def transcribe_backing_vocal(
     main_mid_path=None,
     min_duration_sec=0.07,
     scale_pitch_classes=None,
+    scale_segments=None,
+    quantize_strength=0.0,
+    quantize_mode="smart",
+    use_gpu=True,
 ):
     """和聲多聲部轉譜，回傳實際輸出的聲部數（0 = 關閉或無和聲）。"""
     work_dir = tempfile.mkdtemp()
@@ -620,10 +882,10 @@ def transcribe_backing_vocal(
                 ch_clean = os.path.join(work_dir, f"backing_ch{ch}_clean.wav")
                 sf.write(ch_raw, y_st[:, ch], sr_st, subtype="FLOAT")
                 if preprocess_vocal_for_midi(ch_raw, ch_clean):
-                    notes.extend(_run_basic_pitch_notes(ch_clean, active_intervals, midi_tempo, min_duration_sec))
+                    notes.extend(_run_basic_pitch_notes(ch_clean, active_intervals, midi_tempo, min_duration_sec, use_gpu=use_gpu))
             notes = _merge_duplicate_notes(notes)
         else:
-            notes = _run_basic_pitch_notes(cleaned_wav, active_intervals, midi_tempo, min_duration_sec)
+            notes = _run_basic_pitch_notes(cleaned_wav, active_intervals, midi_tempo, min_duration_sec, use_gpu=use_gpu)
 
         # 2. 過濾：泛音／次諧波假音、±1 半音抖音殘影、主唱漏音、調外極弱雜音
         notes = _filter_harmonic_ghosts(notes)
@@ -635,10 +897,10 @@ def transcribe_backing_vocal(
                 (n for inst in pretty_midi.PrettyMIDI(main_mid_path).instruments for n in inst.notes),
                 key=lambda n: n.start,
             )
-        if main_audio_path:
+        if main_audio_path and REMOVE_MAIN_BLEED:
             notes = _remove_main_vocal_bleed(notes, main_notes, audio_path, main_audio_path)
-        if scale_pitch_classes:
-            notes = _filter_out_of_scale_weak_notes(notes, scale_pitch_classes)
+        if scale_pitch_classes or scale_segments:
+            notes = _filter_out_of_scale_weak_notes(notes, scale_pitch_classes, scale_segments=scale_segments)
 
         # 3. 決定聲部數
         stereo_wide = _backing_is_wider_than_main(audio_path, notes, main_audio_path, main_notes)
@@ -652,12 +914,30 @@ def transcribe_backing_vocal(
 
         # 4. 拆軌輸出（立體聲和聲一併納入 L/R 擺位連續性）
         note_pans = _compute_note_pans(audio_path, notes) if (use_stereo and num_voices > 1) else None
+        # 自動模式下各段聲部數不同：兩部的段落不硬拆成全曲最多的四部
+        section_counts = (
+            estimate_section_voice_counts(notes, _merge_into_sections(active_intervals), num_voices)
+            if auto_voices and num_voices > 1 else None
+        )
         tracks = []
         for idx, voice_notes in enumerate(
-            assign_notes_to_voices(notes, num_voices, note_pans=note_pans, use_pan=bool(stereo_wide or use_stereo))
+            assign_notes_to_voices(notes, num_voices, note_pans=note_pans, use_pan=bool(stereo_wide or use_stereo),
+                                   section_counts=section_counts)
         ):
+            ordered_voice = sorted(voice_notes, key=lambda n: n.start)
+            if quantize_strength and quantize_strength > 0 and midi_tempo and ordered_voice:
+                q_tuples = apply_quantization(
+                    [(n.start, n.end, n.pitch) for n in ordered_voice],
+                    bpm=midi_tempo,
+                    quantize_strength=float(quantize_strength),
+                    quantize_mode=quantize_mode,
+                )
+                ordered_voice = [
+                    pretty_midi.Note(velocity=n.velocity, pitch=int(p), start=s, end=e)
+                    for n, (s, e, p) in zip(ordered_voice, q_tuples)
+                ]
             track = pretty_midi.Instrument(program=0, name=f"Backing_Voice_{idx + 1}")
-            track.notes = sorted(voice_notes, key=lambda n: n.start)
+            track.notes = ordered_voice
             tracks.append(track)
         _write_midi(tracks, out_mid_path, midi_tempo)
         return num_voices
