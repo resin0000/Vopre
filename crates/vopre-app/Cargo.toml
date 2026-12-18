@@ -1,0 +1,29 @@
+[package]
+name = "vopre-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Vopre desktop app (gpui-kit)"
+
+[[bin]]
+name = "vopre"
+path = "src/main.rs"
+
+[dependencies]
+env_logger = "0.11"
+flume = "0.12.0"
+gpui-kit = "1.0.0"
+log = "0.4.35"
+open = "5.4.5"
+rust-i18n = "4.2"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sys-locale = "0.3.2"
+toml = "0.9"
+vopre-env = { version = "0.1.0", path = "../vopre-env" }
+vopre-protocol = { version = "0.1.0", path = "../vopre-protocol" }
+vopre-sidecar = { version = "0.1.0", path = "../vopre-sidecar" }
+
+[dev-dependencies]
+serde_yaml = "0.9"

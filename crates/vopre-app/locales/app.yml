@@ -1,0 +1,608 @@
+# UI text of the Vopre app (rust-i18n, format version 2: every locale under each key).
+# Placeholders look like %{name}. The rotating progress lines are in progress.yml.
+_version: 2
+
+app:
+  tagline:
+    en: "Vocal stems and vocal MIDI for cover songs"
+    zh-TW: "翻唱製作用人聲分軌與人聲 MIDI"
+    ja: "カバー制作向けボーカル分離とボーカル MIDI"
+  language:
+    en: "Language"
+    zh-TW: "語言"
+    ja: "言語"
+  dark_mode:
+    en: "Dark mode"
+    zh-TW: "深色模式"
+    ja: "ダークモード"
+  light_mode:
+    en: "Light mode"
+    zh-TW: "淺色模式"
+    ja: "ライトモード"
+  engine_stopped:
+    en: "The processing engine stopped unexpectedly."
+    zh-TW: "處理引擎意外停止了。"
+    ja: "処理エンジンが予期せず停止しました。"
+  restart_engine:
+    en: "Restart engine"
+    zh-TW: "重新啟動引擎"
+    ja: "エンジンを再起動"
+
+common:
+  cancel:
+    en: "Cancel"
+    zh-TW: "取消"
+    ja: "キャンセル"
+  cancelling:
+    en: "Cancelling…"
+    zh-TW: "正在取消…"
+    ja: "キャンセル中…"
+  retry:
+    en: "Retry"
+    zh-TW: "重試"
+    ja: "再試行"
+  open_log:
+    en: "Open log"
+    zh-TW: "開啟記錄檔"
+    ja: "ログを開く"
+
+device:
+  cuda:
+    en: "GPU · %{name}"
+    zh-TW: "GPU 加速中 · %{name}"
+    ja: "GPU 使用中 · %{name}"
+  cpu_build:
+    en: "CPU version (a 3-minute song takes 6+ min)"
+    zh-TW: "CPU 版（3 分鐘的歌約需 6 分鐘以上）"
+    ja: "CPU 版（3分の曲で6分以上）"
+  no_gpu:
+    en: "No GPU found, using CPU (update the NVIDIA driver)"
+    zh-TW: "偵測不到顯示卡，改用 CPU（請更新 NVIDIA 驅動程式）"
+    ja: "GPU が見つからないため CPU を使用（NVIDIA ドライバーを更新してください）"
+  unknown:
+    en: "Device unknown"
+    zh-TW: "無法判斷運算裝置"
+    ja: "デバイス不明"
+
+download:
+  amount:
+    en: "%{done} of %{total} · %{percent}%"
+    zh-TW: "%{done} / %{total} · %{percent}%"
+    ja: "%{done} / %{total} · %{percent}%"
+
+first_run:
+  title:
+    en: "Choose where Vopre keeps its files"
+    zh-TW: "選擇 Vopre 存放檔案的位置"
+    ja: "Vopre のファイルを置く場所を選んでください"
+  body:
+    en: "Everything Vopre needs goes into this one folder: the Python runtime, the AI models and your processed songs. Plan for about 10 GB. Nothing else on your computer is changed."
+    zh-TW: "Vopre 需要的所有東西都放在這個資料夾裡：Python 執行環境、AI 模型和處理過的歌曲，請預留約 10 GB。不會更動電腦上的其他地方。"
+    ja: "Vopre に必要なものはすべてこのフォルダーに入ります（Python 実行環境、AI モデル、処理済みの曲）。約 10 GB を見込んでください。パソコンのほかの場所は変更しません。"
+  folder_label:
+    en: "Data folder"
+    zh-TW: "資料夾"
+    ja: "データフォルダー"
+  browse:
+    en: "Browse…"
+    zh-TW: "瀏覽…"
+    ja: "参照…"
+  pick_prompt:
+    en: "Choose the data folder"
+    zh-TW: "選擇資料夾"
+    ja: "データフォルダーを選択"
+  continue:
+    en: "Continue"
+    zh-TW: "繼續"
+    ja: "続ける"
+  cannot_use:
+    en: "This folder can't be used: %{error}"
+    zh-TW: "無法使用這個資料夾：%{error}"
+    ja: "このフォルダーは使えません：%{error}"
+  check:
+    blank:
+      en: "Enter a folder."
+      zh-TW: "請輸入資料夾位置。"
+      ja: "フォルダーを入力してください。"
+    not_absolute:
+      en: "Enter a full path, such as C:\\Vopre."
+      zh-TW: "請輸入完整路徑，例如 C:\\Vopre。"
+      ja: "C:\\Vopre のような完全なパスを入力してください。"
+    is_file:
+      en: "This is a file, not a folder."
+      zh-TW: "這是檔案，不是資料夾。"
+      ja: "これはファイルで、フォルダーではありません。"
+    not_empty:
+      en: "This folder already has other files. Vopre will add its own next to them; a new, empty folder is tidier."
+      zh-TW: "這個資料夾裡已經有其他檔案，Vopre 會把自己的檔案放在旁邊；用一個新的空資料夾會比較整齊。"
+      ja: "このフォルダーにはほかのファイルがあります。Vopre はその横に自分のファイルを置きます。新しい空のフォルダーのほうが整理しやすいです。"
+    existing:
+      en: "This is an existing Vopre folder; its environment, models and songs will be reused."
+      zh-TW: "這是既有的 Vopre 資料夾，會沿用裡面的環境、模型和歌曲。"
+      ja: "既存の Vopre フォルダーです。中の環境・モデル・曲をそのまま使います。"
+    new:
+      en: "The folder will be created if needed."
+      zh-TW: "需要時會自動建立這個資料夾。"
+      ja: "必要ならフォルダーを作成します。"
+
+setup:
+  title:
+    en: "Data folder: %{folder}"
+    zh-TW: "資料夾：%{folder}"
+    ja: "データフォルダー：%{folder}"
+  environment:
+    title:
+      en: "Setting up the Python environment"
+      zh-TW: "正在準備 Python 執行環境"
+      ja: "Python 実行環境を準備しています"
+    body:
+      en: "The first time, this downloads a few GB and can take a while. Later starts skip it."
+      zh-TW: "第一次需要下載數 GB，可能要等一段時間；之後啟動會直接略過。"
+      ja: "初回は数 GB をダウンロードするため時間がかかります。次回からは省略されます。"
+  starting:
+    title:
+      en: "Starting the engine…"
+      zh-TW: "正在啟動引擎…"
+      ja: "エンジンを起動しています…"
+    body:
+      en: "Loading the AI libraries usually takes a few seconds."
+      zh-TW: "載入 AI 函式庫通常需要幾秒鐘。"
+      ja: "AI ライブラリの読み込みには通常数秒かかります。"
+  models:
+    title:
+      en: "Download the AI models"
+      zh-TW: "下載 AI 模型"
+      ja: "AI モデルのダウンロード"
+    body:
+      en: "The models for the default settings (fast separation, standard transcription) aren't downloaded yet. That's about %{size}."
+      zh-TW: "預設設定（快速分軌、標準主唱辨識）所需的模型還沒下載，大約 %{size}。"
+      ja: "既定の設定（高速分離・標準の認識）に必要なモデルがまだありません。約 %{size} です。"
+    download:
+      en: "Download (%{size})"
+      zh-TW: "下載（%{size}）"
+      ja: "ダウンロード（%{size}）"
+    later:
+      en: "Later"
+      zh-TW: "稍後再說"
+      ja: "後で"
+  downloading:
+    title:
+      en: "Downloading the AI models"
+      zh-TW: "正在下載 AI 模型"
+      ja: "AI モデルをダウンロードしています"
+    body:
+      en: "%{count} models. You can cancel and continue later; finished files are kept."
+      zh-TW: "共 %{count} 個模型。可以先取消，之後再繼續；已下載完的檔案會保留。"
+      ja: "モデル %{count} 個。キャンセルして後で続けられます。完了したファイルは残ります。"
+  failed:
+    environment:
+      en: "Setting up the Python environment failed"
+      zh-TW: "Python 執行環境準備失敗"
+      ja: "Python 実行環境の準備に失敗しました"
+    engine:
+      en: "The engine didn't start"
+      zh-TW: "引擎無法啟動"
+      ja: "エンジンを起動できませんでした"
+    models:
+      en: "Downloading the models failed"
+      zh-TW: "模型下載失敗"
+      ja: "モデルのダウンロードに失敗しました"
+  see_log:
+    en: "Details: %{path}"
+    zh-TW: "詳細記錄：%{path}"
+    ja: "詳細：%{path}"
+  cancelled:
+    title:
+      en: "Setup cancelled"
+      zh-TW: "已取消準備"
+      ja: "準備をキャンセルしました"
+    body:
+      en: "What was already downloaded is kept. Retry to continue where it stopped."
+      zh-TW: "已下載的部分會保留，按重試即可從中斷處繼續。"
+      ja: "ダウンロード済みの分は残っています。再試行すると続きから再開します。"
+  change_folder:
+    en: "Change folder…"
+    zh-TW: "更換資料夾…"
+    ja: "フォルダーを変更…"
+  show_details:
+    en: "Show details"
+    zh-TW: "顯示詳細資訊"
+    ja: "詳細を表示"
+  hide_details:
+    en: "Hide details"
+    zh-TW: "隱藏詳細資訊"
+    ja: "詳細を隠す"
+  log_empty:
+    en: "Nothing yet."
+    zh-TW: "目前還沒有內容。"
+    ja: "まだ何もありません。"
+
+stage:
+  probe_source:
+    en: "Reading the source"
+    zh-TW: "讀取來源"
+    ja: "読み込み"
+  prepare_audio:
+    en: "Preparing the audio"
+    zh-TW: "準備音訊"
+    ja: "音声の準備"
+  sep_vocals:
+    en: "Separating vocals and instrumental"
+    zh-TW: "分離人聲與伴奏"
+    ja: "ボーカルと伴奏の分離"
+  sep_karaoke:
+    en: "Splitting lead and harmony"
+    zh-TW: "分開主唱與和聲"
+    ja: "メインとハモリの分離"
+  dereverb:
+    en: "Removing reverb"
+    zh-TW: "人聲去混響"
+    ja: "リバーブ除去"
+  beat_grid:
+    en: "Finding the beats"
+    zh-TW: "偵測拍點"
+    ja: "拍の検出"
+  analyze_key:
+    en: "Finding the key"
+    zh-TW: "分析調性"
+    ja: "キーの解析"
+  pad_stems:
+    en: "Aligning stems to the grid"
+    zh-TW: "分軌對齊格線"
+    ja: "グリッドへの位置合わせ"
+  main_midi:
+    en: "Lead vocal → MIDI"
+    zh-TW: "主唱轉譜"
+    ja: "メインボーカル → MIDI"
+  backing_midi:
+    en: "Harmony → MIDI"
+    zh-TW: "和聲轉譜"
+    ja: "ハモリ → MIDI"
+  pack_zip:
+    en: "Exporting and packing"
+    zh-TW: "匯出與打包"
+    ja: "書き出しとパック"
+  unknown:
+    en: "Working"
+    zh-TW: "處理中"
+    ja: "処理中"
+
+job:
+  source:
+    title:
+      en: "Source"
+      zh-TW: "來源"
+      ja: "ソース"
+    file:
+      en: "Audio file"
+      zh-TW: "本機音檔"
+      ja: "音声ファイル"
+    url:
+      en: "YouTube link"
+      zh-TW: "YouTube 連結"
+      ja: "YouTube のリンク"
+    song:
+      en: "Processed song"
+      zh-TW: "已處理的歌曲"
+      ja: "処理済みの曲"
+    no_file:
+      en: "No file chosen"
+      zh-TW: "尚未選擇音檔"
+      ja: "ファイルが選択されていません"
+    choose:
+      en: "Choose…"
+      zh-TW: "選擇…"
+      ja: "選択…"
+    choose_prompt:
+      en: "Choose an audio file (WAV, FLAC or MP3)"
+      zh-TW: "選擇音檔（WAV、FLAC 或 MP3）"
+      ja: "音声ファイルを選択（WAV・FLAC・MP3）"
+    file_hint:
+      en: "WAV, FLAC or MP3"
+      zh-TW: "支援 WAV、FLAC、MP3"
+      ja: "WAV・FLAC・MP3 に対応"
+    url_hint:
+      en: "The audio is downloaded, then processed"
+      zh-TW: "會先下載音訊再處理"
+      ja: "音声をダウンロードしてから処理します"
+    song_hint:
+      en: "Keeps the stems and redoes only the MIDI"
+      zh-TW: "不重新分軌，只重做 MIDI"
+      ja: "分離はそのまま、MIDI だけ作り直します"
+    unsupported:
+      en: "Only WAV, FLAC and MP3 files are supported."
+      zh-TW: "只支援 WAV、FLAC 和 MP3 檔案。"
+      ja: "対応しているのは WAV・FLAC・MP3 だけです。"
+    file_gone:
+      en: "The chosen file no longer exists. Choose it again."
+      zh-TW: "選擇的檔案已經不存在，請重新選擇。"
+      ja: "選択したファイルが見つかりません。もう一度選んでください。"
+    need_file:
+      en: "Choose an audio file first."
+      zh-TW: "請先選擇音檔。"
+      ja: "先に音声ファイルを選んでください。"
+    need_url:
+      en: "Paste a YouTube link first."
+      zh-TW: "請先貼上 YouTube 連結。"
+      ja: "先に YouTube のリンクを貼り付けてください。"
+    bad_url:
+      en: "That doesn't look like a link. It should start with https://"
+      zh-TW: "這看起來不是連結，應該以 https:// 開頭。"
+      ja: "リンクではないようです。https:// で始まる必要があります。"
+    need_song:
+      en: "Choose a processed song first."
+      zh-TW: "請先選擇一首已處理的歌曲。"
+      ja: "先に処理済みの曲を選んでください。"
+  songs:
+    loading:
+      en: "Loading songs…"
+      zh-TW: "正在載入歌曲…"
+      ja: "曲を読み込んでいます…"
+    failed:
+      en: "Couldn't load the songs: %{error}"
+      zh-TW: "無法載入歌曲：%{error}"
+      ja: "曲を読み込めませんでした：%{error}"
+    empty:
+      en: "No processed songs yet"
+      zh-TW: "還沒有處理過的歌曲"
+      ja: "処理済みの曲はまだありません"
+    choose:
+      en: "Choose a song"
+      zh-TW: "選擇曲目"
+      ja: "曲を選択"
+    refresh:
+      en: "Refresh"
+      zh-TW: "重新整理"
+      ja: "更新"
+  sep:
+    title:
+      en: "Separation quality"
+      zh-TW: "分軌品質"
+      ja: "分離の品質"
+    fast:
+      en: "Fast"
+      zh-TW: "快速"
+      ja: "高速"
+    fast_hint:
+      en: "Plenty if you only need the instrumental"
+      zh-TW: "速度快，只要伴奏的話很夠用"
+      ja: "伴奏だけならこれで十分"
+    quality:
+      en: "High quality"
+      zh-TW: "高品質"
+      ja: "高品質"
+    quality_hint:
+      en: "Cleaner harmony; takes over twice as long"
+      zh-TW: "和聲分得比較乾淨，時間約 2 倍多"
+      ja: "ハモリがよりきれいに。時間は 2 倍強"
+  game:
+    title:
+      en: "Lead vocal transcription"
+      zh-TW: "主唱辨識"
+      ja: "メインボーカルの認識"
+    small:
+      en: "Standard"
+      zh-TW: "標準"
+      ja: "標準"
+    small_hint:
+      en: "Fast and good for most songs"
+      zh-TW: "速度快，大多數歌曲都適用"
+      ja: "高速で、ほとんどの曲に十分"
+    medium:
+      en: "Precise"
+      zh-TW: "精細"
+      ja: "精密"
+    medium_hint:
+      en: "More accurate notes, a bit slower"
+      zh-TW: "音符更準確，稍微慢一些"
+      ja: "音符がより正確。少し遅め"
+    large:
+      en: "Most precise"
+      zh-TW: "最精細"
+      ja: "最高精度"
+    large_hint:
+      en: "Best accuracy, slowest"
+      zh-TW: "最準確，也最慢"
+      ja: "最も正確。最も遅い"
+  needs_download:
+    en: "Download · %{size}"
+    zh-TW: "需下載 · %{size}"
+    ja: "要ダウンロード · %{size}"
+  midi:
+    title:
+      en: "Vocal MIDI"
+      zh-TW: "人聲 MIDI 設定"
+      ja: "ボーカル MIDI 設定"
+  harmony:
+    auto:
+      en: "Detect harmony parts automatically"
+      zh-TW: "自動判斷和聲聲部"
+      ja: "ハモリのパート数を自動判定"
+    voices:
+      en: "Harmony parts"
+      zh-TW: "和聲聲部"
+      ja: "ハモリのパート数"
+    auto_value:
+      en: "Auto"
+      zh-TW: "自動"
+      ja: "自動"
+  bpm:
+    label:
+      en: "BPM"
+      zh-TW: "BPM"
+      ja: "BPM"
+    hint:
+      en: "0 = detect"
+      zh-TW: "0 = 自動偵測"
+      ja: "0 = 自動"
+  quantize:
+    label:
+      en: "Quantize"
+      zh-TW: "節奏對齊"
+      ja: "クオンタイズ"
+    "off":
+      en: "Off"
+      zh-TW: "關閉"
+      ja: "オフ"
+  export:
+    title:
+      en: "Export formats"
+      zh-TW: "匯出格式"
+      ja: "書き出し形式"
+    dawproject:
+      en: "DAW project (.dawproject)"
+      zh-TW: "DAW 專案檔 (.dawproject)"
+      ja: "DAW プロジェクト (.dawproject)"
+    rpp:
+      en: "REAPER project (.rpp)"
+      zh-TW: "REAPER 專案檔 (.rpp)"
+      ja: "REAPER プロジェクト (.rpp)"
+    musicxml:
+      en: "MusicXML score (.musicxml)"
+      zh-TW: "MusicXML 樂譜 (.musicxml)"
+      ja: "MusicXML 楽譜 (.musicxml)"
+    hint:
+      en: "Optional: stems and MIDI are always exported"
+      zh-TW: "不勾選也可以：仍會輸出分軌音檔與 MIDI"
+      ja: "選ばなくても OK：ステムと MIDI は常に書き出されます"
+  reuse_stems:
+    en: "Reuse stems from an earlier run of the same song"
+    zh-TW: "沿用上次的分軌"
+    ja: "前回の分離結果を使う"
+  start:
+    en: "Start"
+    zh-TW: "開始處理"
+    ja: "処理を開始"
+  start_redo:
+    en: "Redo MIDI"
+    zh-TW: "只重做 MIDI"
+    ja: "MIDI だけ作り直す"
+  start_shortcut:
+    en: "to start"
+    zh-TW: "開始"
+    ja: "で開始"
+  download_first:
+    en: "About %{size} of models will be downloaded first."
+    zh-TW: "開始前會先下載約 %{size} 的模型。"
+    ja: "開始前に約 %{size} のモデルをダウンロードします。"
+  idle:
+    title:
+      en: "Nothing processed yet"
+      zh-TW: "尚未處理歌曲"
+      ja: "まだ曲を処理していません"
+    body:
+      en: "Choose an audio file or paste a YouTube link, then press Start."
+      zh-TW: "選擇音檔或貼上 YouTube 連結，再按「開始處理」。"
+      ja: "音声ファイルを選ぶか YouTube のリンクを貼り付けて、「処理を開始」を押してください。"
+  preparing:
+    en: "Preparing…"
+    zh-TW: "正在準備…"
+    ja: "準備しています…"
+  elapsed:
+    en: "Elapsed %{time}"
+    zh-TW: "已經過 %{time}"
+    ja: "経過 %{time}"
+  cancelling_note:
+    en: "Stops after the current step"
+    zh-TW: "將在目前步驟完成後停止"
+    ja: "現在の工程が終わると停止します"
+  downloading:
+    title:
+      en: "Downloading models"
+      zh-TW: "正在下載模型"
+      ja: "モデルをダウンロードしています"
+    body:
+      en: "These options need %{count} more models (about %{size}). Processing starts right after."
+      zh-TW: "這組設定還需要 %{count} 個模型（約 %{size}），下載完會直接開始處理。"
+      ja: "この設定にはあと %{count} 個のモデル（約 %{size}）が必要です。終わるとすぐ処理を始めます。"
+  download_failed:
+    en: "Downloading the models failed. Check your internet connection and try again."
+    zh-TW: "模型下載失敗，請確認網路連線後重試。"
+    ja: "モデルのダウンロードに失敗しました。ネット接続を確認して再試行してください。"
+  models_missing:
+    en: "Some models are missing and couldn't be identified. Restart the app and try again."
+    zh-TW: "缺少部分模型且無法辨識是哪些，請重新啟動程式後再試。"
+    ja: "一部のモデルが見つからず、特定できませんでした。アプリを再起動してもう一度お試しください。"
+  busy:
+    en: "Another task is already running."
+    zh-TW: "目前已有處理流程執行中。"
+    ja: "別の処理を実行中です。"
+  engine_exited:
+    en: "The processing engine stopped while working."
+    zh-TW: "處理引擎在處理途中停止了。"
+    ja: "処理エンジンが処理中に停止しました。"
+  cancelled:
+    title:
+      en: "Cancelled"
+      zh-TW: "已取消處理"
+      ja: "キャンセルしました"
+    after:
+      en: "Stopped during “%{step}”. No pack was created; finished stems are kept in the cache."
+      zh-TW: "已於「%{step}」步驟停止；未產生素材包，已完成的分軌快取會保留。"
+      ja: "「%{step}」で停止しました。素材パックは作成していません。分離済みのデータは保存されます。"
+    before:
+      en: "Stopped before processing started."
+      zh-TW: "在開始處理前就停止了。"
+      ja: "処理を始める前に停止しました。"
+    download:
+      en: "The model download stopped before processing started. Press Start to resume it."
+      zh-TW: "模型下載已停止，尚未開始處理。按「開始處理」可接著下載。"
+      ja: "モデルのダウンロードを止めました。処理はまだ始めていません。「処理を開始」で再開できます。"
+  failed:
+    title:
+      en: "Processing failed"
+      zh-TW: "處理發生錯誤"
+      ja: "処理中にエラーが発生しました"
+    show_detail:
+      en: "Show details"
+      zh-TW: "顯示詳細資訊"
+      ja: "詳細を表示"
+    hide_detail:
+      en: "Hide details"
+      zh-TW: "隱藏詳細資訊"
+      ja: "詳細を隠す"
+  done:
+    title:
+      en: "Done"
+      zh-TW: "處理完成"
+      ja: "完了しました"
+    took:
+      en: "in %{time}"
+      zh-TW: "耗時 %{time}"
+      ja: "所要 %{time}"
+    reused:
+      en: "Reused stems"
+      zh-TW: "沿用分離快取"
+      ja: "分離データを再利用"
+    bpm:
+      en: "BPM"
+      zh-TW: "BPM"
+      ja: "BPM"
+    key:
+      en: "Key"
+      zh-TW: "調性"
+      ja: "キー"
+    harmony:
+      en: "Harmony parts"
+      zh-TW: "和聲聲部"
+      ja: "ハモリ"
+    no_harmony:
+      en: "None"
+      zh-TW: "無"
+      ja: "なし"
+    lead_in:
+      en: "Lead-in silence"
+      zh-TW: "前置對齊空白"
+      ja: "冒頭の無音"
+    open_folder:
+      en: "Open song folder"
+      zh-TW: "開啟歌曲資料夾"
+      ja: "曲のフォルダーを開く"
+    show_zip:
+      en: "Show the pack (.zip)"
+      zh-TW: "顯示素材包 (.zip)"
+      ja: "素材パック (.zip) を表示"
+    summary:
+      en: "Summary"
+      zh-TW: "摘要"
+      ja: "概要"

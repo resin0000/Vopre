@@ -1,0 +1,121 @@
+//! Vopre desktop app: pick a data folder, set up the Python engine there, then process songs.
+//!
+//! ```text
+//! AppShell (one window)  ── header: device, language, theme
+//!   ├─ FirstRunView      no saved data folder yet
+//!   ├─ SetupView         uv / FFmpeg / Python env → start the sidecar → default models
+//!   └─ JobView           source + options → job.run → result
+//! ```
+//!
+//! Debug flags: `--data-dir <path>` uses a folder without saving it; `--dev` (or the
+//! `VOPRE_DEV_SIDECAR` variable, optionally set to a path) runs the sidecar from the checkout.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+rust_i18n::i18n!("locales", fallback = "en");
+
+mod download_progress;
+mod engine;
+mod first_run;
+#[cfg(test)]
+mod i18n_check;
+mod job;
+mod locale;
+mod settings;
+mod setup;
+mod shell;
+mod stage_text;
+mod units;
+mod work;
+
+use std::path::PathBuf;
+
+use gpui_kit::*;
+use vopre_env::SourceMode;
+
+actions!(vopre, [Quit, Confirm, StartJob, CancelJob]);
+
+/// How this run was launched.
+#[derive(Debug, Clone)]
+pub struct Launch {
+    /// Use this data folder for this run only (doesn't touch the saved choice).
+    pub data_dir: Option<PathBuf>,
+    pub source: SourceMode,
+}
+
+impl Launch {
+    fn from_args() -> Self {
+        let mut data_dir = None;
+        let mut dev = false;
+        let mut args = std::env::args_os().skip(1);
+        while let Some(arg) = args.next() {
+            match arg.to_str() {
+                Some("--data-dir") => data_dir = args.next().map(PathBuf::from),
+                Some("--dev") => dev = true,
+                _ => log::warn!("ignoring argument {arg:?}"),
+            }
+        }
+        // The variable works in any build (it may name the `sidecar/` folder); `--dev` only in
+        // debug builds, where the checkout is known to exist.
+        let from_env = std::env::var_os("VOPRE_DEV_SIDECAR")
+            .filter(|v| !v.is_empty())
+            .map(|v| {
+                let path = PathBuf::from(v);
+                if path.is_dir() {
+                    path
+                } else {
+                    default_dev_sidecar()
+                }
+            });
+        let source =
+            match from_env.or_else(|| (dev && cfg!(debug_assertions)).then(default_dev_sidecar)) {
+                Some(path) => SourceMode::Dev(path),
+                None => SourceMode::Embedded,
+            };
+        Self { data_dir, source }
+    }
+}
+
+fn default_dev_sidecar() -> PathBuf {
+    PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../sidecar"))
+}
+
+fn main() {
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
+    let launch = Launch::from_args();
+
+    application().with_assets(assets::Assets).run(move |cx| {
+        init(cx);
+        cx.bind_keys([
+            KeyBinding::new("enter", Confirm, Some("SetupView")),
+            KeyBinding::new("ctrl-enter", StartJob, Some("JobView")),
+            KeyBinding::new("escape", CancelJob, Some("JobView")),
+            KeyBinding::new("ctrl-q", Quit, None),
+        ]);
+        cx.on_action(|_: &Quit, cx| cx.quit());
+        cx.on_window_closed(|cx, _| {
+            if cx.windows().is_empty() {
+                cx.quit();
+            }
+        })
+        .detach();
+
+        let options = WindowOptions {
+            titlebar: Some(TitlebarOptions {
+                title: Some("Vopre".into()),
+                ..Default::default()
+            }),
+            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                None,
+                size(px(1180.), px(800.)),
+                cx,
+            ))),
+            window_min_size: Some(size(px(920.), px(640.))),
+            ..Default::default()
+        };
+        open_window(options, cx, move |window, cx| {
+            cx.new(|cx| shell::AppShell::new(launch, window, cx))
+        })
+        .detach_and_log_err(cx);
+    });
+}
