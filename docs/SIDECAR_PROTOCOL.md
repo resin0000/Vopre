@@ -1,4 +1,4 @@
-# Sidecar protocol (version 3)
+# Sidecar protocol (version 4)
 
 The app talks to the Python sidecar with **JSON-RPC 2.0** over the sidecar's stdin/stdout:
 one UTF-8 JSON object per line. Implementations:
@@ -46,7 +46,7 @@ at a time: a second call gets `BUSY` right away rather than waiting in a hidden 
 `initialize` result:
 
 ```json
-{"protocol": 3, "pid": 1234, "sidecar_version": "0.1.0+0fea0815", "python": "3.11.18",
+{"protocol": 4, "pid": 1234, "sidecar_version": "0.1.0+0fea0815", "python": "3.11.18",
  "torch": "2.7.1+cu128", "onnxruntime": "1.24.4",
  "device": {"status": "cuda", "use_gpu": true, "gpu_name": "NVIDIA GeForce RTX 5080"},
  "cpu_threads": 16, "paths": {"data": "…", "models": "…", "songs": "…"}, "load_seconds": 2.8}
@@ -61,6 +61,7 @@ sidecar writes (Song Info, `summary_md`, error messages). UI text belongs to the
 ```json
 {"source": {"file": "D:/song.flac"},
  "sep_mode": "fast",
+ "dereverb": "UVR-DeEcho-DeReverb.pth",
  "reuse_stem_cache": true,
  "midi": {"game_model_size": "small", "auto_backing_voices": true, "backing_voices": 2,
           "manual_bpm": 0, "quantize_strength": 0.5, "export_formats": ["dawproject", "rpp", "musicxml"]}}
@@ -74,6 +75,14 @@ is `INVALID_PARAMS` with a message saying which id is wrong and why. Leave `cust
 the presets (it is ignored). Cached stems are reused only when they were made by the same two
 models (a custom pair equal to a preset counts as that preset).
 
+`dereverb` is step 3, optional: the model that takes reverb off copies of the lead and backing
+vocal before they become MIDI (the stems in the result stay as separated). It is a key of the
+catalog's `separators` with `"dereverb"` in its `steps` (the presets are in `dereverb_modes`), or
+`null` to turn de-reverb off and make MIDI from the stems as they are. Anything else is
+`INVALID_PARAMS`. Leaving the key out uses `dereverb_modes.fast`, which is what every job did
+before protocol 4. It applies to `{"song": …}` too. The de-reverbed copies are cached per song
+and made again when another model is asked for.
+
 `source` is exactly one of `{"file": path}`, `{"url": youtube_url}` or `{"song": folder_name}`.
 The last one redoes the MIDI from cached stems. The result holds `song`, `song_dir`, `reused_stems`,
 `summary_md`, `zip`, `bpm`, `key`, `pad_sec`, `backing_voices`,
@@ -82,7 +91,8 @@ Audio never travels over the protocol, only paths in the data folder.
 
 Before any work, `job.run` checks that the models it needs are in the models folder: the
 `sep_mode` pair or the two `custom_sep` ids (not for `{"song": …}`, which reuses cached stems),
-`game:<game_model_size>` and `shared`. If any is missing it fails with `MODELS_MISSING` and
+the `dereverb` model when it isn't `null`, `game:<game_model_size>` and `shared`. If any is
+missing it fails with `MODELS_MISSING` and
 `data: {"missing": [id]}`. In Custom mode without `audio-separator:lists` installed the ids can't be
 checked, so the error lists `audio-separator:lists` and both custom ids.
 
@@ -91,7 +101,8 @@ job fails with an internal error whose message (in the session language) names t
 files it wrote. Step 1 takes the `(Vocals)` output as vocals and the other as the instrumental
 (`(Instrumental)`, `(Other)`, `(No Vocals)`…). Step 2 takes `(Vocals)` as the lead vocal and the
 other output as the backing vocals: every karaoke / BVE model audio-separator lists labels them
-`Vocals` and `Instrumental`.
+`Vocals` and `Instrumental`. De-reverb keeps the dry output: `(No Reverb)`, `(noreverb)`,
+`(Dry)` or `(No Echo)`; a model without exactly one of those fails the same way.
 
 ## Models
 
@@ -101,8 +112,10 @@ the models folder, then calls `job.run`.
 
 ```json
 {"sep_modes": {"fast": ["Kim_Vocal_2.onnx", "UVR_MDXNET_KARA_2.onnx"], "quality": ["…", "…"]},
+ "dereverb_modes": {"fast": "UVR-DeEcho-DeReverb.pth",
+                    "quality": "dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt"},
  "game_sizes": {"small": ["game:small"], "medium": ["game:medium"], "large": ["game:large"]},
- "shared": ["audio-separator:lists", "UVR-DeEcho-DeReverb.pth", "beat_this"],
+ "shared": ["audio-separator:lists", "beat_this"],
  "models": {
    "Kim_Vocal_2.onnx": {"name": "Kim Vocal 2", "size_mb": 67, "files": [
      {"url": "https://github.com/nomadkaraoke/python-audio-separator/releases/download/model-configs/Kim_Vocal_2.onnx",
@@ -119,8 +132,9 @@ the models folder, then calls `job.run`.
    "…": {}}}
 ```
 
-- A job needs `sep_modes[sep_mode] + game_sizes[size] + shared`, or for Custom the two
-  `custom_sep` ids instead of the `sep_modes` pair (`ModelCatalog::required` in Rust).
+- A job needs `sep_modes[sep_mode] + dereverb + game_sizes[size] + shared`, or for Custom the
+  two `custom_sep` ids instead of the `sep_modes` pair; no de-reverb model when `dereverb` is
+  `null` (`ModelCatalog::required` in Rust). Before protocol 4 the de-reverb model was in `shared`.
   A model is installed when all its `files` exist.
 - `models[id].name` is the display name (for separators the same as `separators[id].name`).
   Older sidecars leave it out; clients fall back to the id.
@@ -134,9 +148,11 @@ the models folder, then calls `job.run`.
   out of both `separators` and `models`: they come from a separate repo where some files are gone.
   That leaves about 158 of audio-separator's 169.
 - `steps` says which Custom step a model fits, by a heuristic on its name and stems: karaoke /
-  BVE models → `["karaoke"]`; two-stem models with a `vocals` stem, or unlisted stems and a
-  vocal / instrumental name → `["vocals"]`; de-reverb, de-echo, de-noise, crowd, single
-  instruments, multi-stem Demucs, male/female and similar → `[]` (download only).
+  BVE models → `["karaoke"]`; de-reverb / de-echo models with one dry stem (`no reverb`,
+  `noreverb`, `dry`, `no echo`), or unlisted stems and a de-reverb / de-echo name →
+  `["dereverb"]`; two-stem models with a `vocals` stem, or unlisted stems and a
+  vocal / instrumental name → `["vocals"]`; de-noise, crowd, single instruments, multi-stem
+  Demucs, male/female and similar → `[]` (download only).
 - `path` is relative to the models folder, with `/` separators. Download to a temporary name
   and rename when complete. `size` and `sha256` are `null` when unknown; check them when given.
   audio-separator checks the SHA-256 of separation models again when it loads them.
@@ -159,7 +175,7 @@ the models folder, then calls `job.run`.
 
 `stage` values, in order: `probe_source`, `prepare_audio`, `sep_vocals`, `sep_karaoke`,
 `dereverb`, `beat_grid`, `analyze_key`, `pad_stems`, `main_midi`, `backing_midi`, `pack_zip`.
-The app owns their display text.
+`dereverb` is skipped when de-reverb is off or its cached copies fit. The app owns their display text.
 Clients must ignore notifications and stage values they don't know.
 
 To stop **now** instead of after the current step, the app kills the process. Every finished

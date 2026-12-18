@@ -106,7 +106,7 @@ All WAV and MIDI files start with the same short silence (less than one bar), so
 |---|---|---|
 | Vocals / instrumental | `Kim_Vocal_2.onnx` (~67 MB) | `model_bs_roformer_ep_317_sdr_12.9755.ckpt` (~610 MB) |
 | Lead / harmony | `UVR_MDXNET_KARA_2.onnx` (~53 MB) | `mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt` (~871 MB) |
-| De-reverb (for MIDI only) | `UVR-DeEcho-DeReverb.pth` (~213 MB) | same |
+| De-reverb (optional, for MIDI only) | `UVR-DeEcho-DeReverb.pth` (~213 MB) | `dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt` (~871 MB) |
 | Beat detection | `beat_this-final0.ckpt` (~77 MB) | same |
 
 Lead vocal transcription uses [GAME](https://github.com/openvpi/GAME) in three sizes: Fast (~44 MB), Standard (~171 MB) and Precise (~345 MB). Harmony transcription uses Basic Pitch. Models are stored in `models\`.
