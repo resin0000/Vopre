@@ -1,5 +1,5 @@
 """
-EasyCover 共用設定與硬體／環境管理：
+Vopre 共用設定與硬體／環境管理：
 - NVIDIA CUDA / cuDNN DLL 路徑與 ONNX Runtime 預載
 - 路徑與模型常數
 - 運算裝置選擇（GPU / CPU）與 GPU 佔空比限速
@@ -81,9 +81,9 @@ os.makedirs(MODEL_DIR, exist_ok=True)
 ROFORMER_VOCAL_MODEL = "model_bs_roformer_ep_317_sdr_12.9755.ckpt"
 
 # 第二階段：主唱 / 和聲（輸出 (Vocals) = 主唱、(Instrumental) = 和聲）。
-# 2026-12-16 曾試過三個 Karaoke 模型平均融合（再加 gabox_v2、becruily），但在「和聲與主唱同節奏」
-# 的測試中，另外兩個模型會把和聲留在主唱軌（和聲 SDR 約 0 dB），融合後反而比單一模型差 3~6 dB，故只用這一個。
-KARAOKE_MODEL_NAME = "mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt"
+# 2026-12-17 實聽比較後由 aufr33 改為 anvuew。三個 Karaoke 模型平均融合（aufr33、gabox_v2、becruily）
+# 測過較差；分離前先去混響／去回音也較差（和聲被當成殘響拿掉），所以直接分離原始人聲。
+KARAOKE_MODEL_NAME = "bs_roformer_karaoke_anvuew.ckpt"
 
 # 效能版（MDX 輕量）：體積約 120 MB、速度大幅加快，適合 CPU／筆電／普及使用
 MDX_VOCAL_MODEL = "Kim_Vocal_2.onnx"
@@ -99,8 +99,8 @@ SEP_MODES = {
         "stage2": MDX_KARAOKE_MODEL,
     },
     "quality": {
-        "label": "品質版（RoFormer 頂規精度，約 1.48 GB）",
-        "quality_name": "BS-RoFormer + Mel-RoFormer Karaoke (aufr33)",
+        "label": "品質版（RoFormer 頂規精度，約 0.8 GB）",
+        "quality_name": "BS-RoFormer + BS-RoFormer Karaoke (anvuew)",
         "stage1": ROFORMER_VOCAL_MODEL,
         "stage2": KARAOKE_MODEL_NAME,
     },

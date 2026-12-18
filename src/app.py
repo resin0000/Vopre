@@ -1,5 +1,5 @@
 """
-EasyCover 主程式：NiceGUI 介面與處理流程協調。
+Vopre 主程式：NiceGUI 介面與處理流程協調。
 
 兩個入口共用同一段「產出」流程（_produce_outputs）：
 - 新歌曲：讀取來源 → 三軌分離 → 產出
@@ -124,7 +124,7 @@ def _separate_new_stems(paths, source_id, url, uploaded_audio, use_gpu, device_l
     mode_info = get_sep_mode_info(sep_mode)
     meta = {"source_id": source_id, "sep_quality": None}  # 分離到一半失敗時，下次會重新分離
     save_meta(paths, meta)
-    for stale in (paths.dry_main, paths.dry_backing):
+    for stale in (paths.dry_main,):
         if os.path.exists(stale):
             os.remove(stale)
 
@@ -142,11 +142,10 @@ def _separate_new_stems(paths, source_id, url, uploaded_audio, use_gpu, device_l
 
 
 def _make_dry_stems(paths, temp_dir):
-    """主唱與和聲去混響（只給轉 MIDI 用），結果存進快取。"""
-    dry_main, dry_backing = dereverb_stems_for_midi([paths.raw_main, paths.raw_backing], temp_dir)
+    """主唱去混響（只給轉 MIDI 用），結果存進快取。和聲不做：去混響會把和聲當殘響削掉。"""
+    dry_main, = dereverb_stems_for_midi([paths.raw_main], temp_dir)
     os.makedirs(paths.cache_dir, exist_ok=True)
     shutil.copy2(dry_main, paths.dry_main)
-    shutil.copy2(dry_backing, paths.dry_backing)
 
 
 def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, mode_badge, cancel_event):
@@ -184,9 +183,9 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, mode_badge, c
     for raw, out in ((paths.raw_inst, paths.out_inst), (paths.raw_main, paths.out_main), (paths.raw_backing, paths.out_backing)):
         write_padded_wav(raw, out, pad_sec)
     dry_main = os.path.join(temp_dir, "dry_main_padded.wav")
-    dry_backing = os.path.join(temp_dir, "dry_backing_padded.wav")
+    backing_wav = os.path.join(temp_dir, "backing_midi_padded.wav")
     write_padded_wav(paths.dry_main, dry_main, pad_sec)
-    write_padded_wav(paths.dry_backing, dry_backing, pad_sec)
+    write_padded_wav(paths.raw_backing, backing_wav, pad_sec)
     _checkpoint(cancel_event, "分軌對齊")
 
     # 3. 主唱 MIDI（先用伴奏估調性，讓轉譜在兩個半音間猶豫時優先選調內音）
@@ -196,7 +195,7 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, mode_badge, c
         dry_main,
         paths.main_mid,
         midi_tempo=bpm,
-        backing_audio_path=dry_backing,
+        backing_audio_path=backing_wav,
         use_gpu=use_gpu,
         scale_pitch_classes=prelim_key.scale_pitch_classes,
         quantize_strength=settings.quantize_strength,
@@ -210,7 +209,7 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, mode_badge, c
     # 4. 和聲 MIDI
     report_stage(progress, 0.86, "backing_midi")
     used_voices = transcribe_backing_vocal(
-        dry_backing,
+        backing_wav,
         paths.backing_mid,
         midi_tempo=bpm,
         backing_voices=settings.backing_voices,
@@ -368,7 +367,7 @@ CODE_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT_DIR = os.path.dirname(CODE_DIR)
 FAVICON_PATH = os.path.join(ROOT_DIR, "assets", "favicon.ico")
 UI_SETTINGS_PATH = os.path.join(APP_HOME, "ui_settings.json")
-UPLOAD_ROOT = tempfile.mkdtemp(prefix="easycover_upload_")
+UPLOAD_ROOT = tempfile.mkdtemp(prefix="vopre_upload_")
 
 # (晶片名稱, 進度低於此值時屬於這一步)
 STEPS = [("三軌分離", 0.60), ("人聲去混響", 0.66), ("拍點與調性", 0.76),
@@ -459,7 +458,7 @@ def index_page():
             update_btn = ui.button(color=None, on_click=lambda: webbrowser.open(DOWNLOAD_PAGE)).props("flat dense no-caps").classes("ec-update-btn px-3 py-1 text-xs")
             update_btn.set_visibility(False)
             with ui.dialog() as about, ui.card().classes("ec-card w-96 p-4 gap-2"):
-                ui.label(f"EasyCover v{__version__}").classes("text-base font-bold")
+                ui.label(f"Vopre v{__version__}").classes("text-base font-bold")
                 ui.label(tr("作者：resin0000")).classes("text-sm")
                 ui.label(tr("開源軟體，採用 GPL-3.0 授權。")).classes("text-sm")
                 ui.label(tr("AI 模型與第三方元件依各自作者的條款。")).classes("text-sm opacity-70")
@@ -468,7 +467,7 @@ def index_page():
                 with ui.row().classes("w-full justify-end"):
                     ui.button(tr("關閉"), color=None, on_click=about.close).props("unelevated no-caps").classes("ec-btn-primary ec-dialog-btn")
             version_btn = ui.button(f"v{__version__}", icon="info", color=None, on_click=about.open).props("flat dense no-caps").classes("text-xs font-bold opacity-70")
-            version_btn.tooltip(tr("關於 EasyCover"))
+            version_btn.tooltip(tr("關於 Vopre"))
             language_select = ui.select(LANGUAGES, value=language()).props("dense borderless options-dense").classes("text-xs")
             theme_btn = ui.button(color=None).props("flat dense no-caps").classes("ec-btn-secondary px-3 py-1 text-xs")
 
@@ -900,7 +899,7 @@ def run_app(native=True):
     ui.run(
         host="127.0.0.1",
         port=find_open_port(7860, 7959),
-        title="EasyCover",
+        title="Vopre",
         favicon=FAVICON_PATH if os.path.isfile(FAVICON_PATH) else None,
         language={"zhtw": "zh-TW", "en": "en-US", "ja": "ja"}[language()],
         native=native,

@@ -95,8 +95,8 @@ def ensure_game_model(model_root, model_size=DEFAULT_GAME_MODEL_SIZE, on_progres
     zip_path = os.path.join(tmp_dir, f"{info['folder']}.zip")
     extract_dir = os.path.join(tmp_dir, "extracted")
     try:
-        print(f"[EasyCover] 正在自動下載主唱轉譜模型 {info['folder']}...")
-        req = urllib.request.Request(info["url"], headers={"User-Agent": "EasyCover"})
+        print(f"[Vopre] 正在自動下載主唱轉譜模型 {info['folder']}...")
+        req = urllib.request.Request(info["url"], headers={"User-Agent": "Vopre"})
         with urllib.request.urlopen(req, timeout=60) as resp, open(zip_path, "wb") as out:
             total = int(resp.headers.get("Content-Length") or 0)
             downloaded = 0
@@ -126,7 +126,7 @@ def ensure_game_model(model_root, model_size=DEFAULT_GAME_MODEL_SIZE, on_progres
         if os.path.exists(model_dir):
             shutil.rmtree(model_dir, ignore_errors=True)
         shutil.move(found_dir, model_dir)
-        print(f"[EasyCover] 模型已就緒：{model_dir}")
+        print(f"[Vopre] 模型已就緒：{model_dir}")
         return model_dir
     except Exception as exc:
         raise RuntimeError(

@@ -1,8 +1,8 @@
-# EasyCover Python 相依套件清單
+# Vopre Python 相依套件清單
 # 安裝順序（詳見 README.md）：
 #   1. 先依顯卡安裝 PyTorch 與 onnxruntime（GPU 版或 CPU 版）
 #   2. pip install -r requirements.txt
-#   3. pip install --no-deps audio-separator basic-pitch
+#   3. pip install --no-deps audio-separator==0.49.1 basic-pitch==0.4.0
 #      （加 --no-deps 避免 Windows 上編譯 diffq、以及拉入 tensorflow）
 
 # 介面
@@ -10,7 +10,7 @@ nicegui>=3.0.0
 pywebview>=6.0.0
 
 # 音訊下載與處理
-yt-dlp
+yt-dlp[default]
 librosa
 soundfile
 scipy
@@ -34,9 +34,12 @@ mir-eval
 scikit-learn
 numba
 einops
-rotary-embedding-torch
+ml_collections
+diffq-fixed; sys_platform == "win32"
+samplerate==0.1.0
+rotary-embedding-torch>=0.6.1,<0.7
 julius
-beartype
+beartype>=0.18.5,<0.19
 onnx
 onnx2torch
 pyyaml

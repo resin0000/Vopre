@@ -86,7 +86,7 @@ try {
     Refresh-SessionPath
 
     Write-Host "==============================================" -ForegroundColor Yellow
-    Write-Host "  EasyCover Windows 一鍵安裝精靈" -ForegroundColor Yellow
+    Write-Host "  Vopre Windows 一鍵安裝精靈" -ForegroundColor Yellow
     Write-Host "==============================================" -ForegroundColor Yellow
     Write-Host ""
 
@@ -104,7 +104,7 @@ try {
         Refresh-SessionPath
         $py = Find-Python
         if (-not $py -and -not $DryRun) {
-            throw "Python 3.11 已安裝，但系統 PATH 尚未更新。請關閉此視窗後重新雙擊「安裝EasyCover.bat」。"
+            throw "Python 3.11 已安裝，但系統 PATH 尚未更新。請關閉此視窗後重新雙擊「安裝Vopre.bat」。"
         }
     }
     if ($py) {
@@ -126,7 +126,7 @@ try {
                 $ff = Get-Command ffmpeg -ErrorAction SilentlyContinue
             } catch {
                 Write-Host "[警告] 自動安裝 FFmpeg 未成功：$($_.Exception.Message)" -ForegroundColor Yellow
-                Write-Host "       可手動下載 https://www.gyan.dev/ffmpeg/builds/ 並將 ffmpeg.exe 放入 EasyCover\ffmpeg\" -ForegroundColor Yellow
+                Write-Host "       可手動下載 https://www.gyan.dev/ffmpeg/builds/ 並將 ffmpeg.exe 放入 Vopre\ffmpeg\" -ForegroundColor Yellow
             }
         } else {
             Write-Host "[警告] 找不到 winget，請手動下載 FFmpeg：https://www.gyan.dev/ffmpeg/builds/" -ForegroundColor Yellow
@@ -186,8 +186,8 @@ try {
     Run-Checked -Exe $venvPy -ArgList (@("-m", "pip", "install") + (Get-TorchPackages $variant)) -StepName "安裝 PyTorch ($($variant.Tag))"
     Run-Checked -Exe $venvPy -ArgList @("-m", "pip", "install", $variant.Onnx) -StepName "安裝 ONNX Runtime"
 
-    Run-Checked -Exe $venvPy -ArgList @("-m", "pip", "install", "-r", "requirements.txt") -StepName "安裝 EasyCover 相依套件 (requirements.txt)"
-    Run-Checked -Exe $venvPy -ArgList @("-m", "pip", "install", "--no-deps", "audio-separator", "basic-pitch") -StepName "安裝分軌與轉譜核心 (audio-separator / basic-pitch)"
+    Run-Checked -Exe $venvPy -ArgList @("-m", "pip", "install", "-r", "requirements.txt") -StepName "安裝 Vopre 相依套件 (requirements.txt)"
+    Run-Checked -Exe $venvPy -ArgList @("-m", "pip", "install", "--no-deps", "audio-separator==0.49.1", "basic-pitch==0.4.0") -StepName "安裝分軌與轉譜核心 (audio-separator / basic-pitch)"
 
     # swift-f0 會連帶裝上 CPU 版 onnxruntime 蓋掉 GPU 版：移除後重裝 GPU 版
     if ($variant.Tag -ne "cpu") {
@@ -205,17 +205,17 @@ try {
 
     # 6. 建立桌面捷徑（直接用 pythonw 啟動，不會出現終端機視窗）
     if ($DryRun) {
-        Write-Host "  [DryRun] 建立桌面捷徑 EasyCover.lnk" -ForegroundColor DarkGray
+        Write-Host "  [DryRun] 建立桌面捷徑 Vopre.lnk" -ForegroundColor DarkGray
     } else {
         try {
-            $shortcutPath = Join-Path ([Environment]::GetFolderPath("Desktop")) "EasyCover.lnk"
+            $shortcutPath = Join-Path ([Environment]::GetFolderPath("Desktop")) "Vopre.lnk"
             $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcutPath)
             $shortcut.TargetPath = Join-Path $RootDir "venv\Scripts\pythonw.exe"
             $shortcut.Arguments = "src\launcher.py"
             $shortcut.WorkingDirectory = $RootDir
             $shortcut.IconLocation = Join-Path $RootDir "assets\favicon.ico"
             $shortcut.Save()
-            Write-Host "[OK] 已建立桌面捷徑 EasyCover" -ForegroundColor Green
+            Write-Host "[OK] 已建立桌面捷徑 Vopre" -ForegroundColor Green
         } catch {
             Write-Host "[警告] 桌面捷徑建立失敗：$($_.Exception.Message)" -ForegroundColor Yellow
         }
@@ -224,11 +224,11 @@ try {
     Write-Host ""
     Write-Host "==============================================" -ForegroundColor Green
     Write-Host "  安裝精靈執行完成！" -ForegroundColor Green
-    Write-Host "  雙擊桌面的「EasyCover」捷徑即可開始使用。" -ForegroundColor Green
+    Write-Host "  雙擊桌面的「Vopre」捷徑即可開始使用。" -ForegroundColor Green
     Write-Host "==============================================" -ForegroundColor Green
 } catch {
     Write-Host ""
     Write-Host "[錯誤] $($_.Exception.Message)" -ForegroundColor Red
-    Write-Host "請依上方訊息排解後，重新雙擊「安裝EasyCover.bat」。" -ForegroundColor Yellow
+    Write-Host "請依上方訊息排解後，重新雙擊「安裝Vopre.bat」。" -ForegroundColor Yellow
     exit 1
 }

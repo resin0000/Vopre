@@ -1,8 +1,8 @@
-![EasyCover Banner](assets/banner.png)
+![Vopre Banner](assets/banner.png)
 
 [English](README.md) | **繁體中文**
 
-# EasyCover
+# Vopre
 
 簡易**人聲**分軌與**人聲** MIDI 輔助工具（獨立桌面應用程式）。協助音樂創作者與翻唱愛好者離線將歌曲拆分為**伴奏、主唱、和聲**，並將主唱與和聲轉換為 MIDI 及多種 DAW 專案格式（`.dawproject`、`.rpp`、`.musicxml`）。
 
@@ -10,7 +10,7 @@
 
 > ※ 本工具所有 AI 分軌與轉譜產出皆**僅供參考**，實際音高、節拍與和聲編排仍建議依個人聽感手動微調。
 
-![EasyCover 主畫面](docs/screenshot.zh-TW.png)
+![Vopre 主畫面](docs/screenshot.zh-TW.png)
 
 ---
 
@@ -39,7 +39,7 @@
 
 ### 安裝精靈
 
-到 [Releases](https://github.com/resin0000/EasyCover/releases/latest) 下載 `EasyCover_Setup.exe`，執行後選擇語言，照畫面操作。它會把 Python、AI 套件、FFmpeg 與基本模型下載到自己的資料夾並建立捷徑，不需要系統管理員權限（需要網路與數 GB 硬碟空間）。
+到 [Releases](https://github.com/resin0000/Vopre/releases/latest) 下載 `Vopre_Setup.exe`，執行後選擇語言，照畫面操作。它會把 Python、AI 套件、FFmpeg 與基本模型下載到自己的資料夾並建立捷徑，不需要系統管理員權限（需要網路與數 GB 硬碟空間）。
 
 要自己建置安裝檔，請先安裝 [Inno Setup](https://jrsoftware.org/isinfo.php) 6.4 以上，再執行 `powershell -ExecutionPolicy Bypass -File installer\build.ps1`，成品在 `installer\build\`。安裝檔沒有數位簽章，Windows 可能跳出藍色警告，按「其他資訊」→「仍要執行」。
 
@@ -49,11 +49,11 @@
 
 ### 從原始碼資料夾安裝
 
-為了縮小專案體積，本專案不含 `venv\`、`models\` 大型權重與 `outputs\`。直接雙擊 **`scripts\安裝EasyCover.bat`** 即可自動完成所有環境與模型建置：
+為了縮小專案體積，本專案不含 `venv\`、`models\` 大型權重與 `outputs\`。直接雙擊 **`scripts\安裝Vopre.bat`** 即可自動完成所有環境與模型建置：
 1. 自動檢查並透過 `winget` 安裝 **Python 3.11** 與 **FFmpeg**。
 2. 自動偵測是否有 NVIDIA 顯示卡，建立 `venv\` 並安裝對應版本的 PyTorch、ONNX Runtime 與全部相依套件。
-3. 啟動互動式模型下載精靈（`setup_wizard.py`），一鍵選擇 **效能版（MDX + GAME Small，全套約 450 MB）** 或 **品質版（RoFormer + GAME Large，全套約 2.1 GB）**，也可自訂個別模型。
-4. 完成後雙擊桌面的 **EasyCover** 捷徑（或 `scripts\啟動EasyCover.bat`），就像一般軟體一樣開啟視窗，不會出現終端機。啟動失敗時的訊息記在 `easycover.log`。
+3. 啟動互動式模型下載精靈（`setup_wizard.py`），一鍵選擇 **效能版（MDX + GAME Small，全套約 450 MB）** 或 **品質版（RoFormer + GAME Large，全套約 1.4 GB）**，也可自訂個別模型。
+4. 完成後雙擊桌面的 **Vopre** 捷徑（或 `scripts\啟動Vopre.bat`），就像一般軟體一樣開啟視窗，不會出現終端機。啟動失敗時的訊息記在 `vopre.log`。
 
 > 視窗使用系統的 Microsoft Edge WebView2（Windows 11 內建）。
 
@@ -65,10 +65,10 @@
   （安裝時請勾選 **Add python.exe to PATH**）
 - **FFmpeg**（供 YouTube 下載與音訊轉檔）：
   - Windows 預編譯版（選 `ffmpeg-release-essentials.zip`）：https://www.gyan.dev/ffmpeg/builds/
-  - 解壓後將 `ffmpeg.exe`、`ffprobe.exe` 所在路徑加入系統 `PATH`（或放入 `EasyCover\ffmpeg\`）。
+  - 解壓後將 `ffmpeg.exe`、`ffprobe.exe` 所在路徑加入系統 `PATH`（或放入 `Vopre\ffmpeg\`）。
 
 ### 2. 建立虛擬環境並安裝套件
-在 `EasyCover\` 資料夾開啟 PowerShell：
+在 `Vopre\` 資料夾開啟 PowerShell：
 
 ```powershell
 python -m venv venv
@@ -103,17 +103,17 @@ pip install --force-reinstall --no-deps onnxruntime-gpu==1.24.4
 - 若需離線安裝，可至 https://github.com/openvpi/GAME/releases 手動下載對應壓縮檔並解壓至 `models\GAME-1.0.3-{small|medium|large}-onnx\`。
 
 #### (2) 分離、去混響、拍點偵測（支援效能版／品質版切換，首次執行自動下載）
-可於介面或安裝精靈選擇 **效能版（約 120 MB，輕量快速）** 或 **品質版（約 1.48 GB，頂規精度）**，首次處理歌曲時會自動下載到 `models\`：
+可於介面或安裝精靈選擇 **效能版（約 120 MB，輕量快速）** 或 **品質版（約 0.8 GB，頂規精度）**，首次處理歌曲時會自動下載到 `models\`：
 
 | 用途 | 效能版（MDX，預設普及） | 品質版（RoFormer，最高精度） |
 |---|---|---|
 | 第一階段：全人聲／伴奏 | `Kim_Vocal_2.onnx` (~67 MB) | `model_bs_roformer_ep_317_sdr_12.9755.ckpt` (~610 MB) |
-| 第二階段：主唱／和聲 | `UVR_MDXNET_KARA_2.onnx` (~53 MB) | `mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt` (~871 MB) |
-| 去混響（只給轉 MIDI 用） | `UVR-DeEcho-DeReverb.pth` (~213 MB) | 同左 |
+| 第二階段：主唱／和聲 | `UVR_MDXNET_KARA_2.onnx` (~53 MB) | `bs_roformer_karaoke_anvuew.ckpt` (~204 MB) |
+| 去混響（只給主唱轉 MIDI 用） | `UVR-DeEcho-DeReverb.pth` (~213 MB) | 同左 |
 | 拍點與小節偵測 | `beat_this-final0.ckpt` (~77 MB) | 同左 |
 
 ### 4. 啟動
-雙擊 `scripts\啟動EasyCover.bat`，或執行 `.\venv\Scripts\python.exe src\launcher.py` 開啟桌面視窗；改執行 `src/app.py` 則用瀏覽器開啟（除錯用）。
+雙擊 `scripts\啟動Vopre.bat`，或執行 `.\venv\Scripts\python.exe src\launcher.py` 開啟桌面視窗；改執行 `src/app.py` 則用瀏覽器開啟（除錯用）。
 
 ---
 
@@ -122,7 +122,7 @@ pip install --force-reinstall --no-deps onnxruntime-gpu==1.24.4
 | | 快速 | 高品質 |
 |---|---|---|
 | 3 分鐘的歌（顯卡版） | 約 1 分鐘 | 約 2 分半 |
-| 模型大小 | 約 120 MB（安裝時附上） | 約 1.5 GB（第一次選用時下載） |
+| 模型大小 | 約 120 MB（安裝時附上） | 約 0.8 GB（第一次選用時下載） |
 | 伴奏 | 好 | 差不多 |
 | 主唱 | 有時混進和聲或雜音 | 比較乾淨 |
 | 和聲 | 容易偏小聲、缺漏 | 明顯比較完整 |
@@ -155,7 +155,7 @@ pip install --force-reinstall --no-deps onnxruntime-gpu==1.24.4
 
 ## 授權與出處
 
-EasyCover 是開源軟體，採用 [GPL-3.0](LICENSE)。Copyright (C) 2026 resin0000。散布本程式或修改版時，必須以相同授權開源、保留 [NOTICE](NOTICE)，並標明出自 resin0000 與本儲存庫連結。
+Vopre 是開源軟體，採用 [GPL-3.0](LICENSE)。Copyright (C) 2026 resin0000。散布本程式或修改版時，必須以相同授權開源、保留 [NOTICE](NOTICE)，並標明出自 resin0000 與本儲存庫連結。
 
 AI 模型與第三方套件依各自作者的條款，列在 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。請注意 GAME 模型權重限非商業使用（CC BY-NC-SA 4.0），部分分離模型作者未聲明授權。感謝 Ultimate Vocal Remover 與其開發者，以及所有模型作者。
 

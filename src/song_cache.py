@@ -7,7 +7,7 @@
     其他匯出檔與 <歌名>_CoverPack.zip
     .cache\
         stems\01~03_*.wav                        分離出來的原始分軌（未補空白，重跑時的依據）
-        02_Main_Vocal_dry.wav / 03_..._dry.wav   去混響後的版本（只給轉 MIDI 用）
+        02_Main_Vocal_dry.wav                     主唱去混響後的版本（只給轉 MIDI 用）
         meta.json                                來源識別、分離版本、BPM、第一小節位置等
 
 流水編號：同一個歌名但來源不同（例如兩個都叫 audio.mp3 的不同檔案），
@@ -62,11 +62,6 @@ class SongPaths:
         return os.path.join(self.cache_dir, "02_Main_Vocal_dry.wav")
 
     @property
-    def dry_backing(self):
-        return os.path.join(self.cache_dir, "03_Backing_Vocal_dry.wav")
-
-    # --- 給使用者的輸出（已補空白） ---
-    @property
     def out_inst(self):
         return os.path.join(self.song_dir, STEM_FILENAMES[0])
 
@@ -90,7 +85,7 @@ class SongPaths:
         return all(os.path.exists(p) for p in (self.raw_inst, self.raw_main, self.raw_backing))
 
     def has_dry_stems(self):
-        return os.path.exists(self.dry_main) and os.path.exists(self.dry_backing)
+        return os.path.exists(self.dry_main)
 
 
 # ---------------------------------------------------------------------------

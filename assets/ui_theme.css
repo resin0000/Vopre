@@ -1,4 +1,4 @@
-/* EasyCover 設計系統：Glassmorphism 藍橘工作站（淺色／深色雙主題） */
+/* Vopre 設計系統：Glassmorphism 藍橘工作站（淺色／深色雙主題） */
 /* Primitives: Slate-Blue Neutral + Cobalt Blue + Burnt/Signal Orange */
 :root {
   --ec-bg: #F1F5F9;
@@ -114,7 +114,7 @@ body.body--dark {
   font-variant-numeric: tabular-nums;
 }
 
-/* 頂部品牌標頭（沿用 EasyCover 視覺基因，支援深淺雙色） */
+/* 頂部品牌標頭（沿用 Vopre 視覺基因，支援深淺雙色） */
 .ec-header {
   width: 100%;
   background: var(--ec-surface);

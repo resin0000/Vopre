@@ -1,4 +1,4 @@
-﻿; EasyCover 安裝精靈。用 installer\build.ps1 建置。
+﻿; Vopre 安裝精靈。用 installer\build.ps1 建置。
 #ifndef AppVersion
   #error 請用 installer\build.ps1 建置（版本號讀自 src\version.py）
 #endif
@@ -10,31 +10,31 @@
 
 ; /DTestBuild：開發時驗證安裝流程用，不會動到正式版的登記與捷徑
 #ifdef TestBuild
-  #define IconName "EasyCover Test"
+  #define IconName "Vopre Test"
 #else
-  #define IconName "EasyCover"
+  #define IconName "Vopre"
 #endif
 
 [Setup]
 #ifdef TestBuild
-AppId=EasyCoverTest
+AppId=VopreTest
 #else
 AppId={{8E0B7C52-3B0E-4E55-9E0B-6B6A1D7E4C11}
 #endif
-AppName=EasyCover
+AppName=Vopre
 AppVersion={#AppVersion}
 AppPublisher=resin0000
 ; 裝在使用者自己的資料夾：不需要系統管理員，程式也能在旁邊寫入模型與成品
-DefaultDirName={localappdata}\Programs\EasyCover
+DefaultDirName={localappdata}\Programs\Vopre
 PrivilegesRequired=lowest
 DisableProgramGroupPage=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.17763
 OutputDir=build
-OutputBaseFilename=EasyCover_Setup
+OutputBaseFilename=Vopre_Setup
 SetupIconFile=..\assets\favicon.ico
-UninstallDisplayIcon={app}\EasyCover.exe
+UninstallDisplayIcon={app}\Vopre.exe
 WizardStyle=modern
 ; 每次都先讓使用者選語言
 ShowLanguageDialog=yes
@@ -50,7 +50,7 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "ja"; MessagesFile: "compiler:Languages\Japanese.isl"
 
 [CustomMessages]
-zhtw.PrepareTitle=正在準備 EasyCover
+zhtw.PrepareTitle=正在準備 Vopre
 zhtw.PrepareText=需要下載數 GB 的套件與模型，請保持網路連線。
 zhtw.StepText=步驟 %1 / %2：%3
 zhtw.FailText=安裝沒有完成。請確認網路連線與硬碟空間後按「重試」，已下載的部分會保留。
@@ -65,7 +65,7 @@ zhtw.CancelAsk=要取消安裝嗎？已下載的部分會保留，重新執行�
 zhtw.Cancelled=已取消。重新執行安裝檔可以接著裝。
 zhtw.PickDevice=請先選擇一個版本。
 zhtw.LowSpace=硬碟空間不足：安裝這個版本需要約 %1 GB 可用空間，目前剩 %2 GB。
-en.PrepareTitle=Preparing EasyCover
+en.PrepareTitle=Preparing Vopre
 en.PrepareText=Several GB of packages and models will be downloaded. Please stay online.
 en.StepText=Step %1 of %2: %3
 en.FailText=Setup did not finish. Check your internet connection and disk space, then press Retry. Downloaded parts are kept.
@@ -80,7 +80,7 @@ en.CancelAsk=Cancel setup? Downloaded parts are kept; run the setup again to con
 en.Cancelled=Cancelled. Run the setup again to continue.
 en.PickDevice=Please choose a version first.
 en.LowSpace=Not enough disk space: this version needs about %1 GB free, but only %2 GB is available.
-ja.PrepareTitle=EasyCover を準備しています
+ja.PrepareTitle=Vopre を準備しています
 ja.PrepareText=数 GB のパッケージとモデルをダウンロードします。ネット接続を保ってください。
 ja.StepText=ステップ %1 / %2：%3
 ja.FailText=セットアップが完了しませんでした。ネット接続と空き容量を確認して「再試行」を押してください。ダウンロード済みの分は残ります。
@@ -99,8 +99,16 @@ ja.LowSpace=空き容量が足りません。このバージョンには約 %1 G
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
+; 改名前是 EasyCover：升級時清掉舊的執行檔與捷徑
+#ifndef TestBuild
+[InstallDelete]
+Type: files; Name: "{app}\EasyCover.exe"
+Type: files; Name: "{autoprograms}\EasyCover.lnk"
+Type: files; Name: "{autodesktop}\EasyCover.lnk"
+#endif
+
 [Files]
-Source: "build\EasyCover.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "build\Vopre.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\src\*"; DestDir: "{app}\src"; Flags: ignoreversion recursesubdirs; Excludes: "__pycache__"
 Source: "..\assets\*"; DestDir: "{app}\assets"; Flags: ignoreversion
 Source: "..\requirements.txt"; DestDir: "{app}"; Flags: ignoreversion
@@ -112,11 +120,11 @@ Source: "torch_variant.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "gpu_check.py"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\{#IconName}"; Filename: "{app}\EasyCover.exe"
-Name: "{autodesktop}\{#IconName}"; Filename: "{app}\EasyCover.exe"; Tasks: desktopicon
+Name: "{autoprograms}\{#IconName}"; Filename: "{app}\Vopre.exe"
+Name: "{autodesktop}\{#IconName}"; Filename: "{app}\Vopre.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\EasyCover.exe"; Description: "{cm:LaunchProgram,EasyCover}"; Flags: nowait postinstall skipifsilent; Check: IsReady
+Filename: "{app}\Vopre.exe"; Description: "{cm:LaunchProgram,Vopre}"; Flags: nowait postinstall skipifsilent; Check: IsReady
 
 [UninstallDelete]
 ; 保留 outputs（使用者處理好的歌曲）

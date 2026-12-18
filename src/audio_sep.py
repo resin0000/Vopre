@@ -52,7 +52,8 @@ def _youtube_options(work_dir=None):
     opts = {"quiet": True, "no_warnings": True}
     node_path = shutil.which("node")
     if node_path:
-        opts["js_runtimes"] = {"node": {"path": node_path}}
+        # deno 一起列出：電腦上的 Node 太舊時，yt-dlp 會改用安裝精靈附的 deno
+        opts["js_runtimes"] = {"deno": {}, "node": {"path": node_path}}
     local_cookies = os.path.join(os.getcwd(), "cookies.txt")
     if os.path.exists(local_cookies):
         opts["cookiefile"] = local_cookies

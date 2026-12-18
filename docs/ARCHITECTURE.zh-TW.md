@@ -2,7 +2,7 @@
 
 ### 目錄與模組職責
 ```text
-EasyCover\
+Vopre\
 ├── assets\               # 圖示、橫幅與介面樣式 (ui_theme.css)
 ├── src\                  # 程式原始碼
 │   ├── app.py                # 主程式：NiceGUI 介面與處理流程協調
@@ -25,9 +25,9 @@ EasyCover\
 │   └── setup_wizard.py       # 互動式模型下載精靈（GAME 大中小與核心模型）
 ├── requirements.txt
 ├── scripts\             # 從原始碼安裝與啟動用
-│   ├── 安裝EasyCover.bat     # Windows 一鍵安裝精靈入口（呼叫 install_windows.ps1）
+│   ├── 安裝Vopre.bat     # Windows 一鍵安裝精靈入口（呼叫 install_windows.ps1）
 │   ├── install_windows.ps1   # Windows 安裝精靈腳本
-│   └── 啟動EasyCover.bat
+│   └── 啟動Vopre.bat
 ├── models\               # AI 模型權重
 └── outputs\              # 處理結果與快取（每首歌的 .cache\ 存原始分軌與分析結果）
 ```

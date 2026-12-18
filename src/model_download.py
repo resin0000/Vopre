@@ -5,13 +5,14 @@ import requests
 
 from config import BEAT_THIS_CHECKPOINT, DEREVERB_MODEL_NAME, MODEL_DIR, get_sep_mode_info
 from game_engine import ensure_game_model, is_game_model_installed
+from uvr_models import copy_from_uvr
 
 # 約略大小（MB），只用於下載前的提示
 _SIZE_MB = {
     "Kim_Vocal_2.onnx": 67,
     "UVR_MDXNET_KARA_2.onnx": 53,
     "model_bs_roformer_ep_317_sdr_12.9755.ckpt": 610,
-    "mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt": 871,
+    "bs_roformer_karaoke_anvuew.ckpt": 204,
     DEREVERB_MODEL_NAME: 213,
     "beat_this": 77,
     "game:small": 44,
@@ -111,4 +112,5 @@ def download(items, on_progress, cancel_event):
 
                 # 沿用 audio-separator 的下載來源清單，只換掉實際抓檔的函式
                 separator.download_file_if_not_exists = fetch_one
+            copy_from_uvr(item, MODEL_DIR)  # 有現成的就不下載；設定檔仍由下一行補齊
             separator.download_model_files(item)

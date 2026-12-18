@@ -1,6 +1,6 @@
 """
-EasyCover 互動式模型下載精靈（Windows / macOS 共用）：
-- 讓使用者一鍵選擇安裝「效能版（輕量快速，約 450 MB）」或「品質版（頂規精度，約 2.1 GB）」，
+Vopre 互動式模型下載精靈（Windows / macOS 共用）：
+- 讓使用者一鍵選擇安裝「效能版（輕量快速，約 450 MB）」或「品質版（頂規精度，約 1.4 GB）」，
   或自訂分別挑選分離方案（MDX / RoFormer）、GAME 主唱模型體量（Small / Medium / Large）與去混響／拍點模型。
 """
 import argparse
@@ -22,6 +22,7 @@ from game_engine import (
     ensure_game_model,
     is_game_model_installed,
 )
+from uvr_models import copy_from_uvr
 
 
 def _is_model_file_installed(filename):
@@ -45,7 +46,7 @@ def _download_beat_this_checkpoint():
     tmp_file = os.path.join(tmp_dir, "beat_this-final0.ckpt")
     try:
         print("\n[下載中] 拍點與小節偵測模型 (beat_this-final0.ckpt)...")
-        req = urllib.request.Request(url, headers={"User-Agent": "EasyCover"})
+        req = urllib.request.Request(url, headers={"User-Agent": "Vopre"})
         with urllib.request.urlopen(req, timeout=60) as resp, open(tmp_file, "wb") as out:
             total = int(resp.headers.get("Content-Length") or 0)
             downloaded = 0
@@ -90,6 +91,8 @@ def download_separator_models(sep_modes, include_dereverb=True):
     sep = Separator(model_file_dir=MODEL_DIR)
     for label, fname in missing:
         print(f"\n[下載中] {label} ({fname})...")
+        if copy_from_uvr(fname, MODEL_DIR):
+            print(f"[沿用] 使用 Ultimate Vocal Remover 已下載的 {fname}")
         sep.download_model_files(fname)
         print(f"[完成] {label}")
 
@@ -111,7 +114,7 @@ def print_status():
 def _prompt_interactive():
     print("\n請選擇要預先下載的模型方案：")
     print("  [1] 效能版（推薦普及／筆電／快速體驗）：MDX 分離 + GAME Small + 去混響 + 拍點（全套約 450 MB）")
-    print("  [2] 品質版（獨立顯卡／最高分離精度）  ：RoFormer 分離 + GAME Large + 去混響 + 拍點（全套約 2.1 GB）")
+    print("  [2] 品質版（獨立顯卡／最高分離精度）  ：RoFormer 分離 + GAME Large + 去混響 + 拍點（全套約 1.4 GB）")
     print("  [3] 自訂挑選（分別選分離方案與 GAME 大／中／小）")
     print("  [0] 先跳過（之後在介面第一次處理歌曲時自動下載）")
     choice = input("請輸入選項 [預設 1]：").strip() or "1"
@@ -126,7 +129,7 @@ def _prompt_interactive():
     # 自訂模式
     print("\n  [自訂 1/3] 選擇分軌分離模型：")
     print("    [1] 效能版 MDX（Kim_Vocal_2 + UVR_MDXNET_KARA_2，約 120 MB）")
-    print("    [2] 品質版 RoFormer（BS-RoFormer + Mel-RoFormer，約 1.48 GB）")
+    print("    [2] 品質版 RoFormer（BS-RoFormer 兩階段，約 0.8 GB）")
     print("    [3] 兩套都下載")
     print("    [0] 跳過")
     s_ans = input("  請輸入選項 [預設 1]：").strip() or "1"
@@ -151,7 +154,7 @@ def _prompt_interactive():
 def run_wizard(sep_modes=None, game_sizes=None, include_aux=None, check_only=False):
     os.makedirs(MODEL_DIR, exist_ok=True)
     print("==============================================")
-    print("  EasyCover 模型下載精靈")
+    print("  Vopre 模型下載精靈")
     print("==============================================")
     print_status()
     if check_only:
@@ -195,7 +198,7 @@ def run_wizard(sep_modes=None, game_sizes=None, include_aux=None, check_only=Fal
 
 
 def main():
-    parser = argparse.ArgumentParser(description="EasyCover 模型下載精靈")
+    parser = argparse.ArgumentParser(description="Vopre 模型下載精靈")
     parser.add_argument("--check", action="store_true", help="只顯示目前模型安裝狀態，不進行下載")
     parser.add_argument("--preset", choices=["fast", "quality"], default=None, help="直接套用效能版 (fast) 或品質版 (quality)")
     parser.add_argument("--sep", choices=["fast", "quality", "both", "none"], default=None, help="指定分離方案")

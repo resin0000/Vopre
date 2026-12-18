@@ -54,7 +54,7 @@ def export_musicxml(song_title, out_xml_path, main_mid_path, bpm, key_info=None)
 
     part.makeRests(fillGaps=True, inPlace=True)
     score = stream.Score()
-    score.metadata = metadata.Metadata(title=str(song_title or "EasyCover"))
+    score.metadata = metadata.Metadata(title=str(song_title or "Vopre"))
     score.insert(0, part)
     score.write("musicxml", fp=out_xml_path)  # 寫出時 music21 會自動分小節、拆音、加連結線
     return True

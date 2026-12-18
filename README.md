@@ -1,8 +1,8 @@
-![EasyCover Banner](assets/banner.en.png)
+![Vopre Banner](assets/banner.en.png)
 
 **English** | [繁體中文](README.zh-TW.md)
 
-# EasyCover
+# Vopre
 
 A desktop tool for cover songs. It splits a song into **instrumental, lead vocal and harmony** on your own computer, turns the **vocals** into MIDI, and exports DAW project files (`.dawproject`, `.rpp`, `.musicxml`).
 
@@ -10,7 +10,7 @@ A desktop tool for cover songs. It splits a song into **instrumental, lead vocal
 
 > All separation and transcription results are **for reference only**. Check pitch, timing and harmony by ear.
 
-![EasyCover main window](docs/screenshot.en.png)
+![Vopre main window](docs/screenshot.en.png)
 
 ---
 
@@ -40,7 +40,7 @@ Measured on an RTX 4070 Ti PC with the Fast models (High quality takes over twic
 
 ### Setup wizard
 
-Download `EasyCover_Setup.exe` from [Releases](https://github.com/resin0000/EasyCover/releases/latest), run it, pick a language, and follow the steps. It downloads Python, the AI packages, FFmpeg and the basic models into its own folder, then creates a shortcut. No administrator rights are needed.
+Download `Vopre_Setup.exe` from [Releases](https://github.com/resin0000/Vopre/releases/latest), run it, pick a language, and follow the steps. It downloads Python, the AI packages, FFmpeg and the basic models into its own folder, then creates a shortcut. No administrator rights are needed.
 
 To build the installer yourself, install [Inno Setup](https://jrsoftware.org/isinfo.php) 6.4 or later and run:
 
@@ -56,12 +56,12 @@ When it starts, the app asks GitHub whether a newer version exists. If so, a but
 
 ### From the source folder
 
-Double-click **`scripts\安裝EasyCover.bat`** (the script messages are in Chinese). It installs Python 3.11 and FFmpeg through `winget`, creates `venv\`, and lets you pick which models to download. Then open **EasyCover** from the desktop shortcut.
+Double-click **`scripts\安裝Vopre.bat`** (the script messages are in Chinese). It installs Python 3.11 and FFmpeg through `winget`, creates `venv\`, and lets you pick which models to download. Then open **Vopre** from the desktop shortcut.
 
 <details>
 <summary>Manual installation</summary>
 
-You need [Python 3.11 (64-bit)](https://www.python.org/downloads/release/python-3119/) and [FFmpeg](https://www.gyan.dev/ffmpeg/builds/) (on `PATH`, or in `EasyCover\ffmpeg\`).
+You need [Python 3.11 (64-bit)](https://www.python.org/downloads/release/python-3119/) and [FFmpeg](https://www.gyan.dev/ffmpeg/builds/) (on `PATH`, or in `Vopre\ffmpeg\`).
 
 ```powershell
 python -m venv venv
@@ -98,7 +98,7 @@ A macOS version is **planned**. It is not available yet.
 | | Fast | High quality |
 |---|---|---|
 | A 3-minute song (GPU) | about 1 minute | about 2.5 minutes |
-| Model size | about 120 MB (installed with the app) | about 1.5 GB (downloaded when first chosen) |
+| Model size | about 120 MB (installed with the app) | about 0.8 GB (downloaded when first chosen) |
 | Instrumental | Good | About the same |
 | Lead vocal | Sometimes picks up harmony or noise | Cleaner |
 | Harmony | Often quiet or missing parts | Clearly more complete |
@@ -130,8 +130,8 @@ All WAV and MIDI files start with the same short silence (less than one bar), so
 | Purpose | Fast | High quality |
 |---|---|---|
 | Vocals / instrumental | `Kim_Vocal_2.onnx` (~67 MB) | `model_bs_roformer_ep_317_sdr_12.9755.ckpt` (~610 MB) |
-| Lead / harmony | `UVR_MDXNET_KARA_2.onnx` (~53 MB) | `mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt` (~871 MB) |
-| De-reverb (for MIDI only) | `UVR-DeEcho-DeReverb.pth` (~213 MB) | same |
+| Lead / harmony | `UVR_MDXNET_KARA_2.onnx` (~53 MB) | `bs_roformer_karaoke_anvuew.ckpt` (~204 MB) |
+| De-reverb (for lead vocal MIDI only) | `UVR-DeEcho-DeReverb.pth` (~213 MB) | same |
 | Beat detection | `beat_this-final0.ckpt` (~77 MB) | same |
 
 Lead vocal transcription uses [GAME](https://github.com/openvpi/GAME) in three sizes: Fast (~44 MB), Standard (~171 MB) and Precise (~345 MB). Harmony transcription uses Basic Pitch. Models are stored in `models\`.
@@ -140,7 +140,7 @@ Lead vocal transcription uses [GAME](https://github.com/openvpi/GAME) in three s
 
 ## Licence and credits
 
-EasyCover is open source under [GPL-3.0](LICENSE). Copyright (C) 2026 resin0000. If you share it or a modified version, you must keep it open source under the same licence, keep the [NOTICE](NOTICE), and credit resin0000 with a link to this repository.
+Vopre is open source under [GPL-3.0](LICENSE). Copyright (C) 2026 resin0000. If you share it or a modified version, you must keep it open source under the same licence, keep the [NOTICE](NOTICE), and credit resin0000 with a link to this repository.
 
 The AI models and libraries keep their own terms, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Note that the GAME model weights are non-commercial (CC BY-NC-SA 4.0), and several separation models state no licence. Thanks to Ultimate Vocal Remover and its developers, and to all model authors.
 

@@ -79,7 +79,7 @@ _TEXT = {
     "原始碼": ("Source code", "ソースコード"),
     "模型與第三方元件": ("Models and third-party components", "モデルと外部コンポーネント"),
     "關閉": ("Close", "閉じる"),
-    "關於 EasyCover": ("About EasyCover", "EasyCover について"),
+    "關於 Vopre": ("About Vopre", "Vopre について"),
     "深色模式": ("Dark mode", "ダークモード"),
     "淺色模式": ("Light mode", "ライトモード"),
     "伴奏軌 Instrumental": ("Instrumental", "伴奏 Instrumental"),
@@ -217,7 +217,7 @@ _TEXT = {
     "（{value}）": (" ({value})", "（{value}）"),
     # 啟動器
     "正在啟動，請稍候…": ("Starting, please wait…", "起動しています。お待ちください…"),
-    "EasyCover 無法啟動。請重新執行安裝精靈；若仍失敗，請提供記錄檔：\n{path}": (
-        "EasyCover could not start. Run the setup again; if it still fails, share this log file:\n{path}",
-        "EasyCover を起動できませんでした。セットアップを再実行し、それでも失敗する場合はこのログをお送りください：\n{path}"),
+    "Vopre 無法啟動。請重新執行安裝精靈；若仍失敗，請提供記錄檔：\n{path}": (
+        "Vopre could not start. Run the setup again; if it still fails, share this log file:\n{path}",
+        "Vopre を起動できませんでした。セットアップを再実行し、それでも失敗する場合はこのログをお送りください：\n{path}"),
 }

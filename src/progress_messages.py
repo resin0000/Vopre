@@ -1,5 +1,5 @@
 """
-EasyCover 進度條文案與定時輪播：
+Vopre 進度條文案與定時輪播：
 - 每個處理階段各自維護 50 句俏皮文案（共 11 階段 550 句），進入階段時先隨機挑一句顯示
 - 若單一階段耗時較長，背景執行緒會每隔 3 秒自動輪播同階段的其他文案（不連續重複）
 - 進度透過 on_update(value, desc) 回呼送出，不依賴任何介面框架
@@ -621,7 +621,7 @@ class PlayfulProgress:
             self._thread = threading.Thread(
                 target=self._rotate_loop,
                 daemon=True,
-                name="easycover-progress-rotator",
+                name="vopre-progress-rotator",
             )
             self._thread.start()
         return self
@@ -785,7 +785,7 @@ def play_done_chime():
                 except Exception:
                     pass
 
-        threading.Thread(target=_play_win, daemon=True, name="easycover-done-chime").start()
+        threading.Thread(target=_play_win, daemon=True, name="vopre-done-chime").start()
         return
 
     try:
