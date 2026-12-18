@@ -28,7 +28,7 @@ from .config import (
 )
 from .i18n import tr
 from .models import DRY_STEMS
-from .progress import report_stage
+from .progress import StepProgress, report_stage, separator_progress
 
 if HAS_TORCH:
     import torch
@@ -188,10 +188,11 @@ def separate_three_stems(source_wav, temp_dir, paths, use_gpu=True, device_label
     use_fp16 = bool(use_gpu and HAS_TORCH and torch.cuda.is_available())
     os.makedirs(paths.raw_stems_dir, exist_ok=True)
 
-    report_stage(progress, 0.15, "sep_vocals")
+    report_stage(progress, "sep_vocals")
     sep1 = _separator(output_dir=temp_dir, output_format="WAV", use_native_fp16=use_fp16)
     sep1.load_model(model_filename=mode_info["stage1"])
-    stage1_files = sep1.separate(source_wav)
+    with separator_progress(StepProgress(progress, "sep_vocals")):
+        stage1_files = sep1.separate(source_wav)
     total_vocal_path = os.path.join(temp_dir, "total_vocals.wav")
     vocals, instrumental = _pick_output(stage1_files, temp_dir, "vocals", mode_info["stage1"])
     shutil.move(instrumental, paths.raw_inst)
@@ -199,10 +200,11 @@ def separate_three_stems(source_wav, temp_dir, paths, use_gpu=True, device_label
     del sep1
     clear_memory()
 
-    report_stage(progress, 0.40, "sep_karaoke")
+    report_stage(progress, "sep_karaoke")
     sep2 = _separator(output_dir=temp_dir, output_format="WAV", use_native_fp16=use_fp16)
     sep2.load_model(model_filename=mode_info["stage2"])
-    stage2_files = sep2.separate(total_vocal_path)
+    with separator_progress(StepProgress(progress, "sep_karaoke")):
+        stage2_files = sep2.separate(total_vocal_path)
     lead, backing = _pick_output(stage2_files, temp_dir, "karaoke", mode_info["stage2"])
     shutil.move(lead, paths.raw_main)
     shutil.move(backing, paths.raw_backing)
@@ -220,10 +222,11 @@ def _pick_dry_output(files, out_dir, model):
     return dry[0]
 
 
-def dereverb_stems_for_midi(wav_paths, temp_dir, model=DEFAULT_DEREVERB):
+def dereverb_stems_for_midi(wav_paths, temp_dir, model=DEFAULT_DEREVERB, step=None):
     """
     De-reverbed copies of the stems MIDI is made from; the original WAVs stay as they are.
     Silent or missing stems are returned unchanged. A model that fails raises: the user chose it.
+    step: a progress.StepProgress for the "dereverb" stage, or None.
     """
     results = list(wav_paths)
     active_indices = []
@@ -246,8 +249,12 @@ def dereverb_stems_for_midi(wav_paths, temp_dir, model=DEFAULT_DEREVERB):
     try:
         sep = _separator(output_dir=dereverb_dir, output_format="WAV")
         sep.load_model(model_filename=model)
-        for idx in active_indices:
-            results[idx] = _pick_dry_output(sep.separate(wav_paths[idx]), dereverb_dir, model)
+        count = len(active_indices)
+        for n, idx in enumerate(active_indices):
+            stem_step = step.sub(n / count, (n + 1) / count) if step is not None else None
+            with separator_progress(stem_step):
+                files = sep.separate(wav_paths[idx])
+            results[idx] = _pick_dry_output(files, dereverb_dir, model)
     finally:
         if sep is not None:
             del sep

@@ -88,8 +88,11 @@ def register(server: Server) -> None:
         if lacking:
             raise RpcError(MODELS_MISSING, f"models not installed: {', '.join(lacking)}", {"missing": lacking})
 
-        def progress(fraction, stage):
-            req.notify("job.progress", {"request": req.id, "fraction": fraction, "stage": stage})
+        def progress(fraction, stage, step_fraction=None):
+            req.notify(
+                "job.progress",
+                {"request": req.id, "fraction": fraction, "stage": stage, "step_fraction": step_fraction},
+            )
 
         temp_dir = tempfile.mkdtemp(prefix="vopre_job_")
         try:

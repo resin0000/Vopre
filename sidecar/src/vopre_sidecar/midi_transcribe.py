@@ -125,16 +125,27 @@ def transcribe_main_vocal(
     scale_pitch_classes=None,
     quantize_strength=0.0,
     game_model_size=DEFAULT_GAME_MODEL_SIZE,
+    step=None,
 ):
-    """主唱轉譜：前處理 -> GAME -> vocal_postproc 精煉 -> 輸出 MIDI。回傳「疑似混入和聲」的時間區段清單。"""
+    """
+    主唱轉譜：前處理 -> GAME -> vocal_postproc 精煉 -> 輸出 MIDI。回傳「疑似混入和聲」的時間區段清單。
+    step：progress.StepProgress 或 None。前處理後到 5%，載入 GAME 模型後到 20%，
+    逐段推論佔 20%~90%，精煉與輸出之後補滿。
+    """
+    game_step = step.sub(0.20, 0.90) if step is not None else None
     work_dir = tempfile.mkdtemp()
     overlap_warnings = []
     try:
         cleaned_wav = os.path.join(work_dir, "main_clean.wav")
         notes = []
         if preprocess_vocal_for_midi(audio_path, cleaned_wav):
+            if step is not None:
+                step(0.05)
             size_key = normalize_game_size(game_model_size)
-            notes = _get_game_extractor(model_size=size_key, use_gpu=use_gpu).extract(cleaned_wav)
+            extractor = _get_game_extractor(model_size=size_key, use_gpu=use_gpu)
+            if game_step is not None:
+                game_step(0.0)
+            notes = extractor.extract(cleaned_wav, on_progress=game_step)
             backing_intervals = None
             if backing_audio_path and os.path.exists(backing_audio_path):
                 backing_intervals = get_active_backing_intervals(backing_audio_path, pad_sec=0.06)
@@ -164,6 +175,8 @@ def transcribe_main_vocal(
                 ))
 
         _write_midi([vocal_inst], out_mid_path, midi_tempo)
+        if step is not None:
+            step(1.0)
         return overlap_warnings
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)

@@ -199,12 +199,19 @@ class GameExtractor:
         )
         return scores[0], durations[0], presence[0] & mask_n[0]
 
-    def extract(self, wav_path):
-        """回傳 [(start_sec, end_sec, midi_pitch_float)]，不含休止符，依時間排序。"""
+    def extract(self, wav_path, on_progress=None):
+        """
+        回傳 [(start_sec, end_sec, midi_pitch_float)]，不含休止符，依時間排序。
+        on_progress(f)：每做完一段就以「已處理的音訊長度比例」回報（可省略）。
+        """
         y, _ = librosa.load(wav_path, sr=self.sr, mono=True)
         y = y.astype(np.float32)
         notes = []
-        for start, end in _slice_waveform(y, self.sr):
+        slices = _slice_waveform(y, self.sr)
+        total = sum(end - start for start, end in slices) or 1
+        done = 0
+        for start, end in slices:
+            done += end - start
             if end - start < 2048:
                 continue
             limit = end / self.sr
@@ -215,4 +222,6 @@ class GameExtractor:
                 if is_note and t_end - t >= 0.03:
                     notes.append((t, t_end, float(pitch)))
                 t = t_end
+            if on_progress is not None:
+                on_progress(done / total)
         return notes
