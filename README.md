@@ -38,22 +38,28 @@ A desktop tool for cover songs. It splits a song into **instrumental, lead vocal
 
 Measured on an RTX 4070 Ti PC with the Fast models (High quality takes over twice as long); other computers will differ. RTX 50 series cards are untested.
 
-> **The app is being rewritten** on this branch: a native Rust UI (gpui) that manages its own data folder and runs the AI engine as a Python sidecar. Nothing is installed on the system; everything lives in a folder you choose. The old setup wizard and NiceGUI window are gone here; until the new UI is ready, use the command-line proof of concept below. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+> **The app is being rewritten** on this branch: a native Rust UI (gpui) that manages its own data folder and runs the AI engine as a Python sidecar. Nothing is installed on the system; everything lives in a folder you choose. The old setup wizard and NiceGUI window are gone here; the new app (`vopre-app`) works but is still early. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ### Development
 
 You need [Rust](https://rustup.rs/). Python, uv, FFmpeg and the models are downloaded into the data folder.
 
 ```powershell
+cargo run -p vopre-app                      # the app; the first run asks for the data folder (default ~\.vopre)
+```
+
+The same steps from the command line (the data folder defaults to the one the app saved, else `~\.vopre`):
+
+```powershell
 cargo build -p vopre-cli
-$env:VOPRE_DATA_DIR = "D:\VopreData"        # any folder; can be on another drive
+$env:VOPRE_DATA_DIR = "D:\VopreData"        # optional; any folder, can be on another drive
 .\target\debug\vopre-cli setup              # uv, FFmpeg, Python environment (GPU or CPU build picked automatically)
 .\target\debug\vopre-cli models --sep fast --game small
 .\target\debug\vopre-cli run --file song.flac --formats dawproject,rpp
 .\target\debug\vopre-cli run --song "song"  # redo the MIDI only
 ```
 
-Add `--dev` to run the Python code from `sidecar/` in this checkout instead of the copy built into the binary, and `-v` to see the engine's log (always written to `<data>\logs\sidecar.log`). Ctrl+C cancels after the current step; press it again to stop at once.
+`vopre-cli run` downloads any missing models first. Add `--dev` (app: `--dev` in debug builds, or `VOPRE_DEV_SIDECAR=1`) to run the Python code from `sidecar/` in this checkout instead of the copy built into the binary, and `-v` to see the engine's log (always written to `<data>\logs\sidecar.log`). Ctrl+C cancels after the current step; press it again to stop at once.
 
 Python side: `cd sidecar; uv sync --extra cu128` (or `--extra cpu`), then `uv run pytest`.
 ### macOS

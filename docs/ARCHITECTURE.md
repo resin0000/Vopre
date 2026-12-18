@@ -6,9 +6,9 @@ setup); the sidecar only computes.
 
 ```text
 ┌──────────── Vopre app (Rust, one exe, no installer) ─────────────┐
-│  vopre-app (gpui-kit UI, planned)       vopre-cli (proof of concept) │
+│  vopre-app (gpui-kit UI)                vopre-cli (dev/test CLI)     │
 │        │                                     │                        │
-│        ├── vopre-env      data folder: uv, Python, FFmpeg, env, paths │
+│        ├── vopre-env      data folder: uv, Python, FFmpeg, models     │
 │        └── vopre-sidecar  start process, JSON-RPC client, Job Object  │
 │                 │  vopre-protocol: message types                      │
 └─────────────────┼────────────────────────────────────────────────────┘
@@ -26,12 +26,30 @@ Cargo.toml                Rust workspace
 crates/
   vopre-protocol/         request/notification types (mirror of sidecar/api.py)
   vopre-sidecar/          spawn + JSON-RPC client; runtime-agnostic (flume channels)
-  vopre-env/              data folder, pinned downloads, uv, embedded sidecar source
-  vopre-cli/              PoC CLI and lifecycle tests
+  vopre-env/              data folder, pinned downloads (per-OS code in src/tools/),
+                          model downloads, embedded sidecar source, saved data-folder location
+  vopre-cli/              dev/test CLI and lifecycle tests
+  vopre-app/              the desktop app (gpui-kit); UI text in locales/*.yml (rust-i18n)
 sidecar/                  Python project (pyproject.toml + uv.lock), src/vopre_sidecar/
+                          (its own text: src/vopre_sidecar/locales/messages.yml)
 docs/SIDECAR_PROTOCOL.md  the protocol
-assets/i18n/              UI text owned by the app (e.g. the rotating progress messages)
 ```
+
+## Where the data folder is
+
+The first run asks for a folder (default `~/.vopre`). The choice is saved in `vopre.toml` next to
+the executable (beside the bundle on macOS), or in `~/.vopre/vopre.toml` when that folder isn't
+writable; it is looked up in the same order. A data folder inside the executable's folder is saved
+as a relative path, so a portable copy on a USB drive keeps working. App settings (language,
+theme, last options) live in `<data>/settings.toml`.
+
+## Models
+
+The sidecar knows which files each model needs and builds the list from audio-separator's own
+lookup code (`models.catalog`: URL, path, and SHA-256/size when known), plus the GAME and
+beat_this checkpoints. The app downloads them (`vopre-env::download_models`: `.partial` file,
+HTTP Range resume, size/SHA-256 check, cancellable). The sidecar never downloads anything;
+`job.run` fails with `MODELS_MISSING` if a file is absent.
 
 ## Data folder
 
@@ -43,7 +61,7 @@ here (`TORCH_HOME`, `HF_HOME`, `NUMBA_CACHE_DIR`, `XDG_CACHE_HOME`, `TMP`, uv's
 ```text
 <data>/
   tools/uv-0.13.17/          pinned, SHA-256 checked
-  tools/ffmpeg-9.1/          pinned, SHA-256 checked (Windows; elsewhere from PATH for now)
+  tools/ffmpeg-9.1/          pinned, SHA-256 checked (Windows: GyanD; macOS/Linux: martin-riedl.de)
   python/                    Python builds downloaded by uv
   cache/                     uv, numba, torch, … caches
   sidecar/<source-hash>/     sidecar source unpacked from the exe
@@ -83,7 +101,8 @@ and only does what is missing. A second run takes about 50 ms.
 | Transport | Decided: JSON-RPC over stdio, local only |
 | Sidecar source | Decided for now: embedded in the exe (downloadable updates later, maybe) |
 | Packaging | Decided: portable, no installer |
-| UI | Planned: gpui-kit (`vopre-app`) |
-| Model downloads | Still in the sidecar (`models.download`); may move to `vopre-env` with a manifest |
-| FFmpeg on macOS/Linux | Not pinned yet: taken from PATH |
+| UI | gpui-kit (`vopre-app`): data folder → setup → job screen |
+| Model downloads | In Rust (`vopre-env`), list from the sidecar's `models.catalog` |
+| FFmpeg on macOS/Linux | Pinned 9.1 builds; Linux needs glibc ≥ 2.35. Untested on those OSes |
+| Model mirrors | One URL per file (audio-separator's first choice); no fallback mirror yet |
 | macOS GPU (MPS) | Not wired in the pipeline yet (only CUDA or CPU) |

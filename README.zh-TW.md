@@ -37,22 +37,28 @@
 
 以 RTX 4070 Ti 的電腦、快速版模型實測（高品質約 2 倍多），其他電腦會不同。RTX 50 系列尚未實測。
 
-> **本分支正在改寫程式**：改用 Rust 原生介面（gpui），由程式自己管理資料夾，AI 運算交給 Python 背景程序（sidecar）。不會在系統裡安裝任何東西，全部放在你選的資料夾中。舊的安裝精靈與 NiceGUI 視窗在本分支已移除；新介面完成前，請用下面的命令列版本。架構說明見 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+> **本分支正在改寫程式**：改用 Rust 原生介面（gpui），由程式自己管理資料夾，AI 運算交給 Python 背景程序（sidecar）。不會在系統裡安裝任何東西，全部放在你選的資料夾中。舊的安裝精靈與 NiceGUI 視窗在本分支已移除；新介面（`vopre-app`）已可使用，但仍在初期階段。架構說明見 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
 ### 開發
 
 需要 [Rust](https://rustup.rs/)。Python、uv、FFmpeg 與模型都會下載到資料夾裡。
 
 ```powershell
+cargo run -p vopre-app                      # 主程式；第一次執行會詢問資料夾位置（預設 ~\.vopre）
+```
+
+也可以用命令列做同樣的事（資料夾預設為主程式記住的位置，否則是 `~\.vopre`）：
+
+```powershell
 cargo build -p vopre-cli
-$env:VOPRE_DATA_DIR = "D:\VopreData"        # 任何資料夾，可在其他磁碟
+$env:VOPRE_DATA_DIR = "D:\VopreData"        # 可省略；任何資料夾，可在其他磁碟
 .\target\debug\vopre-cli setup              # uv、FFmpeg、Python 環境（自動判斷顯卡版或 CPU 版）
 .\target\debug\vopre-cli models --sep fast --game small
 .\target\debug\vopre-cli run --file song.flac --formats dawproject,rpp
 .\target\debug\vopre-cli run --song "song"  # 只重做 MIDI
 ```
 
-加 `--dev` 會直接執行本資料夾 `sidecar/` 裡的 Python 程式（而不是內建在執行檔裡的版本）；加 `-v` 會顯示引擎的紀錄（一律寫在 `<資料夾>\logs\sidecar.log`）。按 Ctrl+C 會在目前步驟完成後取消，再按一次立即停止。
+`vopre-cli run` 會先下載缺少的模型。加 `--dev`（主程式：debug 版加 `--dev`，或設定 `VOPRE_DEV_SIDECAR=1`）會直接執行本資料夾 `sidecar/` 裡的 Python 程式（而不是內建在執行檔裡的版本）；加 `-v` 會顯示引擎的紀錄（一律寫在 `<資料夾>\logs\sidecar.log`）。按 Ctrl+C 會在目前步驟完成後取消，再按一次立即停止。
 
 Python 部分：`cd sidecar; uv sync --extra cu128`（或 `--extra cpu`），再執行 `uv run pytest`。
 ## 分軌品質怎麼選
