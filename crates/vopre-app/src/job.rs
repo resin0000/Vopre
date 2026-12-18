@@ -1192,6 +1192,7 @@ impl JobView {
                             .justify_between()
                             .child(
                                 Label::new(title)
+                                    .id(SharedString::from(format!("sep-{key}-title")))
                                     .text_sm()
                                     .font_medium()
                                     .when(!enabled, |l| l.text_color(theme.muted_foreground)),
@@ -1201,6 +1202,7 @@ impl JobView {
                     .when(enabled, |el| el.child(selector).child(model))
                     .child(
                         Label::new(hint)
+                            .id(SharedString::from(format!("sep-{key}-hint")))
                             .text_xs()
                             .text_color(theme.muted_foreground),
                     ),
@@ -1222,6 +1224,7 @@ impl JobView {
                     .child(
                         div().flex_1().min_w_0().overflow_hidden().child(
                             Label::new(catalog.display_name(id).to_string())
+                                .id(SharedString::from(format!("model-line-name:{id}")))
                                 .text_sm()
                                 .font_semibold(),
                         ),
@@ -1237,6 +1240,7 @@ impl JobView {
                         }))
                         .children(sdr.map(|sdr| {
                             Label::new(format!("SDR {sdr:.2} dB"))
+                                .id(SharedString::from(format!("model-line-sdr:{id}")))
                                 .text_xs()
                                 .font_family(theme.mono_font_family.clone())
                                 .text_color(theme.muted_foreground)
@@ -1272,6 +1276,7 @@ impl JobView {
                 .gap_1()
                 .child(
                     Label::new(t!("job.custom.none_installed"))
+                        .id(SharedString::from(format!("custom-{key}-none")))
                         .text_sm()
                         .text_color(muted),
                 )

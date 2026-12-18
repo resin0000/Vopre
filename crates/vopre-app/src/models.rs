@@ -698,8 +698,9 @@ impl ModelsView {
 
     fn render_header_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let head = |text: SharedString| {
+        let head = |key: &'static str, text: SharedString| {
             Label::new(text)
+                .id(SharedString::from(format!("models-head:{key}")))
                 .text_xs()
                 .font_semibold()
                 .text_color(theme.muted_foreground)
@@ -716,37 +717,37 @@ impl ModelsView {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .child(head(t!("models.col.name").into_owned().into())),
+                    .child(head("name", t!("models.col.name").into_owned().into())),
             )
             .child(
                 div()
                     .w(rems(COL_ARCH))
                     .flex_none()
-                    .child(head(t!("models.col.arch").into_owned().into())),
+                    .child(head("arch", t!("models.col.arch").into_owned().into())),
             )
             .child(
                 div()
                     .w(rems(COL_STEMS))
                     .flex_none()
-                    .child(head(t!("models.col.stems").into_owned().into())),
+                    .child(head("stems", t!("models.col.stems").into_owned().into())),
             )
             .child(
                 div()
                     .w(rems(COL_SDR))
                     .flex_none()
-                    .child(head(t!("models.col.sdr").into_owned().into())),
+                    .child(head("sdr", t!("models.col.sdr").into_owned().into())),
             )
             .child(
                 div()
                     .w(rems(COL_SIZE))
                     .flex_none()
-                    .child(head(t!("models.col.size").into_owned().into())),
+                    .child(head("size", t!("models.col.size").into_owned().into())),
             )
             .child(
                 div()
                     .w(rems(COL_STATUS))
                     .flex_none()
-                    .child(head(t!("models.col.status").into_owned().into())),
+                    .child(head("status", t!("models.col.status").into_owned().into())),
             )
             .child(div().w(rems(COL_ACTION)).flex_none())
     }
@@ -769,13 +770,17 @@ impl ModelsView {
         let is_current = downloading.is_some_and(|d| d.current.as_deref() == Some(id.as_ref()));
         let is_queued = downloading.is_some_and(|d| d.queue.iter().any(|q| q == id.as_ref()));
         let can_modify = self.can_modify(cx);
+        // Labels take their a11y id from the call site, and every row shares these, so key them.
+        let lid = |col: &str| SharedString::from(format!("model-{col}:{id}"));
 
         let size: AnyElement = match self.sizes.get(id.as_ref()) {
             Some(Size::Known(b)) => Label::new(units::bytes(*b))
+                .id(lid("size"))
                 .text_sm()
                 .font_family(theme.mono_font_family.clone())
                 .into_any_element(),
             Some(Size::Unknown) => Label::new(t!("models.size.unknown"))
+                .id(lid("size"))
                 .text_sm()
                 .text_color(muted)
                 .into_any_element(),
@@ -786,10 +791,12 @@ impl ModelsView {
         };
         let sdr: AnyElement = match row.sdr {
             Some(v) => Label::new(format!("{v:.2} dB"))
+                .id(lid("sdr"))
                 .text_sm()
                 .font_family(theme.mono_font_family.clone())
                 .into_any_element(),
             None => Label::new("—")
+                .id(lid("sdr"))
                 .text_sm()
                 .text_color(muted)
                 .into_any_element(),
@@ -802,13 +809,13 @@ impl ModelsView {
                         .small()
                         .text_color(theme.success),
                 )
-                .child(Label::new(t!("models.status.installed")).text_sm())
+                .child(Label::new(t!("models.status.installed")).id(lid("status")).text_sm())
                 .into_any_element()
         } else if is_current {
             h_flex()
                 .gap_1()
                 .child(Spinner::new().small())
-                .child(Label::new(t!("models.status.downloading")).text_sm())
+                .child(Label::new(t!("models.status.downloading")).id(lid("status")).text_sm())
                 .into_any_element()
         } else if self.failed.contains_key(id.as_ref()) {
             h_flex()
@@ -820,17 +827,20 @@ impl ModelsView {
                 )
                 .child(
                     Label::new(t!("models.status.failed"))
+                        .id(lid("status"))
                         .text_sm()
                         .text_color(theme.danger),
                 )
                 .into_any_element()
         } else if is_queued {
             Label::new(t!("models.status.queued"))
+                .id(lid("status"))
                 .text_sm()
                 .text_color(muted)
                 .into_any_element()
         } else {
             Label::new(t!("models.status.not_installed"))
+                .id(lid("status"))
                 .text_sm()
                 .text_color(muted)
                 .into_any_element()
@@ -883,7 +893,10 @@ impl ModelsView {
                         div()
                             .min_w_0()
                             .overflow_hidden()
-                            .child(Label::new(row.name.clone()).text_sm().truncate()),
+                            .child(Label::new(row.name.clone())
+                                    .id(lid("name"))
+                                    .text_sm()
+                                    .truncate()),
                     )
                     .children(row.presets.iter().map(|p| {
                         Tag::secondary()
@@ -897,7 +910,10 @@ impl ModelsView {
                 div()
                     .w(rems(COL_ARCH))
                     .flex_none()
-                    .child(Label::new(row.arch.clone()).text_sm().text_color(muted)),
+                    .child(Label::new(row.arch.clone())
+                            .id(lid("arch"))
+                            .text_sm()
+                            .text_color(muted)),
             )
             .child(
                 div()
@@ -906,6 +922,7 @@ impl ModelsView {
                     .overflow_hidden()
                     .child(
                         Label::new(row.stems.clone())
+                            .id(lid("stems"))
                             .text_sm()
                             .text_color(muted)
                             .truncate(),
