@@ -358,48 +358,92 @@ def _merge_into_sections(intervals, max_gap_sec=1.0):
     return sections
 
 
+_POLY_HARMONICS = (12, 19, 24, 28, 31, 36)  # 估聲部數時排除的上方泛音半音差
+_POLY_HARM_VEL_RATIO = 0.60                  # 泛音力度低於基音此比例才不計入獨立聲部
+
+
+def _clean_polyphony_grid(notes, dt=0.02, tail_trim=0.10, max_trim_frac=0.60):
+    """
+    計算每個時間格的「乾淨同時發聲數」：
+    - 非對稱修剪音尾（最多 tail_trim、不超過音長 max_trim_frac），消掉殘響與連音換字拖尾，
+      同時保留短和弦的起音重疊
+    - 同時間格內若某音正好落在較強音的上方泛音（+12/+19/+24/+28/+31/+36）且力度低於其 60%，
+      僅在估計聲部數時不計入獨立聲部（不刪除 MIDI 裡的音符）
+    """
+    if not notes:
+        return np.zeros(1, dtype=np.int32)
+    grid_len = int(np.ceil(max(n.end for n in notes) / dt)) + 1
+    frames = [[] for _ in range(grid_len)]
+    for n in notes:
+        dur = n.end - n.start
+        trimmed_end = n.end - min(tail_trim, max_trim_frac * dur)
+        s_i = int(np.ceil(n.start / dt))
+        e_i = int(np.floor(trimmed_end / dt))
+        if e_i <= s_i and dur >= 0.05:
+            s_i = int(round(n.start / dt))
+            e_i = min(grid_len, s_i + 1)
+        for t in range(max(0, s_i), min(grid_len, e_i)):
+            frames[t].append((n.pitch, n.velocity))
+
+    poly = np.zeros(grid_len, dtype=np.int32)
+    for t, items in enumerate(frames):
+        if len(items) <= 1:
+            poly[t] = len(items)
+            continue
+        by_pitch = {}
+        for p, v in items:
+            if p not in by_pitch or v > by_pitch[p]:
+                by_pitch[p] = v
+        poly[t] = sum(
+            1 for p, v in by_pitch.items()
+            if not any((p - h) in by_pitch and v < _POLY_HARM_VEL_RATIO * by_pitch[p - h] for h in _POLY_HARMONICS)
+        )
+    return poly
+
+
 def estimate_backing_voice_count(notes, sections, stereo_wide=False):
     """
     估計和聲聲部數 (1~4)：
-    1. 只計算穩定重疊的同時發聲（每顆音頭尾各縮 30 ms，忽略換字瞬間的拖尾重疊）
-    2. 逐段落估計：段落內「同時 k 個音」佔該段有聲時間 >= 20% 且累計 >= 1 秒，該段就算 k 部；
-       全曲取各段最大值（只有副歌出現的三部和聲不會被整首平均掉）
-    3. 全曲層級：同時 k 個音佔全曲有聲時間 >= 12%，也算 k 部
+    1. 以乾淨同時發聲數計算（修剪音尾拖尾、排除上方弱泛音，避免單／雙聲部被誤膨脹）
+    2. 依聲部數遞減門檻（2/3/4 部同時被 Basic Pitch 抓到的機率隨遮蔽指數下降，
+       全曲門檻依序為 10% / 2.5% / 0.8%，最短累計 0.6 / 0.4 / 0.25 秒）
+    3. 局部 12 秒滑動視窗（步進 2 秒）：門檻 20% / 12% / 5%、累計 1.2 / 0.8 / 0.4 秒，
+       讓只有副歌才出現的多部和聲不會被整首長段落稀釋
     4. 判斷為 1 部、但和聲明顯比主唱寬且有少量雙音時，升為 2 部
     """
     if not notes:
         return 0
     dt = 0.02
-    grid_len = int(np.ceil(max(n.end for n in notes) / dt)) + 1
-    poly = np.zeros(grid_len, dtype=np.int32)
-    for n in notes:
-        s_i = int(np.ceil((n.start + 0.03) / dt))
-        e_i = int(np.floor((n.end - 0.03) / dt))
-        if e_i > s_i:
-            poly[max(0, s_i):min(grid_len, e_i)] += 1
-
-    def level_for(active, min_ratio):
-        level = 1
-        for k in (2, 3, 4):
-            k_frames = np.sum(active >= k)
-            if k_frames / len(active) >= min_ratio and k_frames * dt >= 1.0:
-                level = k
-        return level
-
+    poly = _clean_polyphony_grid(notes, dt=dt, tail_trim=0.10)
     all_active = poly[poly > 0]
     if len(all_active) == 0:
         return 1
-    estimate = level_for(all_active, 0.12)
 
-    for s, e in sections:
-        if e - s < 3.0:
-            continue
-        seg = poly[int(s / dt):int(e / dt)]
+    def level_for(active, ratios, min_secs):
+        level = 1
+        n_act = len(active)
+        for k, min_r, min_s in zip((2, 3, 4), ratios, min_secs):
+            k_frames = int(np.sum(active >= k))
+            if k_frames / n_act >= min_r and k_frames * dt >= min_s:
+                level = k
+        return level
+
+    estimate = level_for(all_active, (0.10, 0.025, 0.008), (0.60, 0.40, 0.25))
+
+    win = int(round(12.0 / dt))
+    step = int(round(2.0 / dt))
+    for i in range(0, max(1, len(poly) - win + 1), step):
+        seg = poly[i:i + win]
         seg_active = seg[seg > 0]
-        if len(seg_active) * dt >= 1.0:
-            estimate = max(estimate, level_for(seg_active, 0.20))
+        if len(seg_active) * dt >= 3.0:
+            estimate = max(estimate, level_for(seg_active, (0.20, 0.12, 0.05), (1.20, 0.80, 0.40)))
 
-    if estimate == 1 and stereo_wide and np.mean(all_active >= 2) >= 0.05:
+    if (
+        estimate == 1
+        and stereo_wide
+        and float(np.mean(all_active >= 2)) >= 0.05
+        and int(np.sum(all_active >= 2)) * dt >= 0.5
+    ):
         estimate = 2
     return estimate
 
@@ -407,10 +451,12 @@ def estimate_backing_voice_count(notes, sections, stereo_wide=False):
 def estimate_section_voice_counts(notes, sections, max_voices):
     """
     逐段估聲部數，回傳 [(起, 迄, 聲部數)]。長段落切成約 4 秒一塊（切在音與音之間），
-    某塊內「同時 k 個音」佔有聲時間 >= 15% 且累計 >= 0.4 秒才算 k 部；相鄰同數量的塊合併。
+    使用乾淨同時發聲數與隨聲部數遞減的門檻（2/3/4 部：10%/4%/1.5%，最短 0.25/0.16/0.08 秒）；
+    相鄰同數量的塊合併。
     """
     dt = 0.02
     ordered = sorted(notes, key=lambda n: n.start)
+    poly_full = _clean_polyphony_grid(ordered, dt=dt, tail_trim=0.06)
     chunks = []
     for s, e in sections:
         start, reach = s, s
@@ -423,19 +469,20 @@ def estimate_section_voice_counts(notes, sections, max_voices):
             reach = max(reach, n.end)
         chunks.append((start, max(e, reach)))
 
+    ratios = {2: 0.10, 3: 0.04, 4: 0.015}
+    min_secs = {2: 0.25, 3: 0.16, 4: 0.08}
     counts = []
     for s, e in chunks:
-        poly = np.zeros(max(1, int((e - s) / dt)), dtype=np.int32)
-        for n in ordered:
-            i, j = int((n.start + 0.03 - s) / dt), int((n.end - 0.03 - s) / dt)
-            if j > 0 and i < len(poly):
-                poly[max(0, i):max(0, j)] += 1
-        active = poly[poly > 0]
+        a = max(0, int(s / dt))
+        b = min(len(poly_full), max(a + 1, int(np.ceil(e / dt))))
+        seg = poly_full[a:b]
+        active = seg[seg > 0]
         level = 1
-        for k in range(2, max_voices + 1):
-            frames = np.sum(active >= k)
-            if frames and frames / len(active) >= 0.15 and frames * dt >= 0.4:
-                level = k
+        if len(active):
+            for k in range(2, max_voices + 1):
+                frames = int(np.sum(active >= k))
+                if frames / len(active) >= ratios[k] and frames * dt >= min_secs[k]:
+                    level = k
         if counts and counts[-1][2] == level and s - counts[-1][1] < 1.0:
             counts[-1] = (counts[-1][0], e, level)
         else:
