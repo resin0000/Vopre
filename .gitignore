@@ -30,6 +30,12 @@ Thumbs.db
 .vscode/
 .idea/
 
+# Rust
+target/
+
+# Vopre data folder used during development (uv, Python, envs, models, songs)
+.data/
+
 # Local UI preference
 ui_settings.json
 language.txt

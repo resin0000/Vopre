@@ -1,0 +1,21 @@
+[package]
+name = "vopre-env"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+flate2 = "1.1.11"
+hex = "0.4.3"
+log = "0.4.35"
+sha2 = "0.11.3"
+tar = "0.4.47"
+thiserror = "2.0.21"
+ureq = "3.6.0"
+vopre-sidecar = { version = "0.1.0", path = "../vopre-sidecar" }
+zip = "9.10.0"
+
+[build-dependencies]
+hex = "0.4.3"
+sha2 = "0.11.3"
