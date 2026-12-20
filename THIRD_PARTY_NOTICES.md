@@ -40,6 +40,7 @@ Separation models come from the [Ultimate Vocal Remover](https://github.com/Anjo
 | [Vocal2Midi](https://github.com/Xiantaidu/Vocal2Midi) (adapted smart quantization, GAME batching, vocal synth exporters, DirectML DXGI helper, Japanese lyric G2P front end, and lyric mapping logic; Copyright 2026 Xiantaidu) | Apache-2.0 |
 | [HubertFA](https://github.com/wolfgitpr/HubertFA) (word/phoneme containers and Japanese mora G2P used by the aligner, via Vocal2Midi) | Apache-2.0 |
 | [cpp-pinyin](https://github.com/wolfgitpr/cpp-pinyin) (Python port of the pinyin engine, via TIFA) | Apache-2.0 |
+| [Janome](https://github.com/mocobeta/janome) (Japanese morphological tokenizer for word-grouped `08_Lyrics.txt` romaji; embeds MeCab-IPADIC) | Apache-2.0 (MeCab-IPADIC notice included in package) |
 | Mandarin pinyin dictionaries (`cpp_pinyin/dicts/mandarin`), based on [CC-CEDICT](https://cc-cedict.org/wiki/) | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); see the `License.txt` next to the files |
 | PyTorch | BSD-3-Clause |
 | ONNX Runtime, ONNX | MIT, Apache-2.0 |

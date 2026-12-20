@@ -43,7 +43,7 @@ def export_lyrics_txt(out_txt_path, reference_lyrics, language="ja", include_rom
     out_lines = []
     if include_romanization:
         from .lyric_pipeline import KASHI_G2P_DIRNAME
-        from .lyric_reference import build_reference
+        from .lyric_reference import format_romanization
 
         kashi_dir = os.path.join(MODEL_DIR, KASHI_G2P_DIRNAME)
         for line in text.split("\n"):
@@ -52,9 +52,9 @@ def export_lyrics_txt(out_txt_path, reference_lyrics, language="ja", include_rom
                 out_lines.append("")
                 continue
             out_lines.append(stripped)
-            ref = build_reference(stripped, language, kashi_model_dir=kashi_dir)
-            if ref.phonetic:
-                out_lines.append(" ".join(ref.phonetic))
+            rom = format_romanization(stripped, language, kashi_model_dir=kashi_dir)
+            if rom:
+                out_lines.append(rom)
             out_lines.append("")
         while out_lines and out_lines[-1] == "":
             out_lines.pop()

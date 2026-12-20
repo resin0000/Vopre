@@ -783,6 +783,15 @@ wheels = [
 ]
 
 [[package]]
+name = "janome"
+version = "0.5.3"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/08/55/26e3e008057dcfeb63e79f65c23774daf3003cea4a1aa0a9abe309b4c07f/janome-0.5.3.tar.gz", hash = "sha256:2930821bdffb275a2cef96b7e81e792545813f59a4d1437623cd470870314e23", size = 19384258, upload-time = "2026-12-13T10:27:29.638Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/64/8d/3a54ea3de3a402fad157972970b329f57455e5a4ca3d27aa0f7b341a8045/janome-0.5.3-py3-none-any.whl", hash = "sha256:1a417024a3d406d4136245740a575dee58e9c951407d920738a2195c5e2aca24", size = 19651135, upload-time = "2026-12-13T10:27:23.51Z" },
+]
+
+[[package]]
 name = "jinja2"
 version = "3.1.6"
 source = { registry = "https://pypi.org/simple" }
@@ -2833,6 +2842,7 @@ dependencies = [
     { name = "basic-pitch" },
     { name = "beat-this" },
     { name = "dettato" },
+    { name = "janome" },
     { name = "librosa" },
     { name = "mido" },
     { name = "music21" },
@@ -2886,6 +2896,7 @@ requires-dist = [
     { name = "basic-pitch" },
     { name = "beat-this" },
     { name = "dettato", specifier = ">=2.0.1" },
+    { name = "janome" },
     { name = "librosa" },
     { name = "mido" },
     { name = "music21" },

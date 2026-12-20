@@ -1,7 +1,10 @@
 """參考歌詞：拼音／假名轉換與 ASR 片段比對。"""
+import tempfile
 import unittest
+from pathlib import Path
 
-from vopre_sidecar.lyric_reference import ReferenceLyrics, build_reference, match_asr
+from vopre_sidecar.lyric_reference import ReferenceLyrics, build_reference, format_romanization, match_asr
+from vopre_sidecar.pack_export import export_lyrics_txt
 
 
 def _ref(*pairs):
@@ -65,6 +68,52 @@ class MatchAsrTests(unittest.TestCase):
         m = match_asr(["ai", "ni"], ref)
         self.assertEqual(m.display, ["愛", "你"])
         self.assertEqual(match_asr(["ma", "ai", "ni"], ref).display, ["嗎", "愛", "你"])
+
+
+class WordRomanizationTests(unittest.TestCase):
+    def test_japanese_words_and_conjugations_are_grouped(self):
+        self.assertEqual(
+            format_romanization("心のままに 貪るお互い", "ja"),
+            "kokoro no mama ni musaboru otagai",
+        )
+        self.assertEqual(
+            format_romanization("有り？有り？有り？", "ja"),
+            "ari ari ari",
+        )
+
+    def test_sokuon_and_long_vowel_avoid_cl_marker(self):
+        out = format_romanization("恋愛とラーメンと走った夜", "ja")
+        self.assertNotIn("cl", out.split())
+        self.assertEqual(out, "ren'ai to raamen to hashitta yoru")
+
+    def test_particles_wa_and_e_in_context(self):
+        self.assertEqual(
+            format_romanization("私はあなたへ走る", "ja"),
+            "watashi wa anata e hashiru",
+        )
+
+    def test_chinese_export_keeps_syllables_and_english_casing(self):
+        self.assertEqual(format_romanization("我們 說的話", "zh"), "wo men shuo de hua")
+        self.assertEqual(format_romanization("愛你，Make It！", "zh"), "ai ni Make It")
+        self.assertEqual(format_romanization("頭髮長大了 Don't cry", "zh"), "tou fa zhang da le Don't cry")
+
+    def test_japanese_preserves_english_and_contractions(self):
+        self.assertEqual(
+            format_romanization("Make It すべき Make It すべき", "ja"),
+            "Make It subeki Make It subeki",
+        )
+        self.assertEqual(
+            format_romanization("Don't stop 走る", "ja"),
+            "Don't stop hashiru",
+        )
+
+    def test_export_lyrics_txt_uses_word_romaji(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "08_Lyrics.txt"
+            ok = export_lyrics_txt(str(p), "心のままに 貪るお互い\n", language="ja", include_romanization=True)
+            self.assertTrue(ok)
+            content = p.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(content, ["心のままに 貪るお互い", "kokoro no mama ni musaboru otagai"])
 
 
 if __name__ == "__main__":

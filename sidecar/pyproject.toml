@@ -35,6 +35,8 @@ dependencies = [
     "requests",
     # Lyric alignment: exporting the TiFA checkpoint to ONNX (upstream publishes PyTorch weights only)
     "onnx",
+    # Word-level Japanese lyric romanization for 08_Lyrics.txt (Apache-2.0, pure Python + IPAdic)
+    "janome",
     # Reads locales/messages.yml (audio-separator already depends on it)
     "pyyaml",
     # resampy (used by basic-pitch) imports pkg_resources. `python -m venv` used to ship setuptools,
