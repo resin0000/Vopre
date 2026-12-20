@@ -174,13 +174,18 @@ impl AppShell {
         self.stop_engine();
         let source = self.launch.source.clone();
         let language = self.language;
-        let view = cx.new(|cx| SetupView::new(root, source, language, window, cx));
+        let tier = self.settings.job.tier;
+        let view = cx.new(|cx| SetupView::new(root, source, language, tier, window, cx));
         self._screen_subscription = Some(cx.subscribe_in(
             &view,
             window,
             |this, _, event: &SetupEvent, window, cx| match event {
                 SetupEvent::Ready { engine, events } => {
                     this.show_job(engine.clone(), events.clone(), window, cx)
+                }
+                SetupEvent::TierChosen(tier) => {
+                    this.settings.job.tier = *tier;
+                    this.save_settings_later(cx);
                 }
                 SetupEvent::ChangeFolder => {
                     let current = this
@@ -213,12 +218,11 @@ impl AppShell {
         self._screen_subscription = Some(cx.subscribe_in(
             &view,
             window,
-            |this, _, event: &JobEvent, window, cx| match event {
+            |this, _, event: &JobEvent, _, cx| match event {
                 JobEvent::OptionsChanged(options) => {
                     this.settings.job = options.clone();
                     this.save_settings_later(cx);
                 }
-                JobEvent::OpenModels(step) => this.open_models(*step, window, cx),
             },
         ));
         self.screen = Screen::Job(view);
@@ -396,7 +400,22 @@ impl AppShell {
                 h_flex()
                     .gap_3()
                     .min_w_0()
-                    .child(Label::new("Vopre").text_sm().font_semibold())
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .items_center()
+                            .child(
+                                gpui_kit::gpui::img(std::sync::Arc::new(
+                                    gpui_kit::gpui::Image::from_bytes(
+                                        gpui_kit::gpui::ImageFormat::Png,
+                                        include_bytes!("../../../assets/icon-36.png").to_vec(),
+                                    ),
+                                ))
+                                .w(px(18.0))
+                                .h(px(18.0)),
+                            )
+                            .child(Label::new("Vopre").text_sm().font_semibold()),
+                    )
                     .children(device),
             )
             .child(

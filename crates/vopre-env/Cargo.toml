@@ -21,6 +21,10 @@ vopre-sidecar = { version = "0.1.0", path = "../vopre-sidecar" }
 # Only deflate is needed for the uv and FFmpeg zips (and avoids C codecs like zstd/bzip2).
 zip = { version = "9.10.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
+[target.'cfg(windows)'.dependencies]
+# Reads UVR's install location from the uninstall list (see uvr.rs); already in the tree via gpui.
+windows-registry = "0.6.1"
+
 [build-dependencies]
 hex = "0.4.3"
 sha2 = "0.11.3"

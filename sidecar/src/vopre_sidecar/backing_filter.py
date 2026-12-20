@@ -1,0 +1,246 @@
+"""和聲 MIDI 音符過濾與立體聲寬度分析工具。"""
+import os
+
+import librosa
+import numpy as np
+import soundfile as sf
+from scipy.signal import butter, sosfiltfilt
+
+from .vocal_postproc import scale_at_time
+
+ANALYSIS_SR = 16000
+
+# 實測：移除疑似主唱漏音會連真正的和聲一起刪掉（LET ME BATTLE 召回 19→26 %），預設關閉
+REMOVE_MAIN_BLEED = False
+
+_POLY_HARMONICS = (12, 19, 24, 28, 31, 36)  # 估聲部數時排除的上方泛音半音差
+_POLY_HARM_VEL_RATIO = 0.60                  # 泛音力度低於基音此比例才不計入獨立聲部
+
+
+def _segment_rms(y, sr, start_t, end_t):
+    seg = y[max(0, int(start_t * sr)):max(int(end_t * sr), int(start_t * sr) + 1)]
+    return float(np.sqrt(np.mean(seg ** 2))) if len(seg) else 0.0
+
+
+def _filter_harmonic_ghosts(notes):
+    """
+    剔除泛音與次諧波假音符：
+    - 高 12 或 19 半音（八度、八度+五度）且力度不到低音 0.55 倍 → 上方泛音假音
+    - 低 12 半音且力度不到高音 0.45 倍 → 下方次諧波假音
+    """
+    notes = sorted(notes, key=lambda n: n.start)
+    ghosts = set()
+    for i, a in enumerate(notes):
+        # 依開始時間排序後，只需要往後看「開始得比 a 結束早」的音，就涵蓋所有重疊組合
+        for j in range(i + 1, len(notes)):
+            b = notes[j]
+            if b.start >= a.end:
+                break
+            for high_idx, high, low_idx, low in ((i, a, j, b), (j, b, i, a)):
+                diff = high.pitch - low.pitch
+                if diff not in (12, 19):
+                    continue
+                overlap = min(high.end, low.end) - max(high.start, low.start)
+                if overlap >= 0.5 * (high.end - high.start) and high.velocity < 0.55 * low.velocity:
+                    ghosts.add(high_idx)
+                elif diff == 12 and overlap >= 0.6 * (low.end - low.start) and low.velocity < 0.45 * high.velocity:
+                    ghosts.add(low_idx)
+    return [n for idx, n in enumerate(notes) if idx not in ghosts]
+
+
+def _filter_semitone_clashes(notes):
+    """
+    剔除人聲抖音／滑音造成的 ±1 半音殘影假音：
+    Basic Pitch 遇到抖音時常在主音旁多吐一顆差 1 半音且較弱（或極短）的重疊假音。
+    """
+    notes = sorted(notes, key=lambda n: n.start)
+    dropped = set()
+    for i, a in enumerate(notes):
+        if i in dropped:
+            continue
+        for j in range(i + 1, len(notes)):
+            if j in dropped:
+                continue
+            b = notes[j]
+            if b.start >= a.end:
+                break
+            if abs(a.pitch - b.pitch) != 1:
+                continue
+            overlap = min(a.end, b.end) - max(a.start, b.start)
+            if overlap <= 0:
+                continue
+            a_score = (a.velocity, a.end - a.start)
+            b_score = (b.velocity, b.end - b.start)
+            if a_score <= b_score:
+                weak_idx, weak, strong = i, a, b
+            else:
+                weak_idx, weak, strong = j, b, a
+            weak_dur = max(weak.end - weak.start, 1e-6)
+            if overlap >= 0.5 * weak_dur and (
+                weak.velocity < 0.72 * strong.velocity
+                or (weak_dur < 0.18 and weak.velocity < 0.85 * strong.velocity)
+            ):
+                dropped.add(weak_idx)
+                if weak_idx == i:
+                    break
+    return [n for idx, n in enumerate(notes) if idx not in dropped]
+
+
+def _filter_out_of_scale_weak_notes(notes, scale_pitch_classes, scale_segments=None):
+    """
+    調性輔助過濾：只踢掉「不在該段調內、且明顯偏弱又短」的疑似分離殘留雜音；
+    夠大聲或夠長的真實經過音／借用和弦／轉調音全數保留。
+    """
+    if not notes or (not scale_pitch_classes and not scale_segments):
+        return notes
+    median_vel = float(np.median([n.velocity for n in notes]))
+    weak_vel = max(52.0, 0.60 * median_vel)
+    very_weak_vel = max(46.0, 0.48 * median_vel)
+    kept = []
+    for n in notes:
+        dur = n.end - n.start
+        scale_set = scale_at_time(0.5 * (n.start + n.end), scale_pitch_classes, scale_segments)
+        if scale_set and (n.pitch % 12) not in scale_set and (
+            (n.velocity < weak_vel and dur < 0.25)
+            or (n.velocity < very_weak_vel and dur < 0.45)
+        ):
+            continue
+        kept.append(n)
+    return kept
+
+
+def _remove_main_vocal_bleed(notes, main_notes, backing_wav, main_wav):
+    """
+    剔除主唱漏音：
+    - 與主唱同時、同音高且和聲軌能量 < 主唱 0.35 倍 → 主唱漏音
+    - 與主唱同時、差 1 半音（滑音／抖音漏音）、短於 0.35s 且和聲軌能量 < 主唱 0.22 倍 → 主唱漏音
+    夠大聲的同音（真的有人在疊唱）會保留。
+    """
+    if not main_notes or not os.path.exists(main_wav):
+        return notes
+    y_b, _ = librosa.load(backing_wav, sr=ANALYSIS_SR, mono=True)
+    y_m, _ = librosa.load(main_wav, sr=ANALYSIS_SR, mono=True)
+
+    kept = []
+    for n in notes:
+        dur = n.end - n.start
+        is_bleed = False
+        for m in main_notes:
+            if m.start >= n.end:
+                break
+            pitch_diff = abs(m.pitch - n.pitch)
+            if pitch_diff > 1:
+                continue
+            overlap = min(n.end, m.end) - max(n.start, m.start)
+            if pitch_diff == 0 and overlap >= 0.7 * dur:
+                s, e = max(n.start, m.start), min(n.end, m.end)
+                if _segment_rms(y_b, ANALYSIS_SR, s, e) < 0.35 * _segment_rms(y_m, ANALYSIS_SR, s, e):
+                    is_bleed = True
+                    break
+            elif pitch_diff == 1 and dur < 0.35 and overlap >= 0.75 * dur:
+                s, e = max(n.start, m.start), min(n.end, m.end)
+                if _segment_rms(y_b, ANALYSIS_SR, s, e) < 0.22 * _segment_rms(y_m, ANALYSIS_SR, s, e):
+                    is_bleed = True
+                    break
+        if not is_bleed:
+            kept.append(n)
+    return kept
+
+
+def _stereo_width(wav_path, spans):
+    """
+    人聲頻段（150 Hz~4 kHz）的 Side/Mid 能量比，只計算 spans 時間範圍內。
+    值越大代表左右差異越大；單聲道或無資料回傳 None。
+    """
+    if not wav_path or not os.path.exists(wav_path) or not spans:
+        return None
+    y, sr = sf.read(wav_path, dtype="float32", always_2d=True)
+    if y.shape[1] < 2:
+        return None
+    mask = np.zeros(len(y), dtype=bool)
+    for s, e in spans:
+        mask[max(0, int(s * sr)):min(len(y), int(e * sr))] = True
+    if not np.any(mask):
+        return None
+    sos = butter(4, [150.0, 4000.0], btype="bandpass", fs=sr, output="sos")
+    mid = sosfiltfilt(sos, 0.5 * (y[:, 0] + y[:, 1]))[mask]
+    side = sosfiltfilt(sos, 0.5 * (y[:, 0] - y[:, 1]))[mask]
+    mid_energy = float(np.mean(mid ** 2))
+    if mid_energy < 1e-10:
+        return None
+    return float(np.sqrt(np.mean(side ** 2) / mid_energy))
+
+
+def _backing_is_wider_than_main(backing_wav, backing_notes, main_wav, main_notes):
+    """
+    和聲是否有明顯的左右分軌。以主唱當基準：殘響會讓兩軌同時變寬，
+    只有和聲明顯比主唱寬，才算真的有 L/R 分開錄的和聲。
+    """
+    backing_width = _stereo_width(backing_wav, [(n.start, n.end) for n in backing_notes])
+    if backing_width is None:
+        return False
+    main_width = _stereo_width(main_wav, [(n.start, n.end) for n in (main_notes or [])])
+    if main_width is None:
+        return backing_width >= 0.35
+    return backing_width >= max(0.30, main_width + 0.15)
+
+
+def _merge_into_sections(intervals, max_gap_sec=1.0):
+    sections = []
+    for s, e in intervals:
+        if sections and s - sections[-1][1] < max_gap_sec:
+            sections[-1] = (sections[-1][0], e)
+        else:
+            sections.append((s, e))
+    return sections
+
+
+def _clean_polyphony_grid(notes, dt=0.02, tail_trim=0.10, max_trim_frac=0.60):
+    """
+    計算每個時間格的「乾淨同時發聲數」：
+    - 非對稱修剪音尾（最多 tail_trim、不超過音長 max_trim_frac），消掉殘響與連音換字拖尾，
+      同時保留短和弦的起音重疊
+    - 同時間格內若某音正好落在較強音的上方泛音（+12/+19/+24/+28/+31/+36）且力度低於其 60%，
+      僅在估計聲部數時不計入獨立聲部（不刪除 MIDI 裡的音符）
+    """
+    if not notes:
+        return np.zeros(1, dtype=np.int32)
+    grid_len = int(np.ceil(max(n.end for n in notes) / dt)) + 1
+    frames = [[] for _ in range(grid_len)]
+    for n in notes:
+        dur = n.end - n.start
+        trimmed_end = n.end - min(tail_trim, max_trim_frac * dur)
+        s_i = int(np.ceil(n.start / dt))
+        e_i = int(np.floor(trimmed_end / dt))
+        if e_i <= s_i and dur >= 0.05:
+            s_i = int(round(n.start / dt))
+            e_i = min(grid_len, s_i + 1)
+        for t in range(max(0, s_i), min(grid_len, e_i)):
+            frames[t].append((n.pitch, n.velocity))
+
+    poly = np.zeros(grid_len, dtype=np.int32)
+    for t, items in enumerate(frames):
+        if len(items) <= 1:
+            poly[t] = len(items)
+            continue
+        by_pitch = {}
+        for p, v in items:
+            if p not in by_pitch or v > by_pitch[p]:
+                by_pitch[p] = v
+        poly[t] = sum(
+            1 for p, v in by_pitch.items()
+            if not any((p - h) in by_pitch and v < _POLY_HARM_VEL_RATIO * by_pitch[p - h] for h in _POLY_HARMONICS)
+        )
+    return poly
+
+
+def _merge_duplicate_notes(notes, max_gap_sec=0.03):
+    """合併 L/R 雙聲道各自辨識出的重疊同音高音符，保留較高力度與較寬時長。"""
+    merged = []
+    for n in sorted(notes, key=lambda n: (n.pitch, n.start)):
+        if merged and merged[-1].pitch == n.pitch and n.start <= merged[-1].end + max_gap_sec:
+            merged[-1].end = max(merged[-1].end, n.end)
+            merged[-1].velocity = max(merged[-1].velocity, n.velocity)
+        else:
+            merged.append(n)
+    return merged

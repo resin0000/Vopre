@@ -1,5 +1,6 @@
 //! Setup: make the data folder ready (uv, FFmpeg, Python environment), start the engine, and
-//! offer to download the models the default settings need. Every step is skipped when done,
+//! offer to download the models of a separation tier (the user picks one; balanced unless they
+//! choose otherwise). Every step is skipped when done,
 //! so on a normal start this screen shows only "Starting the engine…" for a few seconds.
 
 use std::path::PathBuf;
@@ -14,6 +15,7 @@ use gpui_kit::component::{
     progress::Progress,
     scroll::ScrollableElement as _,
     spinner::Spinner,
+    tag::Tag,
     v_flex,
 };
 use gpui_kit::component::{Disableable as _, StyledExt as _};
@@ -22,6 +24,8 @@ use gpui_kit::*;
 use rust_i18n::t;
 use vopre_env::{CancelToken, DataDir, Progress as EnvProgress, Ready, SourceMode, Variant};
 use vopre_protocol::{GameSize, Language, SepMode};
+
+use crate::settings::Tier;
 use vopre_sidecar::Event;
 
 use crate::download_progress::DownloadProgress;
@@ -41,10 +45,20 @@ enum FailedAt {
 enum Phase {
     Environment,
     Starting,
-    NeedModels { ids: Vec<String>, size_mb: u64 },
-    Downloading { ids: Vec<String> },
-    Failed { at: FailedAt, message: SharedString },
-    Cancelled { at: FailedAt },
+    /// Pick a tier; the models each one still needs, in `Tier::ALL` order.
+    NeedModels {
+        needs: [Vec<String>; 3],
+    },
+    Downloading {
+        ids: Vec<String>,
+    },
+    Failed {
+        at: FailedAt,
+        message: SharedString,
+    },
+    Cancelled {
+        at: FailedAt,
+    },
 }
 
 pub enum SetupEvent {
@@ -53,12 +67,16 @@ pub enum SetupEvent {
         events: flume::Receiver<Event>,
     },
     ChangeFolder,
+    /// The user downloaded this tier's models; the job page should start on it.
+    TierChosen(Tier),
 }
 
 pub struct SetupView {
     data_root: PathBuf,
     source: SourceMode,
     language: Language,
+    /// The tier picked on the models step (the saved one to start with).
+    tier: Tier,
     phase: Phase,
     /// The step vopre-env is on (its own words, shown as detail).
     step: Option<SharedString>,
@@ -84,6 +102,7 @@ impl SetupView {
         data_root: PathBuf,
         source: SourceMode,
         language: Language,
+        tier: Tier,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -93,6 +112,7 @@ impl SetupView {
             data_root,
             source,
             language,
+            tier,
             phase: Phase::Environment,
             step: None,
             download: None,
@@ -191,13 +211,12 @@ impl SetupView {
                 match result {
                     Ok((engine, events)) => {
                         let engine = Arc::new(engine);
-                        let ids = engine.missing_for(SepMode::Fast, GameSize::Small);
-                        if ids.is_empty() {
+                        let needs = Tier::ALL.map(|t| tier_missing(&engine, t));
+                        if needs[tier_index(this.tier)].is_empty() {
                             cx.emit(SetupEvent::Ready { engine, events });
                         } else {
-                            let size_mb = engine.size_mb(&ids);
                             this.engine = Some((engine, events));
-                            this.phase = Phase::NeedModels { ids, size_mb };
+                            this.phase = Phase::NeedModels { needs };
                         }
                     }
                     Err(err) => {
@@ -226,6 +245,27 @@ impl SetupView {
         cx.notify();
     }
 
+    /// Download the chosen tier's missing models (or go on when it has them all).
+    fn download_tier(&mut self, cx: &mut Context<Self>) {
+        let Some((engine, _)) = &self.engine else {
+            return;
+        };
+        let ids = tier_missing(engine, self.tier);
+        cx.emit(SetupEvent::TierChosen(self.tier));
+        if ids.is_empty() {
+            self.finish(cx);
+        } else {
+            self.download_models(ids, cx);
+        }
+    }
+
+    fn back_to_tiers(&mut self) {
+        if let Some((engine, _)) = &self.engine {
+            let needs = Tier::ALL.map(|t| tier_missing(engine, t));
+            self.phase = Phase::NeedModels { needs };
+        }
+    }
+
     fn download_models(&mut self, ids: Vec<String>, cx: &mut Context<Self>) {
         let Some((engine, _)) = &self.engine else {
             return;
@@ -242,16 +282,9 @@ impl SetupView {
             move |report| Engine::download(&data, &catalog, &download_ids, &cancel, report),
             Self::on_env_progress,
             move |this, result, cx| {
-                let size_mb = this
-                    .engine
-                    .as_ref()
-                    .map(|(e, _)| e.size_mb(&ids))
-                    .unwrap_or(0);
                 match result {
                     Ok(()) => this.finish(cx),
-                    Err(vopre_env::Error::Cancelled) => {
-                        this.phase = Phase::NeedModels { ids, size_mb };
-                    }
+                    Err(vopre_env::Error::Cancelled) => this.back_to_tiers(),
                     Err(err) => {
                         this.push_log(err.to_string());
                         this.phase = Phase::Failed {
@@ -279,14 +312,7 @@ impl SetupView {
             _ => return,
         };
         match (at, &self.engine) {
-            (FailedAt::Models, Some((engine, _))) => {
-                let ids = engine.missing_for(SepMode::Fast, GameSize::Small);
-                if ids.is_empty() {
-                    self.finish(cx);
-                } else {
-                    self.download_models(ids, cx);
-                }
-            }
+            (FailedAt::Models, Some(_)) => self.download_tier(cx),
             _ => {
                 self.engine = None;
                 self.start_environment(cx);
@@ -301,7 +327,7 @@ impl SetupView {
 
     fn on_confirm(&mut self, _: &Confirm, _: &mut Window, cx: &mut Context<Self>) {
         match &self.phase {
-            Phase::NeedModels { ids, .. } => self.download_models(ids.clone(), cx),
+            Phase::NeedModels { .. } => self.download_tier(cx),
             Phase::Failed { .. } | Phase::Cancelled { .. } => self.retry(cx),
             _ => {}
         }
@@ -309,7 +335,9 @@ impl SetupView {
 
     fn render_body(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
-        let muted = theme.muted_foreground;
+        // Body text under each title: the secondary level, not the faint hint grey.
+        let (muted, radius, border) =
+            (crate::theme::secondary_text(cx), theme.radius, theme.border);
         let cancelling = self.cancel.is_cancelled();
         match &self.phase {
             Phase::Environment => v_flex()
@@ -345,9 +373,14 @@ impl SetupView {
                 )
                 .child(Label::new(t!("setup.starting.body")).text_color(muted))
                 .into_any_element(),
-            Phase::NeedModels { ids, size_mb } => {
-                let rows = self.model_rows(ids);
-                let ids = ids.clone();
+            Phase::NeedModels { needs } => {
+                let ids = &needs[tier_index(self.tier)];
+                let size_mb = self.engine.as_ref().map_or(0, |(e, _)| e.size_mb(ids));
+                let cards: Vec<_> = Tier::ALL
+                    .iter()
+                    .zip(needs)
+                    .map(|(&tier, missing)| self.render_tier_card(tier, missing, cx))
+                    .collect();
                 v_flex()
                     .gap_3()
                     .child(
@@ -355,18 +388,18 @@ impl SetupView {
                             .text_lg()
                             .font_semibold(),
                     )
-                    .child(
-                        Label::new(t!("setup.models.body", size = units::megabytes(*size_mb)))
-                            .text_color(muted),
-                    )
-                    .child(
-                        div()
-                            .p_3()
-                            .rounded(theme.radius)
-                            .border_1()
-                            .border_color(theme.border)
-                            .child(ModelList::new(rows)),
-                    )
+                    .child(Label::new(t!("setup.models.body")).text_color(muted))
+                    .child(h_flex().w_full().gap_3().items_stretch().children(cards))
+                    .when(!ids.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .p_3()
+                                .rounded(radius)
+                                .border_1()
+                                .border_color(border)
+                                .child(ModelList::new(self.model_rows(ids))),
+                        )
+                    })
                     .child(
                         h_flex()
                             .gap_2()
@@ -381,13 +414,15 @@ impl SetupView {
                                 Button::new("setup-models-download")
                                     .primary()
                                     .icon(IconName::ArrowDown)
-                                    .label(t!(
-                                        "setup.models.download",
-                                        size = units::megabytes(*size_mb)
-                                    ))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.download_models(ids.clone(), cx)
-                                    })),
+                                    .label(if ids.is_empty() {
+                                        t!("setup.models.use")
+                                    } else {
+                                        t!(
+                                            "setup.models.download",
+                                            size = units::megabytes(size_mb)
+                                        )
+                                    })
+                                    .on_click(cx.listener(|this, _, _, cx| this.download_tier(cx))),
                             ),
                     )
                     .into_any_element()
@@ -439,6 +474,70 @@ impl SetupView {
                 .child(self.render_recovery(cx))
                 .into_any_element(),
         }
+    }
+
+    /// One tier to pick: name, a hardware suggestion and what it still needs to download.
+    fn render_tier_card(
+        &self,
+        tier: Tier,
+        missing: &[String],
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme();
+        let selected = tier == self.tier;
+        let (name, hw) = match tier {
+            Tier::Fast => (t!("job.tier.fast"), t!("setup.tier.fast_hw")),
+            Tier::Balanced => (t!("job.tier.balanced"), t!("setup.tier.balanced_hw")),
+            Tier::Quality => (t!("job.tier.quality"), t!("setup.tier.quality_hw")),
+        };
+        let size = if missing.is_empty() {
+            t!("setup.models.installed")
+        } else {
+            let mb = self.engine.as_ref().map_or(0, |(e, _)| e.size_mb(missing));
+            t!("setup.models.needs", size = units::megabytes(mb))
+        };
+        v_flex()
+            .id(("setup-tier", tier_index(tier)))
+            // Share the row equally and let the text wrap instead of widening the card.
+            .flex_1()
+            .min_w_0()
+            .gap_2()
+            .p_3()
+            .rounded(theme.radius)
+            .border_1()
+            .when(selected, |el| el.border_2())
+            .border_color(if selected {
+                theme.primary
+            } else {
+                theme.border
+            })
+            .bg(if selected {
+                theme.secondary
+            } else {
+                theme.background
+            })
+            .cursor_pointer()
+            .hover(|el| el.bg(theme.secondary))
+            .child(
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(Label::new(name).font_semibold())
+                    .when(tier == Tier::Balanced, |el| {
+                        el.child(Tag::secondary().child(t!("setup.models.recommended")))
+                    }),
+            )
+            .child(div().w_full().text_sm().child(hw))
+            .child(
+                Label::new(size)
+                    .text_xs()
+                    .text_color(theme.muted_foreground),
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.tier = tier;
+                cx.notify();
+            }))
+            .into_any_element()
     }
 
     /// The models about to be downloaded, by name, with their sizes.
@@ -554,9 +653,11 @@ impl SetupView {
                         })
                         // A plain div per line, keyed by index: `Label`s with identical text get
                         // the same a11y node id, which panics in debug builds.
-                        .children(self.log.iter().enumerate().map(|(i, line)| {
-                            div().id(("setup-log-line", i)).child(line.clone())
-                        })),
+                        .children(
+                            self.log.iter().enumerate().map(|(i, line)| {
+                                div().id(("setup-log-line", i)).child(line.clone())
+                            }),
+                        ),
                 )
             })
     }
@@ -592,4 +693,13 @@ impl Render for SetupView {
                     .child(self.render_log(cx)),
             )
     }
+}
+
+/// The models a tier needs (at the default de-reverb strength) that aren't on disk yet.
+fn tier_missing(engine: &Engine, tier: Tier) -> Vec<String> {
+    engine.missing_for(SepMode::from(tier), GameSize::from(tier.game()))
+}
+
+fn tier_index(tier: Tier) -> usize {
+    Tier::ALL.iter().position(|&t| t == tier).unwrap_or(1)
 }

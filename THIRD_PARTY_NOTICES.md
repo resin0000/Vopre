@@ -22,10 +22,10 @@ Neither the repository nor the installer contains any model; models are download
 | [beat_this](https://github.com/CPJKU/beat_this) `final0` | Beat detection | CPJKU | MIT |
 | [GAME](https://github.com/openvpi/GAME) 1.0.3 | Lead vocal transcription | openvpi | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) ([author's statement](https://github.com/openvpi/GAME/issues/6)): non-commercial, share-alike for the weights; the author states it does not restrict the data processed with them |
 | [Basic Pitch](https://github.com/spotify/basic-pitch) | Harmony transcription | Spotify | Apache-2.0 |
-| [TiFA](https://github.com/openvpi/TIFA) `tifa-1.0-onnx` (opt-in lyrics) | Forced lyric alignment | openvpi | Apache-2.0 (see upstream repository for weights terms) |
-| [PinyinASR](https://github.com/Xiantaidu/PinyinASR) `v1.0.0` (opt-in lyrics) | Chinese pinyin singing ASR | Xiantaidu | Apache-2.0 (see upstream repository) |
-| [RomajiASR](https://github.com/Xiantaidu/RomajiASR) `v1.0.0` (opt-in lyrics) | Japanese mora singing ASR | Xiantaidu | Apache-2.0 (see upstream repository) |
-| [kashi-g2p](https://github.com/Xiantaidu/kashi-g2p) `v1.1.0` (opt-in lyrics) | Japanese ONNX G2P | Xiantaidu | Apache-2.0 (see upstream repository) |
+| [TiFA](https://github.com/openvpi/TIFA) `TIFA-1.0` (opt-in lyrics) | Forced lyric alignment | openvpi | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) ([v1.0.0 release notes](https://github.com/openvpi/TIFA/releases/tag/v1.0.0)): non-commercial, share-alike for the weights; the authors state it does not restrict the data processed with them. Upstream publishes PyTorch weights only; `tifa-1.0-onnx` is converted from them locally, so the converted files carry the same terms. Checked 2026-12-20 |
+| [PinyinASR](https://github.com/Xiantaidu/PinyinASR) `v1.0.0` (opt-in lyrics) | Chinese pinyin singing ASR | Xiantaidu | Apache-2.0 (repository `LICENSE` and `NOTICE`; only the ONNX bundle is published). Checked 2026-12-20 |
+| [RomajiASR](https://github.com/Xiantaidu/RomajiASR) `v1.0.0` (opt-in lyrics) | Japanese mora singing ASR | Xiantaidu | Apache-2.0; the `NOTICE` states it covers the released weights. Fine-tuned from [`prj-beatrice/japanese-hubert-base-phoneme-ctc`](https://github.com/prj-beatrice/japanese-hubert-base-phoneme-ctc), listed in that `NOTICE` as Apache-2.0. Checked 2026-12-20 |
+| [kashi-g2p](https://github.com/Xiantaidu/kashi-g2p) `v1.1.0` (opt-in lyrics) | Japanese ONNX G2P | Xiantaidu | `model.onnx`: Apache-2.0. `lexicon.txz`: CC BY-SA 4.0, because it embeds JMdict/KANJIDIC2 data (see the upstream `THIRD_PARTY_NOTICES.md`). Checked 2026-12-20 |
 
 模型下載與分離流程使用 [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui) 社群發布的模型，感謝 UVR 與其開發者。
 Separation models come from the [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui) community. Credit to UVR and its developers.
@@ -35,12 +35,14 @@ Separation models come from the [Ultimate Vocal Remover](https://github.com/Anjo
 | Component | Licence |
 |---|---|
 | [python-audio-separator](https://github.com/nomadkaraoke/python-audio-separator) | MIT |
-| [openvpi/TIFA](https://github.com/openvpi/TIFA) (vendored ONNX host pipeline & PyTorch-to-ONNX export helpers) | MIT |
-| [Vocal2Midi](https://github.com/Xiantaidu/Vocal2Midi) (adapted smart quantization, GAME batching, vocal synth exporters, DirectML DXGI helper, and lyric mapping logic; Copyright 2026 Xiantaidu) | Apache-2.0 |
+| [openvpi/TIFA](https://github.com/openvpi/TIFA) (vendored ONNX host pipeline, G2P converters & PyTorch-to-ONNX export helpers) | MIT |
+| [Vocal2Midi](https://github.com/Xiantaidu/Vocal2Midi) (adapted smart quantization, GAME batching, vocal synth exporters, DirectML DXGI helper, Japanese lyric G2P front end, and lyric mapping logic; Copyright 2026 Xiantaidu) | Apache-2.0 |
+| [HubertFA](https://github.com/wolfgitpr/HubertFA) (word/phoneme containers and Japanese mora G2P used by the aligner, via Vocal2Midi) | Apache-2.0 |
+| [cpp-pinyin](https://github.com/wolfgitpr/cpp-pinyin) (Python port of the pinyin engine, via TIFA) | Apache-2.0 |
+| Mandarin pinyin dictionaries (`cpp_pinyin/dicts/mandarin`), based on [CC-CEDICT](https://cc-cedict.org/wiki/) | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); see the `License.txt` next to the files |
 | PyTorch | BSD-3-Clause |
 | ONNX Runtime, ONNX | MIT, Apache-2.0 |
-| NiceGUI | MIT |
-| pywebview, SciPy, NumPy, soundfile, music21 | BSD |
+| SciPy, NumPy, soundfile, music21 | BSD |
 | librosa, resampy | ISC |
 | soxr | LGPL-2.1-or-later |
 | swift-f0, torchfcpe, pretty_midi, mido, pydub, einops | MIT |
@@ -48,4 +50,3 @@ Separation models come from the [Ultimate Vocal Remover](https://github.com/Anjo
 | [Deno](https://github.com/denoland/deno) | MIT |
 | FFmpeg ([gyan.dev build](https://github.com/GyanD/codexffmpeg)) | GPL-3.0 |
 | Python ([python-build-standalone](https://github.com/astral-sh/python-build-standalone)) | PSF and others |
-| Inno Setup Traditional Chinese translation | See header of `installer/ChineseTraditional.isl` |

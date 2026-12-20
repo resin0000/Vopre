@@ -25,7 +25,7 @@ A desktop tool for cover songs. It splits a song into **instrumental, lead vocal
 - **Light and dark themes**.
 - **Uses your GPU when you have one** (NVIDIA), otherwise the CPU. GPU use is limited to 80% and CPU use to 60%.
 - **Key changes and smart quantization**: the key is tracked in 4-second blocks, so notes snap to the key of each section, and timing is quantized musically rather than to a fixed grid.
-- **In the engine, not yet in the app**: a Balanced preset, OpenUtau `.ustx` / Synthesizer V `.svp` / Vocaloid `.vsqx` export with pitch curves, optional Chinese / Japanese lyric alignment, and DirectML (AMD / Intel) acceleration.
+- **In the engine, not yet in the app**: a Balanced preset, optional Chinese / Japanese lyric alignment, and DirectML (AMD / Intel) acceleration.
 
 ---
 

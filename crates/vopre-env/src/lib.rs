@@ -23,6 +23,7 @@ mod download;
 pub mod location;
 pub mod models;
 mod tools;
+mod uvr;
 
 use std::ffi::OsString;
 use std::io::{self, BufRead, BufReader};
@@ -36,7 +37,8 @@ use std::{env, fs};
 
 pub use location::{default_data_dir, load_saved_data_dir, save_data_dir};
 pub use models::{
-    delete_model, download_models, download_size_mb, known_sizes, missing_models, model_sizes,
+    SourceCheck, check_sources, delete_model, download_models, download_size_mb, known_sizes,
+    missing_models, model_sizes,
 };
 use sha2::{Digest, Sha256};
 pub use tools::UV_VERSION;
@@ -442,6 +444,85 @@ pub fn ensure_python_env(
     Ok(env)
 }
 
+/// When the environment last looked for a newer yt-dlp (seconds since the Unix epoch).
+const YT_DLP_STAMP: &str = ".vopre-updates-checked";
+/// How often to look for a newer yt-dlp.
+const YT_DLP_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// Whether a stamp written at `stamp` (Unix seconds; `None` when missing) is old enough to check
+/// again at `now`. A stamp from the future (clock changed) counts as old.
+fn yt_dlp_check_due(stamp: Option<u64>, now: u64) -> bool {
+    match stamp {
+        Some(t) if t <= now => now - t >= YT_DLP_INTERVAL.as_secs(),
+        _ => true,
+    }
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// Bring yt-dlp, its YouTube challenge solver (yt-dlp-ejs) and the CA certificates (certifi) up
+/// to the newest release, at most once a day. YouTube changes often and an old yt-dlp stops
+/// working; an old certificate list eventually fails HTTPS. These are the only packages not held
+/// at the versions in uv.lock (Deno, yt-dlp's JS runtime, moves only when a new yt-dlp needs a
+/// newer one). All three are pure Python, and this runs before the engine starts, so no running
+/// process has the old files loaded.
+///
+/// Failing (offline, PyPI down) only logs: the installed copy keeps working until it doesn't, and
+/// the next start tries again.
+pub fn update_yt_dlp(
+    data: &DataDir,
+    uv: &Path,
+    env: &PythonEnv,
+    cancel: &CancelToken,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<(), Error> {
+    let stamp_file = env.dir.join(YT_DLP_STAMP);
+    let stamp = fs::read_to_string(&stamp_file)
+        .ok()
+        .and_then(|s| s.trim().parse().ok());
+    let now = unix_now();
+    if !yt_dlp_check_due(stamp, now) {
+        return Ok(());
+    }
+    progress(Progress::Step(
+        "Checking for yt-dlp and certificate updates".into(),
+    ));
+    let mut cmd = Command::new(uv);
+    cmd.args(["pip", "install", "--python"])
+        .arg(&env.python)
+        .args([
+            "--upgrade-package",
+            "yt-dlp",
+            "--upgrade-package",
+            "yt-dlp-ejs",
+            "--upgrade-package",
+            "certifi",
+            "yt-dlp[default,deno]",
+            "certifi",
+        ])
+        .envs(uv_env(data))
+        .env("UV_HTTP_TIMEOUT", "15")
+        .env("TMP", data.tmp())
+        .env("TEMP", data.tmp());
+    match run_streaming(cmd, "yt-dlp update", cancel, progress) {
+        Ok(()) => {
+            fs::write(&stamp_file, now.to_string())?;
+            Ok(())
+        }
+        Err(Error::Cancelled) => Err(Error::Cancelled),
+        Err(err) => {
+            progress(Progress::Log(format!(
+                "yt-dlp update skipped (the installed one is used): {err}"
+            )));
+            Ok(())
+        }
+    }
+}
+
 /// Run a command, passing each stderr line to `progress`; keep the last lines for the error.
 /// On cancel the process is killed and [`Error::Cancelled`] returned.
 fn run_streaming(
@@ -585,6 +666,7 @@ pub fn ensure_ready(
     let ffmpeg_dir = Some(ensure_ffmpeg(data, cancel, progress)?);
     let source = prepare_source(data, mode)?;
     let env = ensure_python_env(data, &uv, &source, variant, cancel, progress)?;
+    update_yt_dlp(data, &uv, &env, cancel, progress)?;
     Ok(Ready {
         data: data.clone(),
         uv,
@@ -645,6 +727,16 @@ mod tests {
         // The scratch folder is cleaned up and nothing looks installed.
         assert!(!data.tools().join(format!("uv-{UV_VERSION}")).exists());
         assert_eq!(fs::read_dir(data.tmp()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn yt_dlp_is_checked_once_a_day() {
+        let day = YT_DLP_INTERVAL.as_secs();
+        assert!(yt_dlp_check_due(None, 1_000_000));
+        assert!(!yt_dlp_check_due(Some(1_000_000), 1_000_000 + day - 1));
+        assert!(yt_dlp_check_due(Some(1_000_000), 1_000_000 + day));
+        // A stamp from the future (clock set back) doesn't block checks.
+        assert!(yt_dlp_check_due(Some(2_000_000), 1_000_000));
     }
 
     #[test]

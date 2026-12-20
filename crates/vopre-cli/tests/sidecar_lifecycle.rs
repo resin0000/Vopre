@@ -49,6 +49,7 @@ fn job(song: PathBuf) -> JobRunParams {
         dereverb: None,
         reuse_stem_cache: false,
         midi: MidiSettings::default(),
+        inst_file: None,
     }
 }
 

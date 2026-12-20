@@ -10,6 +10,8 @@ The language comes from initialize / set_language; until then the system languag
 import locale
 import os
 import sys
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import lru_cache
 from importlib import resources
 
@@ -18,6 +20,8 @@ LANGUAGES = {"zhtw": "繁體中文", "en": "English", "ja": "日本語"}
 LOCALES = {"zhtw": "zh-TW", "en": "en", "ja": "ja"}
 FALLBACK_LOCALE = "zh-TW"
 _current = None
+# Set by using(): text for one language without switching the session (and other threads) over.
+_override: ContextVar[str | None] = ContextVar("vopre_language_override", default=None)
 
 
 def _system_language():
@@ -38,6 +42,9 @@ def _system_language():
 def language():
     """The current language code (zhtw, en, ja)."""
     global _current
+    override = _override.get()
+    if override is not None:
+        return override
     if _current is None:
         _current = _system_language()
     return _current
@@ -50,6 +57,27 @@ def set_language(code):
         return False
     _current = code
     return True
+
+
+@contextmanager
+def using(code):
+    """tr() in `code` inside the block, for this thread only (the session language is untouched)."""
+    if code not in LANGUAGES:
+        raise ValueError(f"unknown language {code!r}")
+    token = _override.set(code)
+    try:
+        yield
+    finally:
+        _override.reset(token)
+
+
+def in_each_language(render):
+    """{code: render()} for every language, e.g. a summary the app can show in whichever it uses."""
+    out = {}
+    for code in LANGUAGES:
+        with using(code):
+            out[code] = render()
+    return out
 
 
 @lru_cache(maxsize=1)

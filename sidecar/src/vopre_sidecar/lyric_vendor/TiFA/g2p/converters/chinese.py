@@ -1,7 +1,7 @@
-"""Mandarin and Cantonese G2P converters  --  delegate to the cpp-pinyin engine.
+"""Mandarin G2P converters  --  delegate to the cpp-pinyin engine.
 
-Both derive from ``PronunciationScriptDictionaryConverter``: hanzi -> pinyin/jyutping
-(text-to-script, via the cpp-pinyin engine) then pinyin/jyutping -> phonemes
+They derive from ``PronunciationScriptDictionaryConverter``: hanzi -> pinyin
+(text-to-script, via the cpp-pinyin engine) then pinyin -> phonemes
 (script-to-phonemes, via dictionary lookup when *dict_path* is given).
 """
 
@@ -90,17 +90,6 @@ class PinyinConverter(_ChineseScriptConverter):
         super().__init__(
             dict_path=dict_path,
             _bundled_dict=str(_CPP_PINYIN_DIR / "mandarin"),
-        )
-
-
-@converter(id="yue-jyutping", language="yue")
-class JyutpingConverter(_ChineseScriptConverter):
-    """Yue (Jyutping) converter."""
-
-    def __init__(self, dict_path: str) -> None:
-        super().__init__(
-            dict_path=dict_path,
-            _bundled_dict=str(_CPP_PINYIN_DIR / "cantonese"),
         )
 
 

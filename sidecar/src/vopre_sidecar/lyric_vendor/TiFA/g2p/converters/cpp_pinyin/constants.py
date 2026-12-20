@@ -1,30 +1,5 @@
 """Faithful port of cpp-pinyin character classifications and tone tables."""
 
-# Hanzi ranges matching cpp-pinyin G2pglobal.h isHanzi()
-HAN_RANGES = [
-    (0x4E00, 0x9FA5),
-]
-
-# CJK character ranges.
-CJK_RANGES = [
-    (0x2E80, 0x2EFF),
-    (0x2F00, 0x2FDF),
-    (0x3000, 0x303F),
-    (0x3040, 0x309F),
-    (0x30A0, 0x30FF),
-    (0x31F0, 0x31FF),
-    (0x3400, 0x4DBF),
-    (0x4E00, 0x9FFF),
-    (0xAC00, 0xD7AF),
-    (0xF900, 0xFAFF),
-    (0xFF00, 0xFFEF),
-]
-
-# Special kana characters recognized by cpp-pinyin
-SPECIAL_KANA = frozenset(
-    "ャュョゃゅょァィゥェォぁぃぅぇぉ"
-)
-
 # ---- Tone mark -> (base char, tone digit) ----
 # Covers the exact same set as ManTone.cpp tone_map
 TONE_MAP: dict[int, tuple[str, str]] = {}

@@ -17,7 +17,6 @@ from vopre_sidecar.lyric_mapping import (
 from vopre_sidecar.lyric_pipeline import align_and_map_lyrics
 from vopre_sidecar.midi_transcribe import _write_midi
 from vopre_sidecar.musicxml_export import export_musicxml
-from vopre_sidecar.synth_export import export_svp, export_ustx
 from vopre_sidecar.vocal_postproc import VocalNote
 
 
@@ -99,11 +98,9 @@ class LyricMappingTests(unittest.TestCase):
         self.assertEqual(warnings, [])
         self.assertEqual(out, notes)
 
-    def test_utf8_smf_lyric_roundtrip_across_mid_ustx_svp_musicxml(self):
+    def test_utf8_smf_lyric_roundtrip_across_mid_and_musicxml(self):
         with tempfile.TemporaryDirectory() as tmp:
             mid_p = os.path.join(tmp, "04_Main_Vocal.mid")
-            ustx_p = os.path.join(tmp, "out.ustx")
-            svp_p = os.path.join(tmp, "out.svp")
             xml_p = os.path.join(tmp, "out.musicxml")
 
             inst = pretty_midi.Instrument(program=0, name="Main_Vocal")
@@ -111,18 +108,7 @@ class LyricMappingTests(unittest.TestCase):
             inst.notes.append(pretty_midi.Note(95, 62, 1.0, 1.5))
             _write_midi([inst], mid_p, 120.0, lyrics=[(0.5, "君"), (1.0, "-")])
 
-            self.assertTrue(export_ustx("Song", ustx_p, mid_p, None, bpm=120.0))
-            self.assertTrue(export_svp("Song", svp_p, mid_p, None, bpm=120.0, language="ja"))
             self.assertTrue(export_musicxml("Song", xml_p, mid_p, bpm=120.0))
-
-            with open(ustx_p, encoding="utf-8") as f:
-                u = yaml.safe_load(f)
-            self.assertEqual([n["lyric"] for n in u["voice_parts"][0]["notes"]], ["君", "+~"])
-
-            import json
-            with open(svp_p, encoding="utf-8") as f:
-                s = json.load(f)
-            self.assertEqual([n["lyrics"] for n in s["tracks"][0]["mainGroup"]["notes"]], ["君", "-"])
 
             tree = ET.parse(xml_p)
             lyric_texts = [el.text for el in tree.findall(".//lyric/text")]
@@ -133,12 +119,6 @@ class LyricMappingTests(unittest.TestCase):
 
         self.assertTrue(callable(export_tifa_pt_to_onnx))
 
-    def test_japanese_processor_accepts_lyric_pipeline_kwargs(self):
-        from vopre_sidecar.lyric_vendor.LyricFA.tools.lyric_matcher import LyricMatcher
-
-        matcher = LyricMatcher("ja", engine="kana", model_dir=None)
-        data = matcher.process_lyric_text("あいうえお")
-        self.assertGreaterEqual(len(data.text_list), 1)
 
 
 if __name__ == "__main__":

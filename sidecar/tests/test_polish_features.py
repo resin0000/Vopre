@@ -2,7 +2,6 @@ import os
 import shutil
 import tempfile
 import unittest
-import zipfile
 
 import numpy as np
 
@@ -53,7 +52,7 @@ class PolishFeaturesTest(unittest.TestCase):
         self.assertIn("E 0 90 40 5a", content)  # pitch 64 = 0x40, vel 90 = 0x5a
         self.assertIn("E 0 91 43 5a", content)  # channel 1, pitch 67 = 0x43
 
-    def test_cover_pack_zip_excludes_duplicate_dawproject(self):
+    def test_exports_write_project_files(self):
         orig_base = song_cache.BASE_OUTPUT_DIR
         song_cache.BASE_OUTPUT_DIR = self.tmp
         try:
@@ -68,24 +67,23 @@ class PolishFeaturesTest(unittest.TestCase):
                 pm.instruments.append(inst)
                 pm.write(p)
 
-            _, daw_path = pack_export.write_exports_and_info(
-                paths, "Demo", bpm=120.0, bpm_source="自動偵測", bpm_hint="",
+            summary, daw_path = pack_export.write_exports_and_info(
+                paths, "Demo", bpm=150.0, bpm_source="bpm.source.detected",
                 key_info=mk.KeyInfo(0, True), pad_sec=0.0,
                 export_formats=["dawproject", "rpp"], backing_voices_used=2,
             )
+            # One summary per language, so the app can follow a language switch.
+            self.assertEqual(set(summary), {"zhtw", "en", "ja"})
+            self.assertIn("**Key**: C Major", summary["en"])
+            self.assertIn("150 (detected, half-time 75)", summary["en"])
+            self.assertIn("自動偵測", summary["zhtw"])
             self.assertIsNotNone(daw_path)
             self.assertTrue(os.path.exists(daw_path))
-
-            zip_path = pack_export.build_cover_pack_zip(paths, "Demo", export_formats=["dawproject", "rpp"])
-            with zipfile.ZipFile(zip_path, "r") as zf:
-                names = set(zf.namelist())
-            self.assertIn("01_Instrumental.wav", names)
-            self.assertIn("Demo.rpp", names)
-            self.assertNotIn("Demo.dawproject", names)
+            self.assertTrue(os.path.exists(os.path.join(paths.song_dir, "Demo.rpp")))
         finally:
             song_cache.BASE_OUTPUT_DIR = orig_base
 
-    def test_flac_cache_roundtrip_and_safe_delete(self):
+    def test_flac_cache_roundtrip(self):
         orig_base = song_cache.BASE_OUTPUT_DIR
         song_cache.BASE_OUTPUT_DIR = self.tmp
         try:
@@ -110,12 +108,15 @@ class PolishFeaturesTest(unittest.TestCase):
             self.assertEqual(sf.info(out_pad).format, "WAV")
             self.assertEqual(sf.info(out_pad).frames, 8820 + 4410)
 
-            self.assertGreater(song_cache.get_song_disk_usage("FlacSong"), 0)
-            self.assertFalse(song_cache.delete_cached_song(".."))
-            self.assertTrue(song_cache.delete_cached_song("FlacSong"))
-            self.assertFalse(os.path.exists(paths.song_dir))
         finally:
             song_cache.BASE_OUTPUT_DIR = orig_base
+
+    def test_detected_bpm_rounds_to_the_nearest_integer(self):
+        self.assertEqual(pack_export.resolve_midi_tempo(149.92), (150.0, "bpm.source.detected"))
+        self.assertEqual(pack_export.resolve_midi_tempo(200.32), (200.0, "bpm.source.detected"))
+        self.assertEqual(pack_export.resolve_midi_tempo(149.92, 128.5), (128.5, "bpm.source.manual"))
+        self.assertEqual(pack_export.resolve_midi_tempo(0), (120.0, "bpm.source.default"))
+        self.assertEqual(beat_grid.fmt_bpm(150.0), "150")
 
     def test_tempo_alt_bpm(self):
         self.assertEqual(beat_grid.tempo_alt_bpm(164.0), ("half", 82.0))
@@ -159,9 +160,6 @@ class PolishFeaturesTest(unittest.TestCase):
         self.assertEqual(list(cfg.SEP_MODES.keys()), ["fast", "balanced", "quality"])
         self.assertEqual(cfg.SEP_MODES["balanced"]["stage1"], "UVR-MDX-NET-Voc_FT.onnx")
         self.assertEqual(cfg.SEP_MODES["balanced"]["stage2"], "UVR_MDXNET_KARA_2.onnx")
-        self.assertEqual(cfg.game_size_for_sep_mode("fast"), "small")
-        self.assertEqual(cfg.game_size_for_sep_mode("balanced"), "medium")
-        self.assertEqual(cfg.game_size_for_sep_mode("quality"), "large")
 
         cat = models.catalog(allow_network=False)
         self.assertEqual(cat["sep_modes"]["balanced"], ["UVR-MDX-NET-Voc_FT.onnx", "UVR_MDXNET_KARA_2.onnx"])

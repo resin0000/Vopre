@@ -139,6 +139,12 @@ def detect_tempo_grid(stem_paths, use_gpu=True):
     )
 
 
+def fmt_bpm(val):
+    """120 → "120", 74.96 → "74.96"."""
+    v = float(val)
+    return str(int(round(v))) if abs(v - round(v)) < 0.005 else f"{v:.2f}"
+
+
 def tempo_alt_bpm(bpm):
     """太快回傳半速參考、太慢回傳倍速參考；適中回傳 None。回傳 (標籤鍵, BPM)。"""
     bpm = float(bpm)
@@ -154,9 +160,9 @@ def bpm_hint(bpm, confidence=1.0):
     notes = []
     kind, alt = tempo_alt_bpm(bpm)
     if kind == "half":
-        notes.append(tr("bpm.half_time", bpm=f"{alt:.2f}"))
+        notes.append(tr("bpm.half_time", bpm=fmt_bpm(alt)))
     elif kind == "double":
-        notes.append(tr("bpm.double_time", bpm=f"{alt:.2f}"))
+        notes.append(tr("bpm.double_time", bpm=fmt_bpm(alt)))
     if confidence < STEADY_TEMPO_MIN_CONFIDENCE:
         notes.append(tr("bpm.unsteady"))
     return tr("punct.list_separator").join(notes)

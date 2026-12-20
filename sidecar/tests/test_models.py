@@ -51,17 +51,19 @@ def _install(catalog, model_ids, root):
 
 def test_catalog_shape(models_dir):
     cat = models.catalog()
-    assert set(cat) == {"sep_modes", "dereverb_modes", "game_sizes", "shared", "models", "separators"}
+    assert set(cat) == {"sep_modes", "dereverb_tiers", "game_sizes", "shared", "models", "separators"}
     assert set(cat["sep_modes"]) == {"fast", "balanced", "quality"}
-    assert set(cat["dereverb_modes"]) == {"fast", "quality"}
+    assert set(cat["dereverb_tiers"]) == {"fast", "balanced", "quality"}
+    assert all(set(tier) == {"balanced", "heavy"} for tier in cat["dereverb_tiers"].values())
+    dereverb = {m for tier in cat["dereverb_tiers"].values() for m in tier.values()}
     assert set(cat["game_sizes"]) == {"small", "medium", "large"}
     referenced = {i for ids in [*cat["sep_modes"].values(), *cat["game_sizes"].values(), cat["shared"]] for i in ids}
-    referenced |= set(cat["dereverb_modes"].values())
+    referenced |= dereverb
     assert referenced | set(cat["separators"]) == set(cat["models"])
     assert {"Kim_Vocal_2.onnx", "game:small", "beat_this", config.DEREVERB_MODEL_NAME} <= referenced
     # De-reverb is optional: its models are presets, never "shared"
-    assert not set(cat["dereverb_modes"].values()) & set(cat["shared"])
-    for model_id in cat["dereverb_modes"].values():
+    assert not dereverb & set(cat["shared"])
+    for model_id in dereverb:
         assert cat["separators"][model_id]["steps"] == ["dereverb"], model_id
     for model_id, spec in cat["models"].items():
         assert isinstance(spec["name"], str) and spec["name"], model_id
@@ -71,8 +73,9 @@ def test_catalog_shape(models_dir):
         assert spec["size_mb"] > 0 or model_id not in referenced, model_id
         assert spec["files"], model_id
         for f in spec["files"]:
-            assert set(f) == {"url", "path", "size", "sha256"}
+            assert set(f) == {"url", "mirrors", "path", "size", "sha256"}
             assert f["url"].startswith("https://"), f
+            assert all(m.startswith("https://") and m != f["url"] for m in f["mirrors"]), f
             assert f["path"] and "\\" not in f["path"] and not f["path"].startswith("/") and ".." not in f["path"]
             assert f["size"] is None or (isinstance(f["size"], int) and f["size"] > 0)
             assert f["sha256"] is None or re.fullmatch(r"[0-9a-f]{64}", f["sha256"])
@@ -107,8 +110,7 @@ PRESET_STEPS = {
     "model_bs_roformer_ep_317_sdr_12.9755.ckpt": ["vocals"],
     "UVR_MDXNET_KARA_2.onnx": ["karaoke"],
     "bs_roformer_karaoke_anvuew.ckpt": ["karaoke"],
-    config.DEREVERB_MODES["fast"]: ["dereverb"],
-    config.DEREVERB_MODES["quality"]: ["dereverb"],
+    **{model_id: ["dereverb"] for model_id in models.dereverb_models()},
 }
 
 
@@ -239,7 +241,14 @@ def test_full_uvr_list(models_dir):
     assert not any(i["steps"] for i in seps.values() if i["arch"] == "Demucs")
     vip = {"MDX23C-8KFFT-InstVoc_HQ_2.ckpt", "MDX23C_D1581.ckpt", "UVR-MDX-NET-Inst_full_292.onnx"}
     assert not vip & set(cat["models"])
-    assert not any("Anjok0109" in f["url"] for spec in cat["models"].values() for f in spec["files"])
+    assert not any(
+        "Anjok0109" in url
+        for spec in cat["models"].values()
+        for f in spec["files"]
+        for url in [f["url"], *f["mirrors"]]
+    )
+    # audio-separator offers a second source for its models; the app falls back to it.
+    assert cat["models"]["Kim_Vocal_2.onnx"]["files"][0]["mirrors"]
 
 
 def test_custom_sep_validation(models_dir):
@@ -261,7 +270,7 @@ def test_custom_sep_validation(models_dir):
 
 
 def test_dereverb_validation(models_dir):
-    for model_id in config.DEREVERB_MODES.values():
+    for model_id in models.dereverb_models():
         assert models.dereverb_error(model_id) is None, model_id
     bad = [
         (None, "dereverb must be"),

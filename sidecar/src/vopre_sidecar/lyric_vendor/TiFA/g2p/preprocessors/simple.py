@@ -1,5 +1,4 @@
 import string
-import unicodedata
 
 from ..registry import preprocessor
 from .base import Preprocessor
@@ -46,21 +45,3 @@ class StripWhitespacePreprocessor(Preprocessor):
     def process(self, tokens: list[str]) -> list[str]:
         return [s for t in tokens if (s := t.strip())]
 
-
-@preprocessor(id="remove-accents")
-class RemoveAccentsPreprocessor(Preprocessor):
-    """Decompose accented characters and strip combining marks.
-
-    ``café résumé naïve`` -> ``cafe resume naive``.
-    """
-
-    def process(self, tokens: list[str]) -> list[str]:
-        result: list[str] = []
-        for t in tokens:
-            decomposed = unicodedata.normalize("NFKD", t)
-            stripped = "".join(
-                c for c in decomposed
-                if not unicodedata.combining(c)
-            )
-            result.append(stripped)
-        return result

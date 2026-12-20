@@ -19,7 +19,7 @@ from dataclasses import fields
 from .i18n import LANGUAGES, set_language
 from .rpc import MODELS_MISSING, REQUEST_CANCELLED, InvalidParams, Request, RpcError, Server
 
-PROTOCOL_VERSION = 4
+PROTOCOL_VERSION = 5
 
 
 def register(server: Server) -> None:
@@ -103,6 +103,10 @@ def register(server: Server) -> None:
             source_file = source.get("file")
             if source_file is not None and not os.path.isfile(source_file):
                 raise InvalidParams(f"file not found: {source_file}")
+            inst_file = req.params.get("inst_file")
+            if inst_file is not None:
+                if not isinstance(inst_file, str) or not os.path.isfile(inst_file):
+                    raise InvalidParams(f"inst_file not found: {inst_file}")
             return pipeline.run_full_pipeline(
                 source.get("url"),
                 source_file,
@@ -114,6 +118,7 @@ def register(server: Server) -> None:
                 req.cancel,
                 custom_sep=custom_sep,
                 dereverb=dereverb,
+                inst_file=inst_file,
             )
         except pipeline.PipelineCancelled as exc:
             raise RpcError(REQUEST_CANCELLED, "cancelled", {"after_stage": exc.stage}) from None

@@ -66,7 +66,6 @@ class MappingStats:
     matched: int = 0
     splits: int = 0
     dropped: list = field(default_factory=list)
-    unlabeled: int = 0
 
 
 def sanitize_display_tokens(tokens) -> list[str]:
@@ -324,7 +323,6 @@ def map_lyrics_to_notes(
     stats.notes += len(valid_notes)
     if not units or not valid_notes:
         stats.dropped.extend(u.lyric for u in units)
-        stats.unlabeled += len(valid_notes)
         return [VocalNote(n.start, n.end, n.pitch, n.velocity, n.lyric) for n in valid_notes]
 
     candidates = _build_candidates(valid_notes, units)
@@ -364,7 +362,6 @@ def map_lyrics_to_notes(
                 continue
             else:
                 lyric = ""
-                stats.unlabeled += 1
             result.append(VocalNote(s, e, pitch, velocity, lyric))
             continue
 

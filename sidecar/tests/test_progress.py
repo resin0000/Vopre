@@ -42,8 +42,8 @@ def test_sub_ranges_share_one_bar(sent):
 
 def test_last_stage_ends_at_one(sent):
     calls, emit = sent
-    prog.StepProgress(emit, "pack_zip")(1.0)
-    assert calls == [(1.0, "pack_zip", 1.0)]
+    prog.StepProgress(emit, "export")(1.0)
+    assert calls == [(1.0, "export", 1.0)]
 
 
 def test_no_callback_is_fine():

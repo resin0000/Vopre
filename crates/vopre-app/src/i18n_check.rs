@@ -9,22 +9,29 @@ use crate::stage_text::{self, MESSAGES_PER_STAGE};
 
 const LOCALES: [&str; 3] = ["en", "zh-TW", "ja"];
 
-const SOURCES: [(&str, &str); 15] = [
+const SOURCES: [(&str, &str); 22] = [
     ("model_list.rs", include_str!("model_list.rs")),
     ("main.rs", include_str!("main.rs")),
     ("shell.rs", include_str!("shell.rs")),
     ("first_run.rs", include_str!("first_run.rs")),
     ("setup.rs", include_str!("setup.rs")),
-    ("job.rs", include_str!("job.rs")),
+    ("job/mod.rs", include_str!("job/mod.rs")),
+    ("job/actions.rs", include_str!("job/actions.rs")),
+    ("job/sidebar.rs", include_str!("job/sidebar.rs")),
+    ("job/status.rs", include_str!("job/status.rs")),
     ("engine.rs", include_str!("engine.rs")),
     ("download_progress.rs", include_str!("download_progress.rs")),
     ("stage_text.rs", include_str!("stage_text.rs")),
     ("locale.rs", include_str!("locale.rs")),
     ("settings.rs", include_str!("settings.rs")),
     ("units.rs", include_str!("units.rs")),
-    ("models.rs", include_str!("models.rs")),
+    ("models/mod.rs", include_str!("models/mod.rs")),
+    ("models/actions.rs", include_str!("models/actions.rs")),
+    ("models/view.rs", include_str!("models/view.rs")),
     ("model_query.rs", include_str!("model_query.rs")),
     ("activity.rs", include_str!("activity.rs")),
+    ("model_picker.rs", include_str!("model_picker.rs")),
+    ("model_notes.rs", include_str!("model_notes.rs")),
 ];
 
 /// `key → (locale → text)` for one locale file.
@@ -183,5 +190,5 @@ fn runtime_lookup_switches_language() {
     assert_eq!(en, "Removing reverb");
     assert_eq!(zh, "人聲去混響");
     assert_eq!(ja, "リバーブ除去");
-    assert!(stage_text::message(Stage::PackZip, 50).is_some_and(|m| !m.starts_with("progress.")));
+    assert!(stage_text::message(Stage::Export, 50).is_some_and(|m| !m.starts_with("progress.")));
 }

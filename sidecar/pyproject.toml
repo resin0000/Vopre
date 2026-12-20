@@ -6,8 +6,9 @@ readme = "README.md"
 license = "GPL-3.0-only"
 requires-python = "==3.11.*"
 dependencies = [
-    # Audio I/O and download ([default] brings yt-dlp-ejs, which YouTube's JS challenge needs)
-    "yt-dlp[default]",
+    # Audio I/O and download ([default] brings yt-dlp-ejs for YouTube's JS challenge, [deno] the
+    # JS runtime that runs it, so no Node or Deno install is needed)
+    "yt-dlp[default,deno]",
     "librosa",
     "soundfile",
     "scipy",
@@ -30,8 +31,7 @@ dependencies = [
     "onnxruntime-gpu==1.24.4; sys_platform != 'darwin'",
     "onnxruntime==1.24.4; sys_platform == 'darwin'",
     "requests",
-    # Lyric alignment: Traditional → Simplified Chinese, and exporting the TiFA checkpoint to ONNX
-    "opencc-python-reimplemented",
+    # Lyric alignment: exporting the TiFA checkpoint to ONNX (upstream publishes PyTorch weights only)
     "onnx",
     # Reads locales/messages.yml (audio-separator already depends on it)
     "pyyaml",

@@ -6,7 +6,7 @@ progress 是 callable(fraction, stage, step_fraction) 或 None：
 
 階段代碼依序為：
 probe_source, prepare_audio, sep_vocals, sep_karaoke, dereverb, beat_grid,
-analyze_key, pad_stems, main_midi, backing_midi, pack_zip
+analyze_key, pad_stems, main_midi, backing_midi, export
 """
 
 import sys
@@ -25,7 +25,7 @@ STAGES = (
     "pad_stems",
     "main_midi",
     "backing_midi",
-    "pack_zip",
+    "export",
 )
 
 # 每個階段開始時的整體進度；階段內的進度換算到「這個階段開始 ~ 下一個階段開始」之間
@@ -40,7 +40,7 @@ STAGE_START = {
     "pad_stems": 0.72,
     "main_midi": 0.76,
     "backing_midi": 0.86,
-    "pack_zip": 0.95,
+    "export": 0.95,
 }
 
 # 會回報階段內進度的階段（其他階段的 step_fraction 一律是 None）

@@ -8,6 +8,7 @@
 //! Ctrl+C once cancels what is running: a setup step or model download stops right away, a
 //! job after its current step. Twice stops the sidecar now.
 
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -18,9 +19,9 @@ use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use vopre_env::{CancelToken, DataDir, Progress, Ready, SourceMode, Variant};
 use vopre_protocol::{
-    CustomSep, Empty, ExportFormat, GameSize, Initialize, InitializeParams, JobRun, JobRunParams,
-    Language, MidiSettings, ModelCatalog, ModelsCatalog, Notification, SepMode, SepStep,
-    SeparatorInfo, SongsList, Source, Stage,
+    CustomSep, DereverbStrength, Empty, ExportFormat, GameSize, Initialize, InitializeParams,
+    JobRun, JobRunParams, Language, MidiSettings, ModelCatalog, ModelsCatalog, Notification,
+    QuantizeGrid, QuantizeMode, SepMode, SepStep, SeparatorInfo, SongsList, Source, Stage,
 };
 use vopre_sidecar::{Event, RequestId, Sidecar};
 
@@ -85,6 +86,10 @@ enum Cmd {
         /// Delete these models' files (files other installed models use are kept).
         #[arg(long, value_name = "ID", num_args = 1.., conflicts_with_all = ["list", "search", "step", "sizes"])]
         delete: Vec<String>,
+        /// Ask every download source (URL and mirrors) of every model whether it still serves
+        /// the file; nothing is downloaded. Fails when some file has no working source.
+        #[arg(long, conflicts_with_all = ["list", "search", "step", "sizes", "add", "delete"])]
+        check_urls: bool,
     },
     /// List processed songs (they can redo MIDI with `run --song`).
     Songs,
@@ -106,6 +111,18 @@ enum Cmd {
         /// Separate again even if cached stems exist.
         #[arg(long)]
         no_cache: bool,
+        /// The song's official instrumental: aligned, kept as the instrumental stem and used to
+        /// clean the vocal split. Ignored with --song.
+        #[arg(long, value_name = "PATH")]
+        inst_file: Option<PathBuf>,
+        /// How strongly notes are pulled onto the beat grid, 0 (off) to 0.8.
+        #[arg(long, default_value_t = 0.5, value_parser = parse_quantize)]
+        quantize: f64,
+        #[arg(long, value_enum, default_value = "smart")]
+        quantize_mode: QuantizeModeArg,
+        /// The finest note value notes snap to.
+        #[arg(long, value_enum, default_value = "16")]
+        quantize_grid: QuantizeGridArg,
     },
 }
 
@@ -176,7 +193,8 @@ impl DereverbArgs {
             (DereverbArg::Fast, None) => SepMode::Fast,
             (DereverbArg::Quality, None) => SepMode::Quality,
         };
-        match catalog.preset_model(preset, SepStep::Dereverb) {
+        // The CLI's two presets are the strongest model of the fast and quality tiers.
+        match catalog.dereverb_model(preset, DereverbStrength::Heavy) {
             Some(id) => Ok(Some(id.to_owned())),
             None => bail!(
                 "this engine's catalog has no {} de-reverb model (update the sidecar)",
@@ -254,6 +272,7 @@ enum LanguageArg {
 #[derive(Clone, Copy, ValueEnum)]
 enum SepArg {
     Fast,
+    Balanced,
     Quality,
     /// Your own two models: --vocals-model and --karaoke-model.
     Custom,
@@ -265,6 +284,35 @@ enum GameArg {
     Large,
 }
 #[derive(Clone, Copy, ValueEnum)]
+enum QuantizeModeArg {
+    /// Re-notate each phrase as readable note values.
+    Smart,
+    /// Pull each note start part of the way toward the grid.
+    Soft,
+}
+#[derive(Clone, Copy, ValueEnum)]
+enum QuantizeGridArg {
+    /// 1/16 notes.
+    #[value(name = "16")]
+    Sixteenth,
+    /// 1/32 notes.
+    #[value(name = "32")]
+    ThirtySecond,
+    /// 1/64 notes.
+    #[value(name = "64")]
+    SixtyFourth,
+}
+
+fn parse_quantize(s: &str) -> Result<f64, String> {
+    let v: f64 = s.parse().map_err(|_| format!("{s:?} is not a number"))?;
+    if (0.0..=0.8).contains(&v) {
+        Ok(v)
+    } else {
+        Err("must be between 0 and 0.8".into())
+    }
+}
+
+#[derive(Clone, Copy, ValueEnum)]
 enum FormatArg {
     Dawproject,
     Rpp,
@@ -275,6 +323,7 @@ impl From<SepArg> for SepMode {
     fn from(a: SepArg) -> Self {
         match a {
             SepArg::Fast => SepMode::Fast,
+            SepArg::Balanced => SepMode::Balanced,
             SepArg::Quality => SepMode::Quality,
             SepArg::Custom => SepMode::Custom,
         }
@@ -359,10 +408,14 @@ fn run(cli: Cli) -> Result<()> {
             sizes,
             add,
             delete,
+            check_urls,
         } => {
             let catalog = sidecar.call::<ModelsCatalog>(&Empty {})?;
             // Downloads happen here, not in the sidecar: it can go.
             sidecar.shutdown(Duration::from_secs(5));
+            if check_urls {
+                return check_urls_of(&catalog, &interrupt.cancel);
+            }
             if !delete.is_empty() {
                 for id in &delete {
                     vopre_env::delete_model(&data, &catalog, id)?;
@@ -420,7 +473,12 @@ fn run(cli: Cli) -> Result<()> {
             dereverb,
             formats,
             no_cache,
+            inst_file,
+            quantize,
+            quantize_mode,
+            quantize_grid,
         } => {
+            let inst_file = inst_file.map(std::path::absolute).transpose()?;
             let source = match (source.file, source.url, source.song) {
                 (Some(f), _, _) => Source::File(std::path::absolute(f)?),
                 (_, Some(u), _) => Source::Url(u),
@@ -454,9 +512,20 @@ fn run(cli: Cli) -> Result<()> {
                 sep_mode: sep.into(),
                 custom_sep,
                 dereverb: dereverb_model,
+                inst_file,
                 reuse_stem_cache: !no_cache,
                 midi: MidiSettings {
                     game_model_size: game.into(),
+                    quantize_strength: quantize,
+                    quantize_mode: match quantize_mode {
+                        QuantizeModeArg::Smart => QuantizeMode::Smart,
+                        QuantizeModeArg::Soft => QuantizeMode::Soft,
+                    },
+                    quantize_grid: match quantize_grid {
+                        QuantizeGridArg::Sixteenth => QuantizeGrid::Sixteenth,
+                        QuantizeGridArg::ThirtySecond => QuantizeGrid::ThirtySecond,
+                        QuantizeGridArg::SixtyFourth => QuantizeGrid::SixtyFourth,
+                    },
                     export_formats: formats.into_iter().map(Into::into).collect(),
                     ..MidiSettings::default()
                 },
@@ -471,8 +540,7 @@ fn run(cli: Cli) -> Result<()> {
                         started.elapsed().as_secs_f64(),
                         result.song_dir.display()
                     );
-                    println!("{}", result.summary_md);
-                    println!("zip: {}", result.zip.display());
+                    println!("{}", result.summary_md.get(cli.language.into()));
                 }
                 Err(vopre_sidecar::Error::Cancelled { data }) => {
                     println!(
@@ -499,6 +567,58 @@ fn run(cli: Cli) -> Result<()> {
     Ok(())
 }
 
+/// `models --check-urls`: which model files lost their download source.
+fn check_urls_of(catalog: &ModelCatalog, cancel: &vopre_env::CancelToken) -> Result<()> {
+    let ids: Vec<&str> = catalog.models.keys().map(String::as_str).collect();
+    let total: usize = catalog
+        .models
+        .values()
+        .flat_map(|m| &m.files)
+        .map(|f| f.sources().count())
+        .sum();
+    eprintln!("checking {total} sources of {} models…", ids.len());
+    // (id, path) -> [(url, ok)] in the order answers came.
+    let mut results: BTreeMap<(String, String), Vec<(String, bool)>> = BTreeMap::new();
+    let mut done = 0usize;
+    vopre_env::check_sources(catalog, &ids, cancel, &mut |c| {
+        done += 1;
+        if done.is_multiple_of(50) {
+            eprintln!("  {done}/{total}");
+        }
+        results
+            .entry((c.id, c.path))
+            .or_default()
+            .push((c.url, c.ok));
+    })?;
+    let (mut dead, mut degraded) = (0usize, 0usize);
+    for ((id, path), checks) in &results {
+        let file = catalog.models[id].files.iter().find(|f| &f.path == path);
+        let primary_ok = file.is_some_and(|f| checks.iter().any(|(u, ok)| *ok && *u == f.url));
+        let any_ok = checks.iter().any(|(_, ok)| *ok);
+        if any_ok && primary_ok {
+            continue;
+        }
+        if any_ok {
+            degraded += 1;
+            println!("MIRROR ONLY  {id}  {path}");
+        } else {
+            dead += 1;
+            println!("NO SOURCE    {id}  {path}");
+        }
+        for (url, ok) in checks {
+            println!("    {}  {url}", if *ok { "ok  " } else { "dead" });
+        }
+    }
+    println!(
+        "{} files checked: {dead} with no working source, {degraded} served only by a mirror",
+        results.len()
+    );
+    if dead > 0 {
+        bail!("{dead} model files can't be downloaded");
+    }
+    Ok(())
+}
+
 fn print_catalog(data: &DataDir, catalog: &ModelCatalog) {
     let line = |ids: &[String]| {
         let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
@@ -514,12 +634,14 @@ fn print_catalog(data: &DataDir, catalog: &ModelCatalog) {
     for (group, ids) in catalog.sep_modes.iter().chain(&catalog.game_sizes) {
         println!("  {group:<8} {}", line(ids));
     }
-    for (preset, id) in &catalog.dereverb_modes {
-        println!(
-            "  {:<8} {}",
-            format!("{preset} de-reverb"),
-            line(std::slice::from_ref(id))
-        );
+    for (tier, models) in &catalog.dereverb_tiers {
+        for (strength, id) in models {
+            println!(
+                "  {:<8} {}",
+                format!("{tier} de-reverb ({strength})"),
+                line(std::slice::from_ref(id))
+            );
+        }
     }
     println!("  shared   {}", line(&catalog.shared));
     if !catalog.separators.is_empty() {
@@ -863,7 +985,7 @@ fn stage_label(stage: Stage) -> &'static str {
         Stage::PadStems => "Aligning stems to the bar grid",
         Stage::MainMidi => "Lead vocal → MIDI",
         Stage::BackingMidi => "Harmony → MIDI",
-        Stage::PackZip => "Exporting and packing",
+        Stage::Export => "Exporting files",
         Stage::Unknown => "Working",
     }
 }
@@ -887,7 +1009,10 @@ mod tests {
     fn catalog() -> ModelCatalog {
         ModelCatalog {
             sep_modes: BTreeMap::new(),
-            dereverb_modes: BTreeMap::from([("fast".to_owned(), "r.pth".to_owned())]),
+            dereverb_tiers: BTreeMap::from([(
+                "fast".to_owned(),
+                BTreeMap::from([("heavy".to_owned(), "r.pth".to_owned())]),
+            )]),
             game_sizes: BTreeMap::new(),
             shared: Vec::new(),
             models: BTreeMap::new(),

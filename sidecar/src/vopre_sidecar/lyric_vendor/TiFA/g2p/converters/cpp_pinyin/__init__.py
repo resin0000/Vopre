@@ -1,8 +1,8 @@
 """Faithful port of cpp-pinyin G2P engine.
 
 This subpackage is NOT auto-discovered by ``g2p/converters/__init__.py``.
-Instead, wrapper modules at the parent level (``mandarin.py``,
-``cantonese.py``) import and delegate to ``PinyinEngine``.
+``chinese.py`` and ``vopre_sidecar.lyric_reference`` import ``PinyinEngine``
+directly. Only the Mandarin dictionaries are bundled (``dicts/mandarin``).
 """
 
 from .engine import PinyinEngine

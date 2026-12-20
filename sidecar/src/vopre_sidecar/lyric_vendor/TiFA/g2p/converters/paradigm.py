@@ -2,57 +2,8 @@
 
 from abc import ABC, abstractmethod
 
-from .base import Converter, G2PGroup, G2PPath, G2PWord, G2PReading
+from .base import Converter, G2PPath, G2PWord, G2PReading
 from .text import split_words
-
-
-class LexiconConverter(Converter, ABC):
-    """Converter for languages where the writing system doubles as the
-    pronunciation script (most alphabetical languages).
-
-    Known words are looked up in a pronunciation dictionary loaded from
-    *dict_path*.  Out-of-vocabulary words are handled by
-    ``_infer_oov``, which subclasses implement with language-specific
-    letter-to-sound rules.
-    """
-
-    def __init__(self, dict_path: str | None = None) -> None:
-        super().__init__()
-        self._dict: dict[str, list[list[str]]] = {}
-        if dict_path is not None:
-            from .dictionary import load_pronunciation_dict
-            self._dict = load_pronunciation_dict(dict_path)
-
-    # ------------------------------------------------------------------
-    # Subclass contract
-    # ------------------------------------------------------------------
-
-    @abstractmethod
-    def infer_oov(self, token: str) -> list[list[str]]:
-        """Infer phoneme sequences for an out-of-vocabulary token.
-
-        Called when *token* is not found in the pronunciation dictionary.
-        Returns one or more alternative phoneme sequences.
-        """
-        ...
-
-    # ------------------------------------------------------------------
-    # Converter interface
-    # ------------------------------------------------------------------
-
-    def convert(self, text: str) -> list[G2PWord]:
-        result: list[G2PWord] = []
-        for token in split_words(text):
-            pronunciations = self._dict.get(token)
-            if pronunciations is not None:
-                paths = [list(p) for p in pronunciations]
-            else:
-                paths = self.infer_oov(token)
-            result.append(G2PWord(text=token, readings=[G2PReading(paths=[
-                [G2PGroup(script=token, phonemes=p)] if p else []
-                for p in paths
-            ])]))
-        return result
 
 
 class PronunciationScriptConverter(Converter, ABC):

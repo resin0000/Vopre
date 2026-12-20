@@ -10,7 +10,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub const PROTOCOL_VERSION: u32 = 4;
+pub const PROTOCOL_VERSION: u32 = 5;
 
 /// JSON-RPC error codes the sidecar uses.
 pub mod error_code {
@@ -66,7 +66,7 @@ pub const CANCEL_METHOD: &str = "$/cancel";
 // initialize / set_language
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Language {
     #[serde(rename = "zhtw")]
     ZhTw,
@@ -184,12 +184,12 @@ pub struct EnginePaths {
 /// downloads the files. The sidecar itself never downloads models.
 #[derive(Debug, Clone, Deserialize)]
 pub struct ModelCatalog {
-    /// Separation quality ("fast", "quality") → the model ids it needs.
+    /// Separation tier ("fast", "balanced", "quality") → the model ids it needs.
     pub sep_modes: BTreeMap<String, Vec<String>>,
-    /// De-reverb preset ("fast", "quality") → its model id. De-reverb is optional, so its
-    /// model isn't in [`Self::shared`].
+    /// De-reverb model by tier (the keys of [`Self::sep_modes`]) and strength ("balanced",
+    /// "heavy"). De-reverb is optional, so these models aren't in [`Self::shared`].
     #[serde(default)]
-    pub dereverb_modes: BTreeMap<String, String>,
+    pub dereverb_tiers: BTreeMap<String, BTreeMap<String, String>>,
     /// Lead-vocal transcription size ("small", "medium", "large") → the model ids it needs.
     pub game_sizes: BTreeMap<String, Vec<String>>,
     /// Model ids that are always needed (beat detection, audio-separator's lists).
@@ -259,13 +259,24 @@ impl SepStep {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct ModelFile {
+    /// Where to download it from first.
     pub url: String,
+    /// Other places that serve the same file, tried in order when `url` fails.
+    #[serde(default)]
+    pub mirrors: Vec<String>,
     /// Where the file goes, relative to the models folder, with `/` separators.
     pub path: String,
     /// Exact size in bytes, when known.
     pub size: Option<u64>,
     /// Lower-case hex SHA-256, when known.
     pub sha256: Option<String>,
+}
+
+impl ModelFile {
+    /// `url`, then the mirrors.
+    pub fn sources(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.url.as_str()).chain(self.mirrors.iter().map(String::as_str))
+    }
 }
 
 impl ModelCatalog {
@@ -325,19 +336,28 @@ impl ModelCatalog {
         ids.into_iter().map(|(id, _)| id).collect()
     }
 
-    /// The model a preset ([`SepMode::Fast`] / [`SepMode::Quality`]) uses for one step.
-    /// `None` for [`SepMode::Custom`] or a preset the catalog doesn't list.
+    /// The model a tier ([`SepMode::Fast`], [`SepMode::Balanced`], [`SepMode::Quality`]) uses
+    /// for one step; for de-reverb, its balanced strength. `None` for [`SepMode::Custom`] or a
+    /// tier the catalog doesn't list.
     pub fn preset_model(&self, mode: SepMode, step: SepStep) -> Option<&str> {
         let ix = match step {
             SepStep::Vocals => 0,
             SepStep::Karaoke => 1,
             SepStep::Dereverb => {
-                return self.dereverb_modes.get(mode.as_str()).map(String::as_str);
+                return self.dereverb_model(mode, DereverbStrength::Balanced);
             }
         };
         self.sep_modes
             .get(mode.as_str())
             .and_then(|ids| ids.get(ix))
+            .map(String::as_str)
+    }
+
+    /// The de-reverb model of a tier at one strength.
+    pub fn dereverb_model(&self, mode: SepMode, strength: DereverbStrength) -> Option<&str> {
+        self.dereverb_tiers
+            .get(mode.as_str())
+            .and_then(|tier| tier.get(strength.as_str()))
             .map(String::as_str)
     }
 
@@ -393,6 +413,7 @@ pub enum Source {
 pub enum SepMode {
     #[default]
     Fast,
+    Balanced,
     Quality,
     /// The user's own two models; [`JobRunParams::custom_sep`] says which.
     Custom,
@@ -402,8 +423,27 @@ impl SepMode {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Fast => "fast",
+            Self::Balanced => "balanced",
             Self::Quality => "quality",
             Self::Custom => "custom",
+        }
+    }
+}
+
+/// How much reverb a tier's de-reverb model takes out ([`ModelCatalog::dereverb_tiers`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DereverbStrength {
+    /// Keeps a little room.
+    Balanced,
+    /// Takes out the most.
+    Heavy,
+}
+
+impl DereverbStrength {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Balanced => "balanced",
+            Self::Heavy => "heavy",
         }
     }
 }
@@ -444,6 +484,62 @@ pub enum ExportFormat {
     Musicxml,
 }
 
+/// How notes are pulled onto the beat grid (when `quantize_strength` > 0).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuantizeMode {
+    /// Re-notate each phrase as a readable score (dynamic programming over note values).
+    #[default]
+    Smart,
+    /// Move each onset part of the way toward the nearest grid line.
+    Soft,
+}
+
+impl QuantizeMode {
+    pub const ALL: [Self; 2] = [Self::Smart, Self::Soft];
+}
+
+/// The finest grid notes snap to, as subdivisions of a beat (a quarter note).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(into = "u32", try_from = "u32")]
+pub enum QuantizeGrid {
+    /// 1/16 notes.
+    #[default]
+    Sixteenth,
+    /// 1/32 notes.
+    ThirtySecond,
+    /// 1/64 notes.
+    SixtyFourth,
+}
+
+impl QuantizeGrid {
+    pub const ALL: [Self; 3] = [Self::Sixteenth, Self::ThirtySecond, Self::SixtyFourth];
+
+    pub fn per_beat(self) -> u32 {
+        match self {
+            Self::Sixteenth => 4,
+            Self::ThirtySecond => 8,
+            Self::SixtyFourth => 16,
+        }
+    }
+}
+
+impl From<QuantizeGrid> for u32 {
+    fn from(grid: QuantizeGrid) -> u32 {
+        grid.per_beat()
+    }
+}
+
+impl TryFrom<u32> for QuantizeGrid {
+    type Error = String;
+    fn try_from(v: u32) -> Result<Self, String> {
+        Self::ALL
+            .into_iter()
+            .find(|g| g.per_beat() == v)
+            .ok_or_else(|| format!("quantize grid must be 4, 8 or 16, not {v}"))
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct MidiSettings {
     pub game_model_size: GameSize,
@@ -451,7 +547,11 @@ pub struct MidiSettings {
     pub backing_voices: u32,
     /// 0 = detect the BPM.
     pub manual_bpm: f64,
+    /// 0 = no quantizing.
     pub quantize_strength: f64,
+    pub quantize_mode: QuantizeMode,
+    #[serde(rename = "quantize_grid_div")]
+    pub quantize_grid: QuantizeGrid,
     pub export_formats: Vec<ExportFormat>,
 }
 
@@ -463,6 +563,8 @@ impl Default for MidiSettings {
             backing_voices: 2,
             manual_bpm: 0.0,
             quantize_strength: 0.5,
+            quantize_mode: QuantizeMode::Smart,
+            quantize_grid: QuantizeGrid::Sixteenth,
             export_formats: Vec::new(),
         }
     }
@@ -479,6 +581,9 @@ pub struct JobRunParams {
     /// [`SepStep::Dereverb`]); `None` turns de-reverb off. Always sent: `null` means off.
     /// It only changes the copies MIDI is made from, never the stems in the pack.
     pub dereverb: Option<String>,
+    /// Optional path to an official high-quality instrumental file to align and use.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inst_file: Option<PathBuf>,
     /// Reuse cached stems when the same song was separated before with the same models.
     pub reuse_stem_cache: bool,
     pub midi: MidiSettings,
@@ -489,15 +594,29 @@ pub struct JobResult {
     pub song: String,
     pub song_dir: PathBuf,
     pub reused_stems: bool,
-    /// Short Markdown summary in the session language.
-    pub summary_md: String,
-    pub zip: PathBuf,
+    /// Short Markdown summary.
+    pub summary_md: Localized,
     pub bpm: String,
-    pub key: String,
+    pub key: Localized,
     pub pad_sec: f64,
     pub backing_voices: u32,
     pub stems: Stems,
     pub midi: VocalMidi,
+}
+
+/// Text the sidecar writes once per language (`{"zhtw": ..., "en": ..., "ja": ...}`), so a
+/// finished job follows a later language switch.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Localized(std::collections::HashMap<Language, String>);
+
+impl Localized {
+    /// The text in `language`, else in any language the sidecar sent.
+    pub fn get(&self, language: Language) -> &str {
+        self.0
+            .get(&language)
+            .or_else(|| Language::ALL.iter().find_map(|l| self.0.get(l)))
+            .map_or("", String::as_str)
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -527,7 +646,7 @@ pub enum Stage {
     PadStems,
     MainMidi,
     BackingMidi,
-    PackZip,
+    Export,
     #[serde(other)]
     Unknown,
 }
@@ -588,6 +707,7 @@ mod tests {
             sep_mode: SepMode::Fast,
             custom_sep: None,
             dereverb: None,
+            inst_file: None,
             reuse_stem_cache: true,
             midi: MidiSettings::default(),
         };
@@ -667,7 +787,7 @@ mod tests {
         );
         assert_eq!(catalog.models["a"].files[0].path, "a.onnx");
         assert!(catalog.separators.is_empty());
-        assert!(catalog.dereverb_modes.is_empty());
+        assert!(catalog.dereverb_tiers.is_empty());
 
         let custom = CustomSep {
             vocals: "v".into(),
@@ -717,7 +837,7 @@ mod tests {
     fn preset_models_and_display_names() {
         let catalog: ModelCatalog = serde_json::from_value(json!({
             "sep_modes": {"fast": ["v.onnx", "k.onnx"]},
-            "dereverb_modes": {"fast": "d.pth"},
+            "dereverb_tiers": {"fast": {"balanced": "d.pth", "heavy": "h.pth"}},
             "game_sizes": {}, "shared": [],
             "models": {
                 "game:small": {"name": "GAME small", "size_mb": 44, "files": []},
@@ -751,6 +871,10 @@ mod tests {
             None
         );
         assert_eq!(
+            catalog.dereverb_model(SepMode::Fast, DereverbStrength::Heavy),
+            Some("h.pth")
+        );
+        assert_eq!(
             serde_json::to_value(SepStep::Dereverb).unwrap(),
             json!("dereverb")
         );
@@ -761,10 +885,35 @@ mod tests {
     }
 
     #[test]
+    fn quantize_settings_serialize_as_the_sidecar_reads_them() {
+        let midi = MidiSettings {
+            quantize_mode: QuantizeMode::Soft,
+            quantize_grid: QuantizeGrid::ThirtySecond,
+            ..MidiSettings::default()
+        };
+        let v = serde_json::to_value(&midi).unwrap();
+        assert_eq!(v["quantize_mode"], "soft");
+        assert_eq!(v["quantize_grid_div"], 8);
+        assert_eq!(
+            serde_json::from_value::<QuantizeGrid>(json!(16)).unwrap(),
+            QuantizeGrid::SixtyFourth
+        );
+        assert!(serde_json::from_value::<QuantizeGrid>(json!(3)).is_err());
+    }
+
+    #[test]
     fn language_locales_round_trip() {
         for lang in Language::ALL {
             assert_eq!(Language::from_locale(lang.locale()), Some(lang));
         }
         assert_eq!(Language::from_locale("zh-Hant-TW"), Some(Language::ZhTw));
+    }
+
+    #[test]
+    fn localized_text_falls_back_to_any_language() {
+        let text: Localized = serde_json::from_str(r#"{"zhtw": "完成", "en": "Done"}"#).unwrap();
+        assert_eq!(text.get(Language::En), "Done");
+        assert_eq!(text.get(Language::Ja), "完成");
+        assert_eq!(Localized::default().get(Language::Ja), "");
     }
 }

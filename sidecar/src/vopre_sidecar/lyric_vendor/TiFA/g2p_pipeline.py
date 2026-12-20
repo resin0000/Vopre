@@ -1,9 +1,10 @@
-"""Build the default TiFA G2P pipeline for Vocal2Midi (zh/ja/en).
+"""Build the TiFA G2P pipeline for the two lyric languages Vopre supports (zh/ja).
 
-Mirrors the upstream configs/g2p.yaml converter chain without the pydantic
-config machinery of g2p.api: preprocessors (filter-punctuation,
-strip-whitespace, lowercase) then chinese-pinyin, japanese-mecab (optional),
-lstm (en), dictionary (zh), dictionary (ja), passthrough.
+Trimmed from the upstream configs/g2p.yaml converter chain (which also covers
+Cantonese and English) without the pydantic config machinery of g2p.api:
+preprocessors (filter-punctuation, strip-whitespace, lowercase) then
+chinese-pinyin, the Japanese converters (kashi-g2p model, lexicon, kana), dictionary (zh), pinyin-lax,
+dictionary (ja), passthrough.
 """
 from __future__ import annotations
 
@@ -31,9 +32,6 @@ def build_g2p_pipeline(
     converters = [
         get_converter("chinese-pinyin")(dict_path=str(dictionaries / "ds-zh-pinyin-lite.txt")),
     ]
-    jyutping_dict_path = dictionaries / "jyutping_dict.txt"
-    if jyutping_dict_path.is_file():
-        converters.append(get_converter("yue-jyutping")(dict_path=str(jyutping_dict_path)))
 
     ja_engine = str(japanese_g2p_engine or "kashi-g2p-onnx").strip().lower()
     kashi_path = Path(kashi_g2p_model_dir) if kashi_g2p_model_dir else JA_G2P_MODEL_DIR
@@ -48,15 +46,6 @@ def build_g2p_pipeline(
             dict_path=str(dictionaries / "japanese_dict_full.txt"),
             model_dir=str(kashi_path),
         ))
-    elif ja_engine == "pyopenjtalk":
-        try:
-            import vopre_sidecar.lyric_vendor.TiFA.japanese_pyopenjtalk  # noqa: F401 - populates the registry
-
-            converters.append(get_converter("japanese-pyopenjtalk")(
-                dict_path=str(dictionaries / "japanese_dict_full.txt"),
-            ))
-        except Exception as e:
-            logger.warning(f"Japanese pyopenjtalk converter unavailable: {e}")
     lexicon_path = root / "dictionaries" / "ja_lexicon.txz"
     if lexicon_path.is_file():
         # Kanji-bearing spans claim their readings from the ja_g2p lexicon
@@ -67,33 +56,12 @@ def build_g2p_pipeline(
             lexicon_path=str(lexicon_path),
             dict_path=str(dictionaries / "japanese_dict_full.txt"),
         ))
-    try:
-        mecab = get_converter("japanese-mecab")(
-            dict_path=str(dictionaries / "japanese_dict_full.txt"),
-            nbest=32,
-            double_written_sokuon=False,
-        )
-        # fugashi/unidic are imported lazily on first use, so a construction
-        # probe is required to detect their absence.
-        mecab.convert("あ")
-        converters.append(mecab)
-    except Exception as e:
-        # fugashi/unidic are optional; the kana converter covers kana input
-        # and the Japanese dictionary below covers romaji.
-        logger.warning(f"Japanese MeCab converter unavailable, kanji input falls back to the dictionary: {e}")
-        kana = get_converter("japanese-kana")(
-            dict_path=str(dictionaries / "japanese_dict_full.txt"),
-            double_written_sokuon=False,
-        )
-        converters.append(kana)
-
-    lstm = get_converter("lstm")(
-        dict_path=str(dictionaries / "ds_cmudict-07b.txt"),
-        model_path=str(root / "assets" / "LstmG2p-Eng"),
-        beam_size=16,
-    )
-    lstm.language = ("en",)
-    converters.append(lstm)
+    # Kana runs (and kanji the converters above left unclaimed) read through the
+    # kana converter; romaji goes through the Japanese dictionary below.
+    converters.append(get_converter("japanese-kana")(
+        dict_path=str(dictionaries / "japanese_dict_full.txt"),
+        double_written_sokuon=False,
+    ))
 
     zh_dictionary = get_converter("dictionary")(dict_path=str(dictionaries / "ds-zh-pinyin-lite.txt"))
     zh_dictionary.language = ("zh",)
@@ -103,10 +71,6 @@ def build_g2p_pipeline(
     ja_dictionary = get_converter("dictionary")(dict_path=str(dictionaries / "japanese_dict_full.txt"))
     ja_dictionary.language = ("ja",)
     converters.extend([zh_dictionary, lax_pinyin, ja_dictionary])
-    if jyutping_dict_path.is_file():
-        yue_dictionary = get_converter("dictionary")(dict_path=str(jyutping_dict_path))
-        yue_dictionary.language = ("yue",)
-        converters.append(yue_dictionary)
     converters.append(get_converter("passthrough")())
 
     return G2PPipeline(

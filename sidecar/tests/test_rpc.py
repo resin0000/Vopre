@@ -70,8 +70,8 @@ def test_initialize_catalog_and_models_missing(sidecar, tmp_path):
         return call(msg)
 
     assert reply(20, "models.catalog")["error"]["code"] == -32002
-    info = reply(21, "initialize", {"protocol": 4, "language": "en"})["result"]
-    assert info["protocol"] == 4
+    info = reply(21, "initialize", {"protocol": 5, "language": "en"})["result"]
+    assert info["protocol"] == 5
     audio = tmp_path / "a.wav"
     audio.write_bytes(b"")
     for i, (source, sep_mode, size) in enumerate(

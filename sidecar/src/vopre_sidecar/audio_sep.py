@@ -54,12 +54,31 @@ def _file_sha1(path, chunk_size=1 << 20):
     return h.hexdigest()[:16]
 
 
-def _youtube_options(work_dir=None):
-    opts = {"quiet": True, "no_warnings": True}
+def _js_runtimes():
+    """
+    YouTube 的 JS 驗證要有 JS 執行環境。優先用環境裡附的 deno（yt-dlp[deno] 裝的），
+    沒有的話再用電腦上的 deno / Node。
+    """
+    runtimes = {}
+    try:
+        import deno
+
+        runtimes["deno"] = {"path": deno.find_deno_bin()}
+    except (ImportError, FileNotFoundError, OSError):
+        system_deno = shutil.which("deno")
+        if system_deno:
+            runtimes["deno"] = {"path": system_deno}
     node_path = shutil.which("node")
     if node_path:
-        # deno 一起列出：電腦上的 Node 太舊時，yt-dlp 會改用 deno（有裝的話）
-        opts["js_runtimes"] = {"deno": {}, "node": {"path": node_path}}
+        runtimes["node"] = {"path": node_path}
+    return runtimes
+
+
+def _youtube_options(work_dir=None):
+    opts = {"quiet": True, "no_warnings": True}
+    runtimes = _js_runtimes()
+    if runtimes:
+        opts["js_runtimes"] = runtimes
     local_cookies = os.path.join(APP_HOME, "cookies.txt")
     if os.path.exists(local_cookies):
         opts["cookiefile"] = local_cookies
@@ -207,9 +226,94 @@ def _dml_ort_guard(use_gpu):
         _ort.InferenceSession = orig_inf
 
 
-def separate_three_stems(source_wav, temp_dir, paths, use_gpu=True, device_label="", progress=None, sep_info=None):
+def _load_stereo_44k(path):
+    """載入音訊為 (2, N) float32、44.1 kHz。"""
+    try:
+        y, sr = sf.read(path, dtype="float32", always_2d=True)
+        y = y.T
+    except Exception:
+        y, sr = librosa.load(path, sr=None, mono=False)
+        y = np.atleast_2d(y).astype(np.float32, copy=False)
+    if y.shape[0] == 1:
+        y = np.vstack([y, y])
+    y = y[:2]
+    if sr != 44100:
+        y = librosa.resample(y, orig_sr=sr, target_sr=44100, res_type="soxr_hq").astype(np.float32, copy=False)
+    return y
+
+
+def align_and_subtract_inst(source_wav, inst_file, work_dir):
+    """
+    將原作者提供的高音質伴奏對齊到 source_wav 的時間軸，並回傳 (aligned_inst_wav, subtracted_wav)。
+    - aligned_inst_wav：保持原作者原始音質與音量，只做平移與補零／裁切，對齊 source_wav。
+    - subtracted_wav：source_wav 減去經最小平方法音量匹配後的伴奏，供去人聲模型進一步清理殘留。
+    """
+    src = _load_stereo_44k(source_wav)
+    inst = _load_stereo_44k(inst_file)
+    src_len = src.shape[1]
+    inst_len = inst.shape[1]
+
+    if src_len == 0 or inst_len == 0:
+        raise ValueError("音訊檔案長度為 0")
+
+    src_m = np.mean(src, axis=0)
+    inst_m = np.mean(inst, axis=0)
+
+    # 粗略對齊：降採樣 4 倍用 FFT 互相關
+    dec = 4
+    s_d = src_m[::dec]
+    i_d = inst_m[::dec]
+    n_fft = 1 << (len(s_d) + len(i_d) - 1).bit_length()
+    cc = np.fft.irfft(np.fft.rfft(s_d, n_fft) * np.conj(np.fft.rfft(i_d, n_fft)), n_fft)
+    peak = int(np.argmax(cc))
+    if peak >= n_fft // 2:
+        peak -= n_fft
+    lag_coarse = peak * dec
+
+    # 精細對齊：在 ±16 sample 範圍內搜尋最佳偏移
+    best_lag = lag_coarse
+    best_score = -float("inf")
+    for lag in range(lag_coarse - 16, lag_coarse + 17):
+        s_start = max(0, lag)
+        i_start = max(0, -lag)
+        overlap = min(src_len - s_start, inst_len - i_start)
+        if overlap <= 0:
+            continue
+        score = float(np.dot(src_m[s_start : s_start + overlap], inst_m[i_start : i_start + overlap]))
+        if score > best_score:
+            best_score = score
+            best_lag = lag
+
+    aligned = np.zeros_like(src)
+    s_start = max(0, best_lag)
+    i_start = max(0, -best_lag)
+    overlap = min(src_len - s_start, inst_len - i_start)
+    if overlap > 0:
+        aligned[:, s_start : s_start + overlap] = inst[:, i_start : i_start + overlap]
+
+    # 最小平方法匹配音量後相減
+    denom = float(np.sum(aligned * aligned))
+    if denom > 1e-8:
+        alpha = float(np.sum(src * aligned)) / denom
+        alpha = float(np.clip(alpha, 0.1, 4.0))
+    else:
+        alpha = 1.0
+    subtracted = np.clip(src - alpha * aligned, -1.0, 1.0)
+
+    aligned_inst_wav = os.path.join(work_dir, "aligned_inst.wav")
+    subtracted_wav = os.path.join(work_dir, "subtracted_source.wav")
+    sf.write(aligned_inst_wav, aligned.T, 44100, subtype="PCM_24")
+    sf.write(subtracted_wav, subtracted.T, 44100, subtype="PCM_24")
+    print(f"[伴奏對齊] lag={best_lag} samples ({best_lag / 44100.0:.3f}s), gain={alpha:.3f}")
+    return aligned_inst_wav, subtracted_wav
+
+
+def separate_three_stems(source_wav, temp_dir, paths, use_gpu=True, device_label="", progress=None, sep_info=None,
+                         inst_file=None):
     """
     兩階段三軌分離，結果以無損 FLAC 寫入 paths.raw_*_target（未補空白的原始分軌）。
+    若提供 inst_file（原作者高音質伴奏），會先對齊 source_wav 並直接存成 raw_inst_target，
+    再將相減後的音訊送進第一步去人聲模型清理殘留，提升人聲分離品質。
     sep_info 是 config.resolve_sep_mode() 的結果（預設輕量版）：
     - 輕量（fast）：Kim_Vocal_2.onnx → UVR_MDXNET_KARA_2.onnx
     - 平衡（balanced）：UVR-MDX-NET-Voc_FT.onnx → UVR_MDXNET_KARA_2.onnx
@@ -220,15 +324,22 @@ def separate_three_stems(source_wav, temp_dir, paths, use_gpu=True, device_label
     use_fp16 = bool(use_gpu and HAS_TORCH and torch.cuda.is_available())
     os.makedirs(paths.raw_stems_dir, exist_ok=True)
 
+    stage1_input = source_wav
+    if inst_file:
+        aligned_inst_wav, subtracted_wav = align_and_subtract_inst(source_wav, inst_file, temp_dir)
+        save_cached_audio(aligned_inst_wav, paths.raw_inst_target)
+        stage1_input = subtracted_wav
+
     with _dml_ort_guard(use_gpu):
         report_stage(progress, "sep_vocals")
         sep1 = _separator(output_dir=temp_dir, output_format="WAV", use_native_fp16=use_fp16)
         sep1.load_model(model_filename=mode_info["stage1"])
         with separator_progress(StepProgress(progress, "sep_vocals")):
-            stage1_files = sep1.separate(source_wav)
+            stage1_files = sep1.separate(stage1_input)
         total_vocal_path = os.path.join(temp_dir, "total_vocals.wav")
         vocals, instrumental = _pick_output(stage1_files, temp_dir, "vocals", mode_info["stage1"])
-        save_cached_audio(instrumental, paths.raw_inst_target)
+        if not inst_file:
+            save_cached_audio(instrumental, paths.raw_inst_target)
         shutil.move(vocals, total_vocal_path)
         del sep1
         clear_memory()
@@ -348,8 +459,3 @@ def analyze_harmonic_chroma_with_blocks(inst_wav, block_sec=CHROMA_BLOCK_SEC):
             blocks.append([round(float(v), 5) for v in vec])
     return global_chroma, blocks
 
-
-def analyze_harmonic_chroma(inst_wav):
-    """回傳伴奏的 12 維音級能量分布（加總為 1），無聲時回傳 None。"""
-    global_chroma, _ = analyze_harmonic_chroma_with_blocks(inst_wav)
-    return global_chroma

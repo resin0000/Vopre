@@ -72,3 +72,14 @@ def test_missing_locale_falls_back_to_zh_tw(monkeypatch):
 def test_set_language_rejects_unknown_codes():
     assert not i18n.set_language("zh-TW")
     assert i18n.set_language("ja") and i18n.language() == "ja"
+
+
+def test_using_switches_only_inside_the_block():
+    i18n.set_language("zhtw")
+    with i18n.using("en"):
+        assert i18n.tr("badge.done") == "Done"
+    assert i18n.language() == "zhtw"
+    assert i18n.in_each_language(lambda: i18n.tr("badge.done")) == {"zhtw": "完成", "en": "Done", "ja": "完了"}
+    with pytest.raises(ValueError):
+        with i18n.using("zh-TW"):
+            pass

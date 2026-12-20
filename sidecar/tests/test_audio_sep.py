@@ -72,3 +72,28 @@ def test_unexpected_outputs_name_the_files(tmp_path, stems):
 def test_lead_tag_not_accepted_in_step1(tmp_path):
     with pytest.raises(RuntimeError):
         audio_sep._pick_output(_names(["Lead Vocals", "Backing Vocals"]), str(tmp_path), "vocals", "m")
+
+
+def test_js_runtimes_prefer_the_bundled_deno(monkeypatch):
+    import sys
+    import types
+
+    fake = types.ModuleType("deno")
+    fake.find_deno_bin = lambda: "C:/env/Scripts/deno.exe"
+    monkeypatch.setitem(sys.modules, "deno", fake)
+    monkeypatch.setattr(audio_sep.shutil, "which", lambda name: "C:/node/node.exe" if name == "node" else None)
+    assert audio_sep._js_runtimes() == {
+        "deno": {"path": "C:/env/Scripts/deno.exe"},
+        "node": {"path": "C:/node/node.exe"},
+    }
+
+
+def test_js_runtimes_fall_back_to_the_system(monkeypatch):
+    import sys
+
+    monkeypatch.setitem(sys.modules, "deno", None)  # import deno -> ImportError
+    monkeypatch.setattr(audio_sep.shutil, "which", lambda name: f"/usr/bin/{name}")
+    assert audio_sep._js_runtimes() == {
+        "deno": {"path": "/usr/bin/deno"},
+        "node": {"path": "/usr/bin/node"},
+    }

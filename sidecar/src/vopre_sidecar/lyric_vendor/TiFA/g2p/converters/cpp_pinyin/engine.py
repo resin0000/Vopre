@@ -58,9 +58,6 @@ class PinyinEngine:
         self._polyphonic = load_phrase_map(d / "phrases_map.txt")
         self._trans = load_trans_dict(d / "trans_word.txt")
 
-    def is_ready(self) -> bool:
-        return bool(self._words)
-
     # ------------------------------------------------------------------
     # Core: faithful port of EngineImpl::queryRaw()
     # ------------------------------------------------------------------
@@ -187,9 +184,6 @@ class PinyinEngine:
         """Apply traditional->simplified conversion to every char."""
         return [self._trans.get(ch, ch) for ch in chars]
 
-    def has_polyphonic(self, ch: str) -> bool:
-        return ch in self._polyphonic
-
     def readings(self, ch: str, *, style: int = STYLE_TONE3,
                  v_to_u: bool = False,
                  neutral_tone5: bool = True) -> list[str]:
@@ -201,15 +195,3 @@ class PinyinEngine:
             apply_tone(c[0], style, v_to_u=v_to_u, neutral_tone5=neutral_tone5)
             for c in candidates
         ]
-
-    def default_reading(self, ch: str, *, style: int = STYLE_TONE3,
-                        v_to_u: bool = False,
-                        neutral_tone5: bool = True) -> str:
-        """First (default) reading for a character."""
-        candidates = self._words.get(self._to_simplified(ch))
-        if not candidates:
-            return ch
-        return apply_tone(
-            candidates[0][0], style,
-            v_to_u=v_to_u, neutral_tone5=neutral_tone5,
-        )

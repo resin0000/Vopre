@@ -1,7 +1,7 @@
 """Faithful port of cpp-pinyin ManTone / CanTone tone conversion.
 
-Handles both Mandarin (tone-mark input) and Cantonese (TONE3 input)
-pronunciations.
+Handles both tone-mark input (``word.txt``, ``phrases_dict.txt``) and TONE3
+input (``user_dict.txt``).
 """
 
 from .constants import (
@@ -68,8 +68,8 @@ def apply_tone(pinyin: str, style: int, *, v_to_u: bool = False,
     """Apply tone conversion, faithfully mirroring cpp-pinyin's logic.
 
     Handles both input formats:
-    - Tone marks (Mandarin): ``zhōng``, ``nǚ``
-    - TONE3 (Cantonese): ``zung1``, ``neoi5``
+    - Tone marks: ``zhōng``, ``nǚ``
+    - TONE3: ``zhi4``, ``dou1``
 
     Detects the input format automatically.
     """

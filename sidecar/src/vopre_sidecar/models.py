@@ -31,7 +31,7 @@ import shutil
 import tempfile
 import threading
 
-from .config import BEAT_THIS_CHECKPOINT, DEREVERB_MODES, MODEL_DIR, SEP_MODES
+from .config import BEAT_THIS_CHECKPOINT, DEREVERB_TIERS, MODEL_DIR, SEP_MODES
 from .game_engine import GAME_MODEL_VARIANTS, game_zip_name, is_game_model_installed
 
 STEP_VOCALS = "vocals"  # step 1: song → vocals + instrumental
@@ -45,8 +45,10 @@ _SIZE_MB = {
     "UVR_MDXNET_KARA_2.onnx": 53,
     "model_bs_roformer_ep_317_sdr_12.9755.ckpt": 610,
     "bs_roformer_karaoke_anvuew.ckpt": 204,
-    DEREVERB_MODES["fast"]: 213,
-    DEREVERB_MODES["quality"]: 871,
+    "UVR-DeEcho-DeReverb.pth": 213,
+    "UVR-De-Reverb-aufr33-jarredou.pth": 59,
+    "dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt": 871,
+    "dereverb_mel_band_roformer_less_aggressive_anvuew_sdr_18.8050.ckpt": 871,
     "beat_this": 77,
     "game:small": 44,
     "game:medium": 171,
@@ -61,8 +63,6 @@ SEPARATOR_LISTS = "audio-separator:lists"
 _BEAT_THIS_SIZE = 81058141
 _BEAT_THIS_SHA256 = "8c328b45f59d8dd3dff219253ff6a8d6482be57d0133a29140e2febbf8eb8331"
 
-_DOWNLOAD_CHECKS = "download_checks.json"
-
 _lock = threading.Lock()
 _cached: dict | None = None
 
@@ -74,7 +74,12 @@ class ListsNotInstalled(Exception):
 def separator_models() -> list[str]:
     """Every preset's audio-separator model: both stages of each quality, and each de-reverb preset."""
     ids = [m for info in SEP_MODES.values() for m in (info["stage1"], info["stage2"])]
-    return list(dict.fromkeys([*ids, *DEREVERB_MODES.values()]))
+    return list(dict.fromkeys([*ids, *dereverb_models()]))
+
+
+def dereverb_models() -> list[str]:
+    """Every model of DEREVERB_TIERS, once."""
+    return list(dict.fromkeys(m for tier in DEREVERB_TIERS.values() for m in tier.values()))
 
 
 def catalog(allow_network: bool = True) -> dict:
@@ -298,7 +303,7 @@ def _build_catalog(allow_network: bool) -> dict:
     }
     return {
         "sep_modes": {mode: [info["stage1"], info["stage2"]] for mode, info in SEP_MODES.items()},
-        "dereverb_modes": dict(DEREVERB_MODES),
+        "dereverb_tiers": {tier: dict(models) for tier, models in DEREVERB_TIERS.items()},
         "game_sizes": {size: [f"game:{size}"] for size in GAME_MODEL_VARIANTS},
         "shared": _shared(),
         "models": models,
@@ -306,8 +311,9 @@ def _build_catalog(allow_network: bool) -> dict:
     }
 
 
-def _file(url, path, size=None, sha256=None) -> dict:
-    return {"url": url, "path": path, "size": size, "sha256": sha256}
+def _file(url, path, size=None, sha256=None, mirrors=()) -> dict:
+    """One file to download. `mirrors` serve the same file; the app tries them when `url` fails."""
+    return {"url": url, "mirrors": list(mirrors), "path": path, "size": size, "sha256": sha256}
 
 
 def _relative(path: str, root: str) -> str:
@@ -356,9 +362,10 @@ def _separator_files(allow_network: bool) -> tuple[dict[str, dict], dict[str, li
                     f.write("{}")
 
         def model_file(urls, output_path):
-            # audio-separator tries these in order; the first is the one it prefers
+            # audio-separator tries these in order; the first is the one it prefers, the rest mirror it
             name = _relative(output_path, scratch)
-            recorded.append(_file(urls[0], name, sha256=checksums.get(posixpath.basename(name))))
+            sha256 = checksums.get(posixpath.basename(name))
+            recorded.append(_file(urls[0], name, sha256=sha256, mirrors=urls[1:]))
 
         stub.download_file_if_not_exists = list_file
         stub.download_file_from_first_available = model_file

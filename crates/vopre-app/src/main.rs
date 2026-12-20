@@ -25,12 +25,16 @@ mod job;
 mod job_steps;
 mod locale;
 mod model_list;
+mod model_notes;
+mod model_picker;
 mod model_query;
 mod models;
 mod settings;
 mod setup;
 mod shell;
+mod sound;
 mod stage_text;
+mod theme;
 mod units;
 mod work;
 
@@ -92,6 +96,7 @@ fn main() {
 
     application().with_assets(assets::Assets).run(move |cx| {
         init(cx);
+        theme::install(cx);
         cx.bind_keys([
             KeyBinding::new("enter", Confirm, Some("SetupView")),
             KeyBinding::new("ctrl-enter", StartJob, Some("JobView")),

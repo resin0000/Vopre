@@ -29,9 +29,7 @@ ROMAJI_ASR_DIRNAME = "romajiASR"
 KASHI_G2P_DIRNAME = "kashi-g2p-onnx"
 
 _CACHE_LOCK = threading.Lock()
-_TIFA_CACHE = {}
-_PINYIN_ASR_CACHE = {}
-_ROMAJI_ASR_CACHE = {}
+_ASR_CACHE = {}
 
 
 def is_lyric_models_installed(model_dir: str, language: str) -> bool:
@@ -66,28 +64,17 @@ def _get_tifa_model(model_dir: str, use_gpu: bool):
     return load_tifa_model(tifa_dir, device=dev, use_cache=True)
 
 
-def _get_pinyin_asr(model_dir: str, use_gpu: bool):
-    from .lyric_vendor.pinyin_asr.runtime import PinyinASROnnxModel
+def _get_asr(model_dir: str, dirname: str, use_gpu: bool):
+    """The CTC ASR for one bundle (pinyin or romaji), cached per directory and device."""
+    from .lyric_vendor.ctc_asr import CtcAsrOnnxModel
 
     dev = "dml" if use_gpu else "cpu"
-    p_dir = os.path.join(model_dir, PINYIN_ASR_DIRNAME)
-    key = (os.path.realpath(p_dir), dev)
+    asr_dir = os.path.join(model_dir, dirname)
+    key = (os.path.realpath(asr_dir), dev)
     with _CACHE_LOCK:
-        if key not in _PINYIN_ASR_CACHE:
-            _PINYIN_ASR_CACHE[key] = PinyinASROnnxModel.from_model_path(p_dir, device=dev)
-        return _PINYIN_ASR_CACHE[key]
-
-
-def _get_romaji_asr(model_dir: str, use_gpu: bool):
-    from .lyric_vendor.romaji_asr.runtime import RomajiASROnnxModel
-
-    dev = "dml" if use_gpu else "cpu"
-    r_dir = os.path.join(model_dir, ROMAJI_ASR_DIRNAME)
-    key = (os.path.realpath(r_dir), dev)
-    with _CACHE_LOCK:
-        if key not in _ROMAJI_ASR_CACHE:
-            _ROMAJI_ASR_CACHE[key] = RomajiASROnnxModel.from_model_path(r_dir, device=dev)
-        return _ROMAJI_ASR_CACHE[key]
+        if key not in _ASR_CACHE:
+            _ASR_CACHE[key] = CtcAsrOnnxModel.from_model_path(asr_dir, device=dev)
+        return _ASR_CACHE[key]
 
 
 def _chunk_notes_by_phrase(notes: list[VocalNote], max_phrase_sec: float = 12.0, gap_sec: float = 0.45):
@@ -205,34 +192,26 @@ def align_and_map_lyrics(
             sf.write(wav_p, y16[s_i:e_i], 16000, subtype="PCM_16")
             chunk_wavs.append(wav_p)
 
-        # 1. ASR + 參考歌詞對齊
+        # 1. ASR + 參考歌詞對齊（參考歌詞保留使用者原本的字，繁體不會被轉成簡體）
         kashi_dir = os.path.join(model_dir, KASHI_G2P_DIRNAME)
-        matcher = None
+        reference = None
         if options.reference_lyrics and options.reference_lyrics.strip():
-            from .lyric_vendor.LyricFA.tools.lyric_matcher import LyricMatcher
-            from .lyric_vendor.t2s_utils import traditional_to_simplified
+            from .lyric_reference import build_reference
 
-            ref_text = options.reference_lyrics.strip()
-            if lang == "zh":
-                ref_text = traditional_to_simplified(ref_text)
-            matcher_kwargs = (
-                {"engine": "kashi-g2p-onnx", "model_dir": kashi_dir}
-                if lang == "ja"
-                else {}
-            )
-            matcher = LyricMatcher(lang, **matcher_kwargs)
-            ldata = matcher.process_lyric_text(ref_text)
-            matcher.lyric_text_list = ldata.text_list
-            matcher.lyric_phonetic_list = ldata.phonetic_list
+            reference = build_reference(options.reference_lyrics, lang, kashi_model_dir=kashi_dir)
+            if not reference.phonetic:
+                reference = None
+                warnings.append("參考歌詞裡沒有可辨識的音節，改用自動辨識的結果。")
 
-        from .lyric_vendor.LyricFA.tools.JaG2p import KATA_TO_ROMAJI, JaG2p
+        from .lyric_reference import match_asr
+        from .lyric_vendor.ja_lyric_g2p import KATA_TO_ROMAJI, JaG2p
         romaji_to_kana = {rom.lower(): JaG2p._katakana_to_hiragana(kat) for kat, rom in KATA_TO_ROMAJI.items()}
         romaji_to_kana.setdefault("n", "ん")
 
         asr_results = (
-            _get_pinyin_asr(model_dir, use_gpu).transcribe(chunk_wavs, batch_size=4)
-            if lang == "zh"
-            else _get_romaji_asr(model_dir, use_gpu).transcribe(chunk_wavs, batch_size=4)
+            _get_asr(
+                model_dir, PINYIN_ASR_DIRNAME if lang == "zh" else ROMAJI_ASR_DIRNAME, use_gpu
+            ).transcribe(chunk_wavs, batch_size=4)
         )
 
         chunk_display_tokens: dict[str, list[str]] = {}
@@ -251,35 +230,22 @@ def align_and_map_lyrics(
                 ]
                 txt_for_fa = " ".join(asr_syls)
                 disp = list(asr_syls)
-                if matcher and asr_syls:
-                    m_text, m_phon, _ = matcher.align_lyric_with_asr(
-                        asr_phonetic=asr_syls,
-                        lyric_text=matcher.lyric_text_list,
-                        lyric_phonetic=matcher.lyric_phonetic_list,
-                    )
-                    if m_text and m_phon:
-                        if out_mode == "hanzi":
-                            txt_for_fa = m_text
-                            disp = m_text.split()
-                        else:
-                            txt_for_fa = m_phon
-                            disp = m_phon.split()
+                match = match_asr(asr_syls, reference) if reference else None
+                if match:
+                    if out_mode == "hanzi":
+                        txt_for_fa = " ".join(match.display)
+                        disp = list(match.display)
+                    else:
+                        txt_for_fa = " ".join(match.phonetic)
+                        disp = list(match.phonetic)
             else:
                 moras = _phoneme_tokens_to_romaji_moras(raw_tokens)
                 txt_for_fa = " ".join(moras)
                 disp = [romaji_to_kana.get(m, m) for m in moras] if out_mode == "kana" else list(moras)
-                if matcher and moras:
-                    m_text, m_phon, _ = matcher.align_lyric_with_asr(
-                        asr_phonetic=moras,
-                        lyric_text=matcher.lyric_text_list,
-                        lyric_phonetic=matcher.lyric_phonetic_list,
-                    )
-                    if m_phon:
-                        txt_for_fa = m_phon
-                        if out_mode == "kana" and m_text:
-                            disp = m_text.split()
-                        else:
-                            disp = m_phon.split()
+                match = match_asr(moras, reference) if reference else None
+                if match:
+                    txt_for_fa = " ".join(match.phonetic)
+                    disp = list(match.display) if out_mode == "kana" else list(match.phonetic)
 
             chunk_display_tokens[stem] = disp
             with open(os.path.join(tmp_dir, f"{stem}.txt"), "w", encoding="utf-8") as f:
@@ -308,7 +274,7 @@ def align_and_map_lyrics(
                 continue
             word_list = pred_dict[stem][2]
             disp = chunk_display_tokens.get(stem, [])
-            if lang == "ja" and tifa_display.get(stem) and not matcher:
+            if lang == "ja" and tifa_display.get(stem) and not reference:
                 pairs = tifa_display[stem]
                 disp = [kana or rom for rom, kana in pairs] if out_mode == "kana" else [rom for rom, _ in pairs]
             units = build_lyric_units(word_list, disp, language=lang, offset=cs)

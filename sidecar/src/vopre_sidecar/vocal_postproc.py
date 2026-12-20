@@ -410,6 +410,7 @@ def refine_main_vocal_notes(
     bpm=None,
     quantize_strength=0.0,
     quantize_mode="smart",
+    quantize_grid_div=4,
     return_f0_curve=False,
 ):
     """
@@ -528,6 +529,7 @@ def refine_main_vocal_notes(
             bpm=bpm,
             quantize_strength=float(quantize_strength),
             quantize_mode=quantize_mode,
+            grid_div=quantize_grid_div,
         )
 
     overlap_warnings = _merge_conflict_ranges(conflict_events)

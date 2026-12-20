@@ -1,0 +1,729 @@
+use super::*;
+
+impl JobView {
+    pub fn new(
+        engine: Arc<Engine>,
+        options: JobOptions,
+        activity: Entity<Activity>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let preset_select =
+            cx.new(|cx| SelectState::new(Vec::<SharedString>::new(), None, window, cx));
+        let url = cx
+            .new(|cx| InputState::new(window, cx).placeholder("https://www.youtube.com/watch?v=…"));
+        let song_select =
+            cx.new(|cx| SelectState::new(Vec::<SharedString>::new(), None, window, cx));
+        let bpm = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value(format_bpm(options.bpm))
+                .min(0.)
+                .max(MAX_BPM)
+                .step(1.)
+        });
+        let voices = cx.new(|_| {
+            SliderState::new()
+                .min(0.)
+                .max(MAX_HARMONY_VOICES as f32)
+                .step(1.)
+                .default_value(options.harmony_voices as f32)
+        });
+        let quantize = cx.new(|_| {
+            SliderState::new()
+                .min(0.)
+                .max(MAX_QUANTIZE as f32)
+                .step(0.1)
+                .default_value(options.quantize as f32)
+        });
+
+        let mut subscriptions = vec![
+            cx.subscribe_in(
+                &url,
+                window,
+                |this, _, event: &InputEvent, window, cx| match event {
+                    InputEvent::Change => {
+                        this.source_error = None;
+                        cx.notify();
+                    }
+                    InputEvent::PressEnter { .. } => this.start(window, cx),
+                    _ => {}
+                },
+            ),
+            cx.subscribe_in(&bpm, window, |this, state, event: &InputEvent, _, cx| {
+                if matches!(event, InputEvent::Change | InputEvent::Blur) {
+                    let text = state.read(cx).value();
+                    let value = text.trim().parse::<f64>().unwrap_or(0.0);
+                    this.update_options(cx, |o| o.bpm = value.clamp(0.0, MAX_BPM));
+                }
+            }),
+            cx.subscribe(&voices, |this, _, event: &SliderEvent, cx| {
+                let (SliderEvent::Change(value) | SliderEvent::Release(value)) = event;
+                let voices = value.start().round().max(0.0) as u32;
+                this.update_options(cx, |o| o.harmony_voices = voices);
+            }),
+            cx.subscribe(&quantize, |this, _, event: &SliderEvent, cx| {
+                let (SliderEvent::Change(value) | SliderEvent::Release(value)) = event;
+                let q = (f64::from(value.start()) * 10.0).round() / 10.0;
+                this.update_options(cx, |o| o.quantize = q);
+            }),
+            cx.subscribe_in(
+                &song_select,
+                window,
+                |this, _, event: &SelectEvent<Vec<SharedString>>, _, cx| {
+                    let SelectEvent::Confirm(_) = event;
+                    this.source_error = None;
+                    cx.notify();
+                },
+            ),
+            cx.observe_in(&activity, window, |this, activity, _, cx| {
+                let revision = activity.read(cx).models_revision();
+                if revision != this.models_revision {
+                    this.models_revision = revision;
+                    this.refresh_models();
+                }
+                cx.notify();
+            }),
+        ];
+        subscriptions.push(cx.subscribe_in(
+            &preset_select,
+            window,
+            |this, _, event: &SelectEvent<Vec<SharedString>>, _, cx| {
+                let SelectEvent::Confirm(Some(name)) = event else {
+                    return;
+                };
+                let name = name.to_string();
+                this.update_options(cx, |o| o.load_preset(&name));
+            },
+        ));
+        let models_revision = activity.read(cx).models_revision();
+
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        let mut this = Self {
+            engine,
+            options,
+            source_kind: SourceKind::File,
+            file: None,
+            inst_file: None,
+            url,
+            songs: Songs::Loading,
+            song_select,
+            bpm,
+            voices,
+            quantize,
+            source_error: None,
+            missing: HashSet::new(),
+            known_sizes: BTreeMap::new(),
+            preset_select,
+            _picker: None,
+            activity,
+            models_revision,
+            run: Run::Idle,
+            rotator: MessageRotator::default(),
+            ticks: 0,
+            show_detail: false,
+            show_job_models: false,
+            focus,
+            window: window.window_handle(),
+            _job: None,
+            _ticker: None,
+            _songs_task: None,
+            _subscriptions: subscriptions,
+        };
+        this.refresh_models();
+        this.sync_preset_select(window, cx);
+        this.load_songs(window, cx);
+        this
+    }
+
+    /// Change the run state and tell the shell whether a job is using models now.
+    pub(super) fn set_run(&mut self, run: Run, cx: &mut Context<Self>) {
+        let cue = match run {
+            Run::Done { .. } => Some(sound::Cue::Done),
+            Run::Failed { .. } => Some(sound::Cue::Failed),
+            _ => None,
+        };
+        if let Some(cue) = cue.filter(|_| self.options.sound) {
+            sound::play(cue);
+        }
+        self.run = run;
+        let busy = self.is_busy();
+        self.activity.update(cx, |a, cx| a.set_job_busy(busy, cx));
+    }
+
+    /// Refill the preset menu from the saved presets and select the current one.
+    pub(super) fn sync_preset_select(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let names: Vec<SharedString> = self
+            .options
+            .presets
+            .iter()
+            .map(|p| SharedString::from(p.name.clone()))
+            .collect();
+        let current = self.options.preset.clone().map(SharedString::from);
+        self.preset_select.update(cx, |select, cx| {
+            select.set_items(names, window, cx);
+            match &current {
+                Some(name) => select.set_selected_value(name, window, cx),
+                None => select.set_selected_index(None, window, cx),
+            }
+        });
+    }
+
+    /// Give the keyboard back to this screen (after the model library closes).
+    pub fn focus(&self, window: &mut Window, cx: &mut App) {
+        window.focus(&self.focus, cx);
+    }
+
+    // -- options ------------------------------------------------------------------------
+
+    pub(super) fn update_options(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut JobOptions)) {
+        let before = self.options.clone();
+        edit(&mut self.options);
+        if self.options != before {
+            cx.emit(JobEvent::OptionsChanged(self.options.clone()));
+            cx.notify();
+        }
+    }
+
+    pub(super) fn refresh_models(&mut self) {
+        let all: Vec<&str> = self
+            .engine
+            .catalog
+            .models
+            .keys()
+            .map(String::as_str)
+            .collect();
+        self.missing = self.engine.missing(&all).into_iter().collect();
+        self.known_sizes = vopre_env::known_sizes(self.engine.data(), &self.engine.catalog, &all);
+    }
+
+    /// Missing ids among `ids`, their download size in bytes, and how many have no size.
+    pub(super) fn missing_among<'a>(
+        &self,
+        ids: impl IntoIterator<Item = &'a String>,
+    ) -> (Vec<String>, u64, usize) {
+        let missing: Vec<String> = ids
+            .into_iter()
+            .filter(|id| self.missing.contains(*id))
+            .cloned()
+            .collect();
+        let (bytes, unknown) =
+            engine::download_bytes(&self.engine.catalog, &missing, &self.known_sizes);
+        (missing, bytes, unknown)
+    }
+
+    /// Why Start can't be pressed right now (shown next to the button).
+    pub(super) fn start_blocker(&self, cx: &App) -> Option<SharedString> {
+        if self.activity.read(cx).is_library_busy() {
+            return Some(t!("job.blocked_by_library").into_owned().into());
+        }
+        let catalog = &self.engine.catalog;
+        let sep_unset =
+            self.source_kind != SourceKind::Song && self.options.sep_request(catalog).is_none();
+        if sep_unset || self.options.dereverb_request(catalog).is_none() {
+            return Some(t!("job.need_model").into_owned().into());
+        }
+        None
+    }
+
+    /// The models the current options use, in download order (as `ModelCatalog::required`).
+    /// Redoing MIDI keeps the stems, so it needs no separation models; de-reverb applies to
+    /// every source while it's on.
+    pub(super) fn job_models(&self) -> Vec<(String, ModelRole)> {
+        let catalog = &self.engine.catalog;
+        let mut out: Vec<(String, ModelRole)> = Vec::new();
+        let mut push = |id: &str, role: ModelRole| {
+            if !out.iter().any(|(x, _)| x == id) {
+                out.push((id.to_string(), role));
+            }
+        };
+        if self.source_kind != SourceKind::Song {
+            for step in [SepStep::Vocals, SepStep::Karaoke] {
+                if let Some(id) = self.options.sep_model(catalog, step) {
+                    push(id, ModelRole::Step(step));
+                }
+            }
+        }
+        if let Some(Some(id)) = self.options.dereverb_request(catalog) {
+            push(&id, ModelRole::Step(SepStep::Dereverb));
+        }
+        let game: GameSize = self.options.game().into();
+        for id in catalog.game_sizes.get(game.as_str()).into_iter().flatten() {
+            push(id, ModelRole::Transcription);
+        }
+        for id in &catalog.shared {
+            push(id, ModelRole::Shared);
+        }
+        out
+    }
+
+    /// Models the current options need that aren't downloaded.
+    pub(super) fn required_missing(&self) -> (Vec<String>, u64, usize) {
+        let ids: Vec<String> = self.job_models().into_iter().map(|(id, _)| id).collect();
+        self.missing_among(&ids)
+    }
+
+    pub(super) fn model_state(&self, id: &str) -> ModelState {
+        if !self.missing.contains(id) {
+            return ModelState::Installed;
+        }
+        let (bytes, _) =
+            engine::download_bytes(&self.engine.catalog, &[id.to_string()], &self.known_sizes);
+        ModelState::Download { bytes }
+    }
+
+    /// Installed when all of `ids` are, else what downloading the missing ones costs.
+    pub(super) fn models_state<'a>(&self, ids: impl IntoIterator<Item = &'a String>) -> ModelState {
+        let (missing, bytes, _) = self.missing_among(ids);
+        if missing.is_empty() {
+            ModelState::Installed
+        } else {
+            ModelState::Download { bytes }
+        }
+    }
+
+    // -- songs --------------------------------------------------------------------------
+
+    pub(super) fn load_songs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.songs = Songs::Loading;
+        let sidecar = self.engine.sidecar.clone();
+        self._songs_task = Some(cx.spawn_in(window, async move |this, cx| {
+            let result = match sidecar.request::<SongsList>(&Empty {}) {
+                Ok(pending) => pending.wait_async().await,
+                Err(err) => Err(err),
+            };
+            let _ = this.update_in(cx, |this, window, cx| {
+                match result {
+                    Ok(list) => {
+                        let previous = this.song_select.read(cx).selected_value().cloned();
+                        let names: Vec<SharedString> =
+                            list.songs.iter().map(|s| s.name.clone().into()).collect();
+                        let selected = previous
+                            .and_then(|p| names.iter().position(|n| *n == p))
+                            .or((!names.is_empty()).then_some(0));
+                        this.song_select.update(cx, |select, cx| {
+                            select.set_items(names, window, cx);
+                            select.set_selected_index(
+                                selected.map(|ix| IndexPath::default().row(ix)),
+                                window,
+                                cx,
+                            );
+                        });
+                        this.songs = Songs::Loaded(list.songs);
+                    }
+                    Err(err) => this.songs = Songs::Failed(err.to_string().into()),
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    pub(super) fn selected_song(&self, cx: &App) -> Option<SharedString> {
+        self.song_select.read(cx).selected_value().cloned()
+    }
+
+    // -- source -------------------------------------------------------------------------
+
+    pub(super) fn choose_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(t!("job.source.choose_prompt").into_owned().into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = rx.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                if is_supported_audio(&path) {
+                    this.file = Some(path);
+                    this.source_error = None;
+                } else {
+                    this.source_error = Some(t!("job.source.unsupported").into_owned().into());
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn choose_inst_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(t!("job.source.inst_prompt").into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = rx.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                if is_supported_audio(&path) {
+                    this.inst_file = Some(path);
+                    this.source_error = None;
+                } else {
+                    this.source_error = Some(t!("job.source.unsupported").into_owned().into());
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn source(&self, cx: &App) -> Result<Source, SharedString> {
+        match self.source_kind {
+            SourceKind::File => match &self.file {
+                Some(path) if path.is_file() => Ok(Source::File(path.clone())),
+                Some(_) => Err(t!("job.source.file_gone").into_owned().into()),
+                None => Err(t!("job.source.need_file").into_owned().into()),
+            },
+            SourceKind::Url => {
+                let url = self.url.read(cx).value().trim().to_string();
+                if is_web_link(&url) {
+                    Ok(Source::Url(url))
+                } else if url.is_empty() {
+                    Err(t!("job.source.need_url").into_owned().into())
+                } else {
+                    Err(t!("job.source.bad_url").into_owned().into())
+                }
+            }
+            SourceKind::Song => self
+                .selected_song(cx)
+                .map(|name| Source::Song(name.to_string()))
+                .ok_or_else(|| t!("job.source.need_song").into_owned().into()),
+        }
+    }
+
+    // -- running ------------------------------------------------------------------------
+
+    pub(super) fn is_busy(&self) -> bool {
+        matches!(self.run, Run::Downloading { .. } | Run::Running { .. })
+    }
+
+    pub(super) fn params(&self, source: Source) -> JobRunParams {
+        let o = &self.options;
+        // Start is blocked while a Custom step has no model, except when redoing MIDI,
+        // which doesn't separate at all.
+        let (sep_mode, custom_sep) = o
+            .sep_request(&self.engine.catalog)
+            .unwrap_or((SepMode::Fast, None));
+        let inst_file = match &source {
+            Source::Url(_) | Source::File(_) => self.inst_file.clone(),
+            Source::Song(_) => None,
+        };
+        JobRunParams {
+            reuse_stem_cache: o.reuse_stems,
+            sep_mode,
+            custom_sep,
+            // Start is blocked while de-reverb is on with no model.
+            dereverb: o.dereverb_request(&self.engine.catalog).flatten(),
+            inst_file,
+            midi: MidiSettings {
+                game_model_size: o.game().into(),
+                auto_backing_voices: o.auto_harmony,
+                backing_voices: o.harmony_voices,
+                manual_bpm: o.bpm,
+                quantize_strength: o.quantize,
+                quantize_mode: o.quantize_mode,
+                quantize_grid: o.quantize_grid,
+                export_formats: o.export_formats(),
+            },
+            source,
+        }
+    }
+
+    pub(super) fn start(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        if self.is_busy() || self.start_blocker(cx).is_some() {
+            return;
+        }
+        let source = match self.source(cx) {
+            Ok(source) => source,
+            Err(message) => {
+                self.source_error = Some(message);
+                cx.notify();
+                return;
+            }
+        };
+        let params = self.params(source);
+        self.refresh_models();
+        let (missing, _, _) = self.required_missing();
+        if missing.is_empty() {
+            self.run_job(params, false, cx);
+        } else {
+            self.download_then_run(missing, params, cx);
+        }
+    }
+
+    pub(super) fn download_then_run(
+        &mut self,
+        ids: Vec<String>,
+        params: JobRunParams,
+        cx: &mut Context<Self>,
+    ) {
+        let cancel = CancelToken::new();
+        self.set_run(
+            Run::Downloading {
+                ids: ids.clone(),
+                what: SharedString::default(),
+                done: 0,
+                total: 0,
+                cancel: cancel.clone(),
+            },
+            cx,
+        );
+        let data = self.engine.data().clone();
+        let catalog = self.engine.catalog.clone();
+        self._job = Some(work::run_with_progress(
+            cx,
+            move |report| Engine::download(&data, &catalog, &ids, &cancel, report),
+            |this: &mut Self, batch, cx| {
+                if let Run::Downloading {
+                    what, done, total, ..
+                } = &mut this.run
+                {
+                    for p in batch {
+                        if let vopre_env::Progress::Download {
+                            what: w,
+                            done: d,
+                            total: t,
+                        } = p
+                        {
+                            *what = w.into();
+                            *done = d;
+                            *total = t;
+                        }
+                    }
+                }
+                cx.notify();
+            },
+            move |this, result, cx| {
+                this.refresh_models();
+                // The library shows what is installed too.
+                this.activity.update(cx, |a, cx| a.models_changed(cx));
+                match result {
+                    Ok(()) => this.run_job(params, true, cx),
+                    Err(vopre_env::Error::Cancelled) => {
+                        this.set_run(
+                            Run::Cancelled {
+                                after: None,
+                                download: true,
+                            },
+                            cx,
+                        );
+                    }
+                    Err(err) => {
+                        this.set_run(
+                            Run::Failed {
+                                message: t!("job.download_failed").into_owned().into(),
+                                detail: Some(err.to_string().into()),
+                            },
+                            cx,
+                        );
+                    }
+                }
+                cx.notify();
+            },
+        ));
+        cx.notify();
+    }
+
+    pub(super) fn run_job(&mut self, params: JobRunParams, after_download: bool, cx: &mut Context<Self>) {
+        let pending = match self.engine.sidecar.request::<JobRun>(&params) {
+            Ok(pending) => pending,
+            Err(err) => {
+                self.set_run(
+                    Run::Failed {
+                        message: err.to_string().into(),
+                        detail: None,
+                    },
+                    cx,
+                );
+                cx.notify();
+                return;
+            }
+        };
+        let steps = JobSteps::planned(
+            matches!(params.source, Source::Song(_)),
+            params.dereverb.is_some(),
+        );
+        self.set_run(
+            Run::Running {
+                id: pending.id(),
+                stage: None,
+                fraction: 0.0,
+                steps,
+                started: Instant::now(),
+                cancelling: false,
+            },
+            cx,
+        );
+        self.show_detail = false;
+        self._job = Some(cx.spawn(async move |this, cx| {
+            let result = pending.wait_async().await;
+            let _ = this.update(cx, |this, cx| {
+                this.on_job_done(result, params, after_download, cx)
+            });
+        }));
+        self.ticks = 0;
+        self._ticker = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+                match this.update(cx, |this, cx| this.tick(cx)) {
+                    Ok(true) => {}
+                    _ => break,
+                }
+            }
+        }));
+        cx.notify();
+    }
+
+    /// Once a second while running: refresh the elapsed time, rotate the message now and then.
+    pub(super) fn tick(&mut self, cx: &mut Context<Self>) -> bool {
+        let Run::Running { stage, .. } = &self.run else {
+            return false;
+        };
+        self.ticks += 1;
+        if self.ticks.is_multiple_of(MESSAGE_SECONDS)
+            && let Some(stage) = stage
+        {
+            self.rotator.advance(*stage);
+        }
+        cx.notify();
+        true
+    }
+
+    pub(super) fn on_job_done(
+        &mut self,
+        result: Result<JobResult, vopre_sidecar::Error>,
+        params: JobRunParams,
+        after_download: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let (started, last_stage) = match &self.run {
+            Run::Running { started, stage, .. } => (*started, *stage),
+            _ => (Instant::now(), None),
+        };
+        self._ticker = None;
+        let run = match result {
+            Ok(result) => Run::Done {
+                result: Box::new(result),
+                elapsed: started.elapsed(),
+            },
+            Err(vopre_sidecar::Error::Cancelled { .. }) => Run::Cancelled {
+                after: last_stage,
+                download: false,
+            },
+            Err(vopre_sidecar::Error::Rpc {
+                code: error_code::MODELS_MISSING,
+                data,
+                ..
+            }) if !after_download => {
+                let missing = data
+                    .and_then(|d| serde_json::from_value::<ModelsMissing>(d).ok())
+                    .map(|m| m.missing)
+                    .unwrap_or_default();
+                if missing.is_empty() {
+                    Run::Failed {
+                        message: t!("job.models_missing").into_owned().into(),
+                        detail: None,
+                    }
+                } else {
+                    self.download_then_run(missing, params, cx);
+                    return;
+                }
+            }
+            Err(vopre_sidecar::Error::Busy) => Run::Failed {
+                message: t!("job.busy").into_owned().into(),
+                detail: None,
+            },
+            Err(vopre_sidecar::Error::Exited) => Run::Failed {
+                message: t!("job.engine_exited").into_owned().into(),
+                detail: None,
+            },
+            Err(err) => Run::Failed {
+                detail: err.traceback().map(|tb| SharedString::from(tb.to_string())),
+                message: err.to_string().into(),
+            },
+        };
+        self.set_run(run, cx);
+        cx.notify();
+        if matches!(self.run, Run::Done { .. }) {
+            self.refresh_models();
+            // A new song folder exists now; reload the list (it needs the window).
+            let window = self.window;
+            let this = cx.entity();
+            cx.defer(move |cx| {
+                let _ = window.update(cx, |_, window, cx| {
+                    this.update(cx, |this, cx| this.load_songs(window, cx))
+                });
+            });
+        }
+    }
+
+    pub(super) fn cancel(&mut self, cx: &mut Context<Self>) {
+        match &mut self.run {
+            Run::Running { id, cancelling, .. } if !*cancelling => {
+                *cancelling = true;
+                if let Err(err) = self.engine.sidecar.cancel(*id) {
+                    log::warn!("cancel failed: {err}");
+                }
+            }
+            Run::Downloading { cancel, .. } => cancel.cancel(),
+            _ => return,
+        }
+        cx.notify();
+    }
+
+    pub fn on_progress(&mut self, progress: JobProgress, cx: &mut Context<Self>) {
+        if let Run::Running {
+            id,
+            stage,
+            fraction,
+            steps,
+            ..
+        } = &mut self.run
+            && progress.request.as_u64() == Some(id.0)
+        {
+            if *stage != Some(progress.stage) {
+                self.rotator.for_stage(progress.stage);
+            }
+            *stage = Some(progress.stage);
+            *fraction = progress.fraction.clamp(0.0, 1.0);
+            steps.on_progress(progress.stage, progress.step_fraction, Instant::now());
+            cx.notify();
+        }
+    }
+
+    pub fn on_engine_exited(&mut self, cx: &mut Context<Self>) {
+        if let Run::Running { .. } = self.run {
+            self.set_run(
+                Run::Failed {
+                    message: t!("job.engine_exited").into_owned().into(),
+                    detail: None,
+                },
+                cx,
+            );
+            self._job = None;
+            self._ticker = None;
+            cx.notify();
+        }
+    }
+
+    pub(super) fn on_start_action(&mut self, _: &StartJob, window: &mut Window, cx: &mut Context<Self>) {
+        self.start(window, cx);
+    }
+
+    pub(super) fn on_cancel_action(&mut self, _: &CancelJob, _: &mut Window, cx: &mut Context<Self>) {
+        self.cancel(cx);
+    }
+}
+

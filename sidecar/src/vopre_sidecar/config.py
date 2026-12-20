@@ -88,42 +88,40 @@ MDX_KARAOKE_MODEL = "UVR_MDXNET_KARA_2.onnx"
 DEREVERB_MODEL_NAME = "UVR-DeEcho-DeReverb.pth"
 
 # Optional step 3: de-reverb the lead vocal copy MIDI is made from (never the backing: it strips harmony; the stems in the pack
-# stay as separated). Fast is the VR model every job used before de-reverb became optional;
-# quality is anvuew's Mel-RoFormer (SDR 19.17 on his de-reverb test set, about 870 MB).
-DEREVERB_MODES = {
-    "fast": DEREVERB_MODEL_NAME,
-    "quality": "dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt",
+# stay as separated). The app's automatic mode picks the model by tier (fast / balanced / quality,
+# the same names as SEP_MODES) and strength: "balanced" keeps a little room, "heavy" takes out the
+# most. The fast tier uses the small VR models; the others anvuew's Mel-RoFormers (about 870 MB;
+# SDR 18.81 for "less aggressive", 19.17 for the full one on his de-reverb test set).
+_MBR_DEREVERB = {
+    "balanced": "dereverb_mel_band_roformer_less_aggressive_anvuew_sdr_18.8050.ckpt",
+    "heavy": "dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt",
 }
-DEFAULT_DEREVERB = DEREVERB_MODES["fast"]
+DEREVERB_TIERS = {
+    "fast": {"balanced": "UVR-De-Reverb-aufr33-jarredou.pth", "heavy": DEREVERB_MODEL_NAME},
+    "balanced": dict(_MBR_DEREVERB),
+    "quality": dict(_MBR_DEREVERB),
+}
+# What job.run uses when the request leaves dereverb out (what every job did before it was optional).
+DEFAULT_DEREVERB = DEREVERB_MODEL_NAME
 
 SEP_MODES = {
     "fast": {
-        "label": "輕量版（Kim2 MDX + GAME Small，約 165 MB）",
         "quality_name": "MDX (Kim_Vocal_2 + UVR_MDXNET_KARA_2)",
         "stage1": MDX_VOCAL_MODEL,
         "stage2": MDX_KARAOKE_MODEL,
-        "game_size": "small",
     },
     "balanced": {
-        "label": "平衡版（Voc_FT ONNX + GAME Medium，約 290 MB）",
         "quality_name": "MDX (UVR-MDX-NET-Voc_FT + UVR_MDXNET_KARA_2)",
         "stage1": MDX_VOCFT_MODEL,
         "stage2": MDX_KARAOKE_MODEL,
-        "game_size": "medium",
     },
     "quality": {
-        "label": "最高精度版（BS-RoFormer + GAME Large，約 1.1 GB）",
         "quality_name": "BS-RoFormer + BS-RoFormer Karaoke (anvuew)",
         "stage1": ROFORMER_VOCAL_MODEL,
         "stage2": KARAOKE_MODEL_NAME,
-        "game_size": "large",
     },
 }
-SEP_MODE_CHOICES = [(info["label"], key) for key, info in SEP_MODES.items()]
 DEFAULT_SEP_MODE = "fast"
-
-# 寫進每首歌的快取資料；分離設定改變時，舊快取會因名稱不同而自動重新分離。
-SEP_QUALITY_NAME = SEP_MODES["quality"]["quality_name"]
 
 
 def normalize_sep_mode(sep_mode):
@@ -151,32 +149,6 @@ def resolve_sep_mode(sep_mode, custom_sep=None):
     return {"quality_name": f"Custom ({stage1} + {stage2})", "stage1": stage1, "stage2": stage2}
 
 
-def game_size_for_sep_mode(sep_mode):
-    """分軌品質與主唱轉譜模型一一對應：fast→small、balanced→medium、quality→large。"""
-    return get_sep_mode_info(sep_mode)["game_size"]
-
-
-def is_sep_mode_installed(sep_mode, model_dir=MODEL_DIR):
-    info = get_sep_mode_info(sep_mode)
-    return (
-        os.path.isfile(os.path.join(model_dir, info["stage1"]))
-        and os.path.isfile(os.path.join(model_dir, info["stage2"]))
-    )
-
-
-def pick_default_sep_mode(model_dir=MODEL_DIR):
-    """本機已安裝的模型依 CUDA / DirectML 優先沿用；都未裝時預設輕量快速版。"""
-    if DEVICE_PROFILE.backend == "cuda" and is_sep_mode_installed("quality", model_dir):
-        return "quality"
-    if is_sep_mode_installed("balanced", model_dir):
-        return "balanced"
-    if is_sep_mode_installed("fast", model_dir):
-        return "fast"
-    if is_sep_mode_installed("quality", model_dir):
-        return "quality"
-    return DEFAULT_SEP_MODE
-
-
 # 拍點偵測模型（beat_this），由前端下載到 models 資料夾（見 models.py）。
 BEAT_THIS_CHECKPOINT = os.path.join(MODEL_DIR, "beat_this-final0.ckpt")
 
@@ -184,14 +156,6 @@ BEAT_THIS_CHECKPOINT = os.path.join(MODEL_DIR, "beat_this-final0.ckpt")
 # ---------------------------------------------------------------------------
 # 匯出格式
 # ---------------------------------------------------------------------------
-EXPORT_FORMAT_CHOICES = [
-    ("Studio One / Bitwig / Fender Studio (.dawproject)", "dawproject"),
-    ("REAPER 專案檔 (.rpp)", "rpp"),
-    ("MusicXML 樂譜 (.musicxml)", "musicxml"),
-    ("OpenUtau 專案檔 (.ustx)", "ustx"),
-    ("Synthesizer V 專案檔 (.svp)", "svp"),
-    ("Vocaloid 專案檔 (.vsqx)", "vsqx"),
-]
 DEFAULT_EXPORT_FORMATS = []  # 預設不勾：不需要專案檔的人不用另外取消
 
 

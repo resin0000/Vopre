@@ -21,7 +21,7 @@ pub const STAGES: [Stage; 11] = [
     Stage::PadStems,
     Stage::MainMidi,
     Stage::BackingMidi,
-    Stage::PackZip,
+    Stage::Export,
 ];
 
 /// The protocol's name for a stage; also the key in the locale files.
@@ -37,7 +37,7 @@ pub fn key(stage: Stage) -> &'static str {
         Stage::PadStems => "pad_stems",
         Stage::MainMidi => "main_midi",
         Stage::BackingMidi => "backing_midi",
-        Stage::PackZip => "pack_zip",
+        Stage::Export => "export",
         Stage::Unknown => "unknown",
     }
 }

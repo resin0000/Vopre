@@ -2012,7 +2012,7 @@ progress:
       en: "Bowing to the unsung singers..."
       zh-TW: "正在為這份和聲扒譜底稿做最終收尾..."
       ja: "縁の下の歌い手に一礼しています..."
-  pack_zip:
+  export:
     "1":
       en: "Packing stems and MIDI into a lunch box..."
       zh-TW: "正在把分軌、MIDI 跟樂譜通通塞進便當盒..."
@@ -2023,16 +2023,16 @@ progress:
       ja: "素材パックにリボンをかけています..."
     "3":
       en: "Making sure nothing was left behind..."
-      zh-TW: "正在把所有成品壓縮裝箱準備出貨..."
+      zh-TW: "正在把所有成品裝箱準備出貨..."
       ja: "忘れ物がないか確認しています..."
     "4":
       en: "Setting tracks in place in the project file..."
       zh-TW: "正在最後點名確認沒有漏掉任何一條音軌..."
       ja: "プロジェクトにトラックを並べています..."
     "5":
-      en: "Sealing the last byte into the zip..."
+      en: "Writing the last byte into the song folder..."
       zh-TW: "正在把整套翻唱大禮包封箱打包..."
-      ja: "最後のバイトを zip に入れています..."
+      ja: "最後のバイトを曲フォルダに書き込んでいます..."
     "6":
       en: "Folding the stems into a suitcase..."
       zh-TW: "正在幫 DAW 專案檔把所有素材連結綁緊..."
@@ -2058,9 +2058,9 @@ progress:
       zh-TW: "正在幫專案檔把每條音軌跟 MIDI 擺好位置..."
       ja: "曲の情報シートを印刷中..."
     "12":
-      en: "Sitting on the zip to close it..."
+      en: "Lining up the track names..."
       zh-TW: "正在幫編曲專案把軌道名稱跟位置整理好..."
-      ja: "上に乗って zip を閉めています..."
+      ja: "トラック名を並べ直しています..."
     "13":
       en: "Wrapping the project like a present..."
       zh-TW: "正在把所有檔案收得整整齊齊準備交貨..."
@@ -2107,7 +2107,7 @@ progress:
       ja: "お弁当箱に波形を詰めています..."
     "24":
       en: "Stamping ready on the crate..."
-      zh-TW: "正在幫壓縮包裹封上膠帶準備交給快遞員..."
+      zh-TW: "正在幫包裹封上膠帶準備交給快遞員..."
       ja: "木箱に「完了」の判を押しています..."
     "25":
       en: "Counting the files twice..."
@@ -2146,9 +2146,9 @@ progress:
       zh-TW: "正在幫成品蓋上「新鮮現做、馬上開唱」印章..."
       ja: "お礼のメモを添えています..."
     "34":
-      en: "Shrinking the parcel..."
-      zh-TW: "正在把最後一個位元組安全寫進壓縮檔..."
-      ja: "小包を小さくしています..."
+      en: "Tidying up the parcel..."
+      zh-TW: "正在把最後一個位元組安全寫進資料夾..."
+      ja: "小包を整えています..."
     "35":
       en: "Lining the box with silence..."
       zh-TW: "正在確認等等按下去就能秒速下載..."
@@ -2158,9 +2158,9 @@ progress:
       zh-TW: "正在幫整個專案包綁上防撞氣泡紙..."
       ja: "全部まとめて配達員に渡しています..."
     "37":
-      en: "Checking the zip zips..."
+      en: "Checking every file landed..."
       zh-TW: "正在整理工作台順手把暫存垃圾清掉..."
-      ja: "zip がちゃんと閉まるか確認中..."
+      ja: "ファイルがそろったか確認中..."
     "38":
       en: "Putting the cherry on top..."
       zh-TW: "正在把翻唱所需的彈藥全部裝填完畢..."

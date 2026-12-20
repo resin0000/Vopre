@@ -42,23 +42,6 @@ class Word:
     def dur(self) -> float:
         return self.end - self.start
 
-    def add_phoneme(self, phoneme, log_list: list = None):
-        if phoneme.start == phoneme.end:
-            warning_msg = f"{phoneme.text}: phoneme length is 0, invalid"
-            if log_list is not None:
-                log_list.append(f"WARNING: {warning_msg}")
-            else:
-                warnings.warn(warning_msg)
-            return
-        if phoneme.start >= self.start and phoneme.end <= self.end:
-            self.phonemes.append(phoneme)
-        else:
-            warning_msg = f"{phoneme.text}: phoneme boundary exceeds word, failed to add"
-            if log_list is not None:
-                log_list.append(f"WARNING: {warning_msg}")
-            else:
-                warnings.warn(warning_msg)
-
     def append_phoneme(self, phoneme, log_list: list = None):
         if phoneme.start == phoneme.end:
             warning_msg = f"{phoneme.text}: phoneme length is 0, invalid"
@@ -123,10 +106,6 @@ class WordList(list):
     def log(self) -> str:
         """Return the accumulated log as a string."""
         return "\n".join(self._log)
-
-    def clear_log(self):
-        """Clear the accumulated log."""
-        self._log.clear()
 
     def overlapping_words(self, new_word: Word):
         overlapping_words = []
@@ -275,11 +254,6 @@ class WordList(list):
     @property
     def intervals(self):
         return [[word.start, word.end] for word in self]
-
-    def clear_language_prefix(self):
-        for word in self:
-            for phoneme in word.phonemes:
-                phoneme.text = phoneme.text.split("/")[-1]
 
     def check(self):
         if len(self) == 0:

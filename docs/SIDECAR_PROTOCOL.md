@@ -1,4 +1,4 @@
-# Sidecar protocol (version 4)
+# Sidecar protocol (version 5)
 
 The app talks to the Python sidecar with **JSON-RPC 2.0** over the sidecar's stdin/stdout:
 one UTF-8 JSON object per line. Implementations:
@@ -46,7 +46,7 @@ at a time: a second call gets `BUSY` right away rather than waiting in a hidden 
 `initialize` result:
 
 ```json
-{"protocol": 4, "pid": 1234, "sidecar_version": "0.1.0+0fea0815", "python": "3.11.18",
+{"protocol": 5, "pid": 1234, "sidecar_version": "0.1.0+0fea0815", "python": "3.11.18",
  "torch": "2.7.1+cu128", "onnxruntime": "1.24.4",
  "device": {"status": "cuda", "use_gpu": true, "gpu_name": "NVIDIA GeForce RTX 5080"},
  "cpu_threads": 16, "paths": {"data": "…", "models": "…", "songs": "…"}, "load_seconds": 2.8}
@@ -54,7 +54,8 @@ at a time: a second call gets `BUSY` right away rather than waiting in a hidden 
 
 `device.status` is `cuda`, `cpu_build` (the CPU build was installed on purpose) or `no_gpu`
 (CUDA build but no usable GPU, often an old driver). `language` sets the language of text the
-sidecar writes (Song Info, `summary_md`, error messages). UI text belongs to the app.
+sidecar writes (Song Info, error messages). The job result's `summary_md` and `key` come in every
+language, so a finished job follows a later language switch. UI text belongs to the app.
 
 `job.run` params:
 
@@ -64,10 +65,16 @@ sidecar writes (Song Info, `summary_md`, error messages). UI text belongs to the
  "dereverb": "UVR-DeEcho-DeReverb.pth",
  "reuse_stem_cache": true,
  "midi": {"game_model_size": "small", "auto_backing_voices": true, "backing_voices": 2,
-          "manual_bpm": 0, "quantize_strength": 0.5, "export_formats": ["dawproject", "rpp", "musicxml"]}}
+          "manual_bpm": 0, "quantize_strength": 0.5, "quantize_mode": "smart", "quantize_grid_div": 4,
+          "export_formats": ["dawproject", "rpp", "musicxml"]}}
 ```
 
-`sep_mode` is `fast`, `quality` (presets) or `custom`. Custom needs
+`quantize_strength` 0 turns quantizing off (0.8 at most). `quantize_mode` is `smart` (re-notate each
+phrase as readable note values; strength sets how simple) or `soft` (pull note starts part of the
+way to the grid; strength sets how far). `quantize_grid_div` is the grid per beat: 4 (1/16 notes),
+8 (1/32) or 16 (1/64); smart mode refines it by itself for very short notes.
+
+`sep_mode` is `fast`, `balanced`, `quality` (the tiers of `sep_modes`) or `custom`. Custom needs
 `"custom_sep": {"vocals": id, "karaoke": id}`, two keys of the catalog's `separators`: `vocals`
 is the step 1 model (song → vocals + instrumental) and must have `"vocals"` in its `steps`,
 `karaoke` is the step 2 model (vocals → lead + backing) and must have `"karaoke"`. Anything else
@@ -78,16 +85,23 @@ models (a custom pair equal to a preset counts as that preset).
 `dereverb` is step 3, optional: the model that takes reverb off a copy of the lead vocal before
 it becomes MIDI (the stems in the result stay as separated; the backing vocal is never de-reverbed,
 since de-reverb strips harmony as if it were reverb). It is a key of the
-catalog's `separators` with `"dereverb"` in its `steps` (the presets are in `dereverb_modes`), or
+catalog's `separators` with `"dereverb"` in its `steps` (each tier's are in `dereverb_tiers`), or
 `null` to turn de-reverb off and make MIDI from the stems as they are. Anything else is
-`INVALID_PARAMS`. Leaving the key out uses `dereverb_modes.fast`, which is what every job did
+`INVALID_PARAMS`. Leaving the key out uses `UVR-DeEcho-DeReverb.pth`, which is what every job did
 before protocol 4. It applies to `{"song": …}` too. The de-reverbed copies are cached per song
 and made again when another model is asked for.
 
+`inst_file` is optional: a path to the official instrumental of the same song. It is time-aligned
+to the source and kept as the instrumental stem, and its level-matched copy is subtracted from the
+source before step 1 so the vocal split is cleaner. Changing it re-separates the song. It is
+ignored for `{"song": …}`; a path that is not a file is `INVALID_PARAMS`.
+
 `source` is exactly one of `{"file": path}`, `{"url": youtube_url}` or `{"song": folder_name}`.
 The last one redoes the MIDI from cached stems. The result holds `song`, `song_dir`, `reused_stems`,
-`summary_md`, `zip`, `bpm`, `key`, `pad_sec`, `backing_voices`,
-`stems: {instrumental, main_vocal, backing_vocal}` and `midi: {main_vocal, backing_vocal}`, all as absolute paths.
+`summary_md`, `bpm`, `key`, `pad_sec`, `backing_voices`,
+`stems: {instrumental, main_vocal, backing_vocal}` and `midi: {main_vocal, backing_vocal}`; the paths are absolute.
+`summary_md` (Markdown) and `key` are objects with one string per language: `{"zhtw": …, "en": …, "ja": …}`.
+`bpm` is a string: a detected tempo is rounded to the nearest integer (149.92 → `"150"`), a manual one is kept.
 Audio never travels over the protocol, only paths in the data folder.
 
 Before any work, `job.run` checks that the models it needs are in the models folder: the
@@ -112,14 +126,19 @@ The sidecar never downloads models (protocol 1 had `models.status`, `models.down
 the models folder, then calls `job.run`.
 
 ```json
-{"sep_modes": {"fast": ["Kim_Vocal_2.onnx", "UVR_MDXNET_KARA_2.onnx"], "quality": ["…", "…"]},
- "dereverb_modes": {"fast": "UVR-DeEcho-DeReverb.pth",
-                    "quality": "dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt"},
+{"sep_modes": {"fast": ["Kim_Vocal_2.onnx", "UVR_MDXNET_KARA_2.onnx"],
+               "balanced": ["UVR-MDX-NET-Voc_FT.onnx", "UVR_MDXNET_KARA_2.onnx"], "quality": ["…", "…"]},
+ "dereverb_tiers": {
+   "fast": {"balanced": "UVR-De-Reverb-aufr33-jarredou.pth", "heavy": "UVR-DeEcho-DeReverb.pth"},
+   "balanced": {"balanced": "dereverb_mel_band_roformer_less_aggressive_anvuew_sdr_18.8050.ckpt",
+                "heavy": "dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt"},
+   "quality": {"balanced": "…", "heavy": "…"}},
  "game_sizes": {"small": ["game:small"], "medium": ["game:medium"], "large": ["game:large"]},
  "shared": ["audio-separator:lists", "beat_this"],
  "models": {
    "Kim_Vocal_2.onnx": {"name": "Kim Vocal 2", "size_mb": 67, "files": [
      {"url": "https://github.com/nomadkaraoke/python-audio-separator/releases/download/model-configs/Kim_Vocal_2.onnx",
+      "mirrors": ["https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/Kim_Vocal_2.onnx"],
       "path": "Kim_Vocal_2.onnx", "size": null, "sha256": "ce74ef3b…"}]},
    "game:small": {"name": "GAME small", "size_mb": 44, "files": [
      {"url": "https://github.com/openvpi/GAME/releases/download/v1.0.3/GAME-1.0.3-small-onnx.zip",
@@ -136,7 +155,8 @@ the models folder, then calls `job.run`.
 - A job needs `sep_modes[sep_mode] + dereverb + game_sizes[size] + shared`, or for Custom the
   two `custom_sep` ids instead of the `sep_modes` pair; no de-reverb model when `dereverb` is
   `null` (`ModelCatalog::required` in Rust). Before protocol 4 the de-reverb model was in `shared`.
-  A model is installed when all its `files` exist.
+  A model is installed when all its `files` exist. Each file downloads from `url`, then from each
+  of `mirrors` (other servers with the same file; may be empty or left out) when one fails.
 - `models[id].name` is the display name (for separators the same as `separators[id].name`).
   Older sidecars leave it out; clients fall back to the id.
 - `separators` lists the models the installed audio-separator can load (from
@@ -175,7 +195,7 @@ the models folder, then calls `job.run`.
 | sidecar → app | `job.progress` | `{request, fraction, stage, step_fraction}` |
 
 `stage` values, in order: `probe_source`, `prepare_audio`, `sep_vocals`, `sep_karaoke`,
-`dereverb`, `beat_grid`, `analyze_key`, `pad_stems`, `main_midi`, `backing_midi`, `pack_zip`.
+`dereverb`, `beat_grid`, `analyze_key`, `pad_stems`, `main_midi`, `backing_midi`, `export`.
 Stages can be skipped: separation when cached stems are reused, `dereverb` when de-reverb is off
 or its cached copies fit, `beat_grid` and `analyze_key` when the cached analysis is still valid.
 The app owns their display text. Clients must ignore notifications and stage values they don't know.

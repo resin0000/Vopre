@@ -28,9 +28,9 @@ from .audio_sep import (
 )
 from .beat_grid import (
     TEMPO_ANALYSIS_VERSION,
-    bpm_hint,
     compute_bar_padding,
     detect_tempo_grid,
+    fmt_bpm,
     write_padded_wav,
 )
 from .config import (
@@ -40,10 +40,10 @@ from .config import (
     resolve_compute_device,
     resolve_sep_mode,
 )
-from .i18n import tr
+from .i18n import in_each_language, tr
 from .midi_transcribe import transcribe_backing_vocal, transcribe_main_vocal
 from .music_key import estimate_key, estimate_key_segments, format_key_modulations
-from .pack_export import fmt_bpm, resolve_midi_tempo, write_info_and_pack_zip
+from .pack_export import resolve_midi_tempo, write_exports_and_info
 from .progress import StepProgress, report_stage
 from .song_cache import (
     SongPaths,
@@ -63,7 +63,8 @@ class MidiSettings:
     backing_voices: int = 2
     manual_bpm: float = 0.0
     quantize_strength: float = 0.5
-    quantize_mode: str = "smart"
+    quantize_mode: str = "smart"  # "smart" | "soft" | "off"
+    quantize_grid_div: int = 4  # 4 = 1/16, 8 = 1/32, 16 = 1/64 拍格線
     export_formats: list = field(default_factory=list)
     lyric_options: object = None  # lyric_mapping.LyricOptions；前端還沒有這個選項
 
@@ -88,9 +89,9 @@ def _checkpoint(cancel_event, finished_stage):
 # 處理步驟
 # ---------------------------------------------------------------------------
 def _separate_new_stems(paths, source_id, url, source_file, use_gpu, device_label, temp_dir, progress, mode_info,
-                        cancel_event):
+                        cancel_event, inst_file=None, inst_source_id=None):
     """下載／轉檔並重新分離三軌；舊的去混響與分析結果一併作廢。mode_info 見 config.resolve_sep_mode。"""
-    meta = {"source_id": source_id, "sep_quality": None}  # 分離到一半失敗時，下次會重新分離
+    meta = {"source_id": source_id, "sep_quality": None, "inst_source_id": inst_source_id}  # 分離到一半失敗時，下次會重新分離
     save_meta(paths, meta)
     for name in ("02_Main_Vocal_dry.flac", "02_Main_Vocal_dry.wav", "03_Backing_Vocal_dry.wav"):
         stale = os.path.join(paths.cache_dir, name)
@@ -103,6 +104,7 @@ def _separate_new_stems(paths, source_id, url, source_file, use_gpu, device_labe
     separate_three_stems(
         source_wav, temp_dir, paths,
         use_gpu=use_gpu, device_label=device_label, progress=progress, sep_info=mode_info,
+        inst_file=inst_file,
     )
 
     meta["sep_quality"] = mode_info["quality_name"]
@@ -188,6 +190,7 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
         scale_segments=[(s, e, k.scale_pitch_classes) for s, e, k in prelim_mod_segs],
         quantize_strength=settings.quantize_strength,
         quantize_mode=settings.quantize_mode,
+        quantize_grid_div=settings.quantize_grid_div,
         game_model_size=settings.game_model_size,
         return_f0_curve=True,
         lyric_options=settings.lyric_options,
@@ -213,22 +216,22 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
         scale_segments=[(s, e, k.scale_pitch_classes) for s, e, k in final_mod_segs],
         quantize_strength=settings.quantize_strength,
         quantize_mode=settings.quantize_mode,
+        quantize_grid_div=settings.quantize_grid_div,
         use_gpu=use_gpu,
     )
     _checkpoint(cancel_event, "backing_midi")
 
-    # 5. 匯出與打包
-    report_stage(progress, "pack_zip")
-    mode_badge = tr(badge or ("badge.reused_stems" if reused_stems else "badge.made"))
-    summary_md, zip_path = write_info_and_pack_zip(
+    # 5. 匯出（不再打包 ZIP，避免多佔一份硬碟空間）
+    report_stage(progress, "export")
+    summary_md, _ = write_exports_and_info(
         paths,
         paths.song_name,
         bpm=bpm,
         bpm_source=bpm_source,
-        bpm_hint=bpm_hint(bpm, meta.get("tempo_confidence", 1.0)),
         key_info=key_info,
         pad_sec=pad_sec,
-        mode_badge=mode_badge,
+        badge=badge or ("badge.reused_stems" if reused_stems else "badge.made"),
+        tempo_confidence=meta.get("tempo_confidence", 1.0),
         overlap_warnings=overlap_warnings,
         export_formats=settings.export_formats,
         backing_voices_used=used_voices,
@@ -236,17 +239,15 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
         f0_curve=f0_curve,
         synth_language=getattr(settings.lyric_options, "language", "ja") if getattr(settings.lyric_options, "enabled", False) else "ja",
     )
-    if cancel_event.is_set():  # 打包途中按了取消：不交付素材包
-        os.remove(zip_path)
-        raise PipelineCancelled("pack_zip")
+    if cancel_event.is_set():
+        raise PipelineCancelled("export")
     return {
         "song": paths.song_name,
         "song_dir": paths.song_dir,
         "reused_stems": reused_stems,
         "summary_md": summary_md,
-        "zip": zip_path,
         "bpm": fmt_bpm(bpm),
-        "key": key_info.label,
+        "key": in_each_language(lambda: key_info.label),
         "pad_sec": pad_sec,
         "backing_voices": used_voices,
         "stems": {"instrumental": paths.out_inst, "main_vocal": paths.out_main, "backing_vocal": paths.out_backing},
@@ -258,13 +259,15 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
 # 兩條流程
 # ---------------------------------------------------------------------------
 def run_full_pipeline(url, source_file, sep_mode, reuse_stem_cache, settings, temp_dir, progress, cancel_event,
-                      custom_sep=None, dereverb=DEFAULT_DEREVERB):
+                      custom_sep=None, dereverb=DEFAULT_DEREVERB, inst_file=None):
     """
     sep_mode: "fast" / "quality", or "custom" with custom_sep = {"vocals": model id, "karaoke": model id}.
     dereverb: the de-reverb model id, or None to make MIDI from the stems as separated.
+    inst_file: optional path to an official high-quality instrumental file to align and use.
     """
     use_gpu, device_label = resolve_compute_device()
     mode_info = resolve_sep_mode(sep_mode, custom_sep)
+    inst_source_id = probe_source(None, inst_file)[1] if inst_file else None
     with compute_device_context(use_gpu), gpu_throttle(GPU_LIMIT_PCT if use_gpu else 100):
         report_stage(progress, "probe_source")
         title, source_id = probe_source(url, source_file)
@@ -279,12 +282,14 @@ def run_full_pipeline(url, source_file, sep_mode, reuse_stem_cache, settings, te
         stems_ready = (
             reuse_stem_cache
             and meta.get("sep_quality") == mode_info["quality_name"]
+            and meta.get("inst_source_id") == inst_source_id
             and paths.has_raw_stems()
         )
         if not stems_ready:
             _separate_new_stems(
                 paths, source_id, url, source_file, use_gpu, device_label, temp_dir, progress,
                 mode_info=mode_info, cancel_event=cancel_event,
+                inst_file=inst_file, inst_source_id=inst_source_id,
             )
 
         return _produce_outputs(
