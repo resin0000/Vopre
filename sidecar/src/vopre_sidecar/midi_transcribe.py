@@ -417,6 +417,11 @@ def transcribe_backing_vocal(
                 )
             )
             bp_candidates = _filter_semitone_clashes(_filter_harmonic_ghosts(detect_all(basic_pitch)))
+            bp_support = backing_dettato.note_support(cleaned_wav, bp_candidates)
+            # Dettato 沒有力度：換成可信度排名並對齊 Basic Pitch 的分布，下面三個依力度判斷的濾波器才有作用
+            backing_dettato.assign_velocities(
+                notes, cleaned_wav, backing_dettato.reference_velocities(bp_candidates, bp_support)
+            )
         else:
             notes = detect_all(basic_pitch)
 
@@ -458,7 +463,7 @@ def transcribe_backing_vocal(
         if use_dettato and bp_candidates:
             # 骨架分好聲部後，Basic Pitch 獨有、音檔確有能量、放得進聲部的音才補進去（骨架的音不動）
             voices, fill_stats = backing_dettato.fill_in_voices(
-                voices, bp_candidates, backing_dettato.note_support(cleaned_wav, bp_candidates), _is_ghost_candidate
+                voices, bp_candidates, bp_support, _is_ghost_candidate
             )
             logger.info("backing fill-in: %s", fill_stats)
         tracks = []

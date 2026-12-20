@@ -3,8 +3,11 @@
 
 流程（與 Basic Pitch 版共用前後的濾波與聲部分配，只換「偵測音符」這一步）：
 1. detect_notes：Transcriber（約 15M）→ EvidenceRepairer（約 5M），輸出一般音符（不分樂器、不要鼓）
-2. 骨架 = Dettato 的全部音（不做弱音刪除；實聽比較後，刪弱音或把弱音排後面都比不刪差）
-3. fill_in_voices：骨架分完聲部後，Basic Pitch 獨有、音檔裡確實有能量、放得進某個聲部的音才補進去
+2. assign_velocities：Dettato 不輸出力度，這裡用「修復模型分數」與「音檔支持度」的排名平均當可信度，
+   再對齊到 Basic Pitch 的力度分布；這樣 backing_filter 依力度判斷的三個濾波器（泛音鬼音、半音殘影、
+   調外弱音）以及聲部數估計裡的泛音排除才有資訊可用（力度固定時它們全都不作動）
+3. 骨架 = Dettato 的全部音（不做弱音刪除；實聽比較後，刪弱音或把弱音排後面都比不刪差）
+4. fill_in_voices：骨架分完聲部後，Basic Pitch 獨有、音檔裡確實有能量、放得進某個聲部的音才補進去
 
 權重由前端下載到 MODEL_DIR/dettato/（見 models.py），這裡只讀本機檔案，不連網路。
 """
@@ -15,6 +18,7 @@ import os
 import librosa
 import numpy as np
 import pretty_midi
+from scipy.stats import rankdata
 
 from .vocal_postproc import note_in_intervals
 
@@ -28,6 +32,10 @@ FILL_MIN_DURATION_SEC = 0.12
 FILL_MAX_STEP = 7            # 補進的音和同聲部前後鄰音（1 秒內）的最大音程（半音）
 _LEGATO_SEC = 0.12           # 與 voice_assign 相同：前一音尾巴重疊不到這麼久視為連音換字
 _MIN_NOTE_SEC = 0.07
+
+# 沒有 Basic Pitch 候補可參考時，力度分布用這幾個分位點（取自 Basic Pitch 在實曲上的典型範圍）
+_FALLBACK_VELOCITIES = (35, 60, 83, 100, 113)
+_MIN_REFERENCE_NOTES = 10
 
 DETTATO_MODEL_ID = "dettato"
 # 固定在已驗證的 Hugging Face 版本（commit），避免上游更新權重後結果悄悄改變
@@ -94,7 +102,11 @@ def _load_models(model_dir: str, use_gpu: bool):
 
 
 def detect_notes(wav_path, active_intervals, model_dir, use_gpu=True, min_duration_sec=_MIN_NOTE_SEC):
-    """Dettato 對一個單聲道檔案偵測音符。只留和聲音域內、落在有聲區段的音；力度固定 85。"""
+    """
+    Dettato 對一個單聲道檔案偵測音符。只留和聲音域內、落在有聲區段的音。
+    力度暫存修復模型的分數（0~1 → 1~127），合併左右聲道的重複音時會留下較高者；
+    之後由 assign_velocities 換成真正的力度。
+    """
     import torch
     from dettato import audio as A
     from dettato.pipeline import MIN_END_S, retune
@@ -107,19 +119,75 @@ def detect_notes(wav_path, active_intervals, model_dir, use_gpu=True, min_durati
         maps, bufs = transcriber.run(y, hop_frac=0.25, batch=4, taps=("hidden",))
         rep, _, _ = repairer.from_run(transcriber, maps, bufs.pop("hidden"))
     onsets, offsets, pitches = np.asarray(rep["onset"]), np.asarray(rep["offset"]), np.asarray(rep["pitch"])
+    scores = np.asarray(rep["score"], dtype=float)
     if ratio != 1.0:
         onsets, offsets = onsets * ratio, offsets * ratio
     offsets = np.maximum(offsets, onsets + MIN_END_S)
 
     notes = []
-    for start, end, pitch in zip(onsets, offsets, pitches):
+    for start, end, pitch, score in zip(onsets, offsets, pitches, scores):
         start, end, pitch = float(start), float(end), int(pitch)
         if end - start < min_duration_sec or not (MIN_MIDI_PITCH <= pitch <= MAX_MIDI_PITCH):
             continue
         if not note_in_intervals(start, end, active_intervals):
             continue
-        notes.append(pretty_midi.Note(velocity=85, pitch=pitch, start=start, end=end))
+        velocity = int(np.clip(round(float(score) * 127.0), 1, 127))
+        notes.append(pretty_midi.Note(velocity=velocity, pitch=pitch, start=start, end=end))
     return notes
+
+
+# ---------------------------------------------------------------------------
+# 力度
+# ---------------------------------------------------------------------------
+def _rank01(values):
+    """名次轉成 0~1（相同值取平均名次）；只有一個值時回傳 0.5。"""
+    values = np.asarray(values, dtype=float)
+    if len(values) < 2:
+        return np.full(len(values), 0.5)
+    return (rankdata(values) - 1.0) / (len(values) - 1.0)
+
+
+def velocities_from_evidence(scores, supports, reference_velocities):
+    """
+    每顆音的力度（整數 1~127）：可信度 = 修復模型分數的名次與音檔支持度的名次的平均，
+    再用「名次 → 參考力度分布的分位數」換算，使分布與 Basic Pitch 一致（濾波器的門檻是照它調的）。
+    支持度是 NaN（音域外）的音以其餘音的中位數代替；沒有足夠的參考力度時用內建分位點。
+    Wink 實測：這個可信度預測「Basic Pitch 也聽到這顆音」的 AUROC 0.86，
+    單用修復模型分數 0.80、單用音檔支持度 0.82、響度 0.60。
+    """
+    scores = np.asarray(scores, dtype=float)
+    supports = np.asarray(supports, dtype=float)
+    if len(scores) == 0:
+        return np.zeros(0, dtype=int)
+    finite = supports[np.isfinite(supports)]
+    supports = np.where(np.isfinite(supports), supports, float(np.median(finite)) if len(finite) else 0.5)
+    confidence = _rank01(0.5 * (_rank01(scores) + _rank01(supports)))
+    reference = np.asarray(reference_velocities, dtype=float)
+    if len(reference) < _MIN_REFERENCE_NOTES:
+        reference = np.asarray(_FALLBACK_VELOCITIES, dtype=float)
+    return np.clip(np.round(np.quantile(reference, confidence)), 1, 127).astype(int)
+
+
+def reference_velocities(candidates, supports, min_support=FILL_MIN_SUPPORT, min_duration=FILL_MIN_DURATION_SEC):
+    """
+    力度分布的參考：Basic Pitch 候補中「夠長、音檔裡確實聽得到」的那些音（與補音的前兩道把關相同）。
+    全部候補含大量短碎音與弱音，中位數偏低（Wink：73）；這群才接近 Basic Pitch 實際會留下的音（Wink：83）。
+    """
+    supports = np.asarray(supports, dtype=float)
+    return [
+        c.velocity
+        for c, s in zip(candidates, supports)
+        if c.end - c.start >= min_duration and np.isfinite(s) and s >= min_support
+    ]
+
+
+def assign_velocities(notes, wav_path, reference_velocities):
+    """把 detect_notes 暫存的分數換成力度（就地修改）。wav_path 是前處理後的單聲道檔。"""
+    if not notes:
+        return
+    scores = [n.velocity / 127.0 for n in notes]
+    for note, velocity in zip(notes, velocities_from_evidence(scores, note_support(wav_path, notes), reference_velocities)):
+        note.velocity = int(velocity)
 
 
 # ---------------------------------------------------------------------------
