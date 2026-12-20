@@ -204,6 +204,9 @@ pub struct JobOptions {
     pub rpp: bool,
     pub musicxml: bool,
     pub reuse_stems: bool,
+    /// Custom default base folder for outputs (`<output_dir>/<song>`). `None` uses `<data>/songs`.
+    #[serde(default)]
+    pub output_dir: Option<PathBuf>,
     /// Play a sound when a job finishes (a different one when it fails).
     pub sound: bool,
     // Fields of older files, moved onto the ones above by [`Self::sanitized`]; never written.
@@ -242,6 +245,7 @@ impl Default for JobOptions {
             rpp: false,
             musicxml: false,
             reuse_stems: true,
+            output_dir: None,
             sound: true,
             sep: None,
             sep_vocals: None,

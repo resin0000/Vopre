@@ -584,6 +584,9 @@ pub struct JobRunParams {
     /// Optional path to an official high-quality instrumental file to align and use.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub inst_file: Option<PathBuf>,
+    /// Optional base folder for outputs (`<output_dir>/<song_name>`). Defaults to `<data>/songs`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output_dir: Option<PathBuf>,
     /// Reuse cached stems when the same song was separated before with the same models.
     pub reuse_stem_cache: bool,
     pub midi: MidiSettings,
@@ -708,6 +711,7 @@ mod tests {
             custom_sep: None,
             dereverb: None,
             inst_file: None,
+            output_dir: None,
             reuse_stem_cache: true,
             midi: MidiSettings::default(),
         };

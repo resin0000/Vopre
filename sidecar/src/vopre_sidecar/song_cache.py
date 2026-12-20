@@ -58,10 +58,11 @@ def save_cached_audio(src_wav_path, dst_path):
 class SongPaths:
     """一首歌所有檔案路徑的集中定義，其他模組一律從這裡取路徑。"""
     song_name: str  # 資料夾名稱（可能帶流水編號，例如「歌名_2」）
+    base_dir: str | None = None
 
     @property
     def song_dir(self):
-        return os.path.join(BASE_OUTPUT_DIR, self.song_name)
+        return os.path.join(self.base_dir or BASE_OUTPUT_DIR, self.song_name)
 
     @property
     def cache_dir(self):
@@ -186,7 +187,7 @@ def _candidate_names(title):
         n += 1
 
 
-def resolve_song_paths(title, source_id):
+def resolve_song_paths(title, source_id, base_dir=None):
     """
     依歌名與來源識別找出這首歌的資料夾：
     - 已有相同 source_id 的資料夾 → 沿用
@@ -194,7 +195,7 @@ def resolve_song_paths(title, source_id):
     - 都不是 → 用下一個沒被占用的流水編號
     """
     for name in _candidate_names(title):
-        paths = SongPaths(name)
+        paths = SongPaths(name, base_dir=base_dir)
         if not os.path.isdir(paths.song_dir):
             return paths  # 第一個空位：新歌
         meta = load_meta(paths)

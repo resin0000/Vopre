@@ -168,6 +168,8 @@ pub struct JobView {
     source_kind: SourceKind,
     file: Option<PathBuf>,
     inst_file: Option<PathBuf>,
+    /// One-off output base folder chosen for this job; overrides `options.output_dir`.
+    output_dir_override: Option<PathBuf>,
     url: Entity<InputState>,
     songs: Songs,
     song_select: Entity<SelectState<Vec<SharedString>>>,

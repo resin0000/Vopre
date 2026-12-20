@@ -105,6 +105,7 @@ impl JobView {
             source_kind: SourceKind::File,
             file: None,
             inst_file: None,
+            output_dir_override: None,
             url,
             songs: Songs::Loading,
             song_select,
@@ -352,6 +353,49 @@ impl JobView {
         .detach();
     }
 
+    pub(super) fn choose_output_dir(
+        &mut self,
+        set_as_default: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let prompt = if set_as_default {
+            t!("job.output_dir.pick_default_prompt")
+        } else {
+            t!("job.output_dir.pick_once_prompt")
+        };
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(prompt.into_owned().into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = rx.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                if set_as_default {
+                    this.output_dir_override = None;
+                    this.update_options(cx, |o| o.output_dir = Some(path));
+                } else {
+                    this.output_dir_override = Some(path);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn effective_output_dir(&self) -> Option<PathBuf> {
+        self.output_dir_override
+            .clone()
+            .or_else(|| self.options.output_dir.clone())
+    }
+
     pub(super) fn choose_inst_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let rx = cx.prompt_for_paths(PathPromptOptions {
             files: true,
@@ -420,6 +464,10 @@ impl JobView {
             Source::Url(_) | Source::File(_) => self.inst_file.clone(),
             Source::Song(_) => None,
         };
+        let output_dir = match &source {
+            Source::Url(_) | Source::File(_) => self.effective_output_dir(),
+            Source::Song(_) => None,
+        };
         JobRunParams {
             reuse_stem_cache: o.reuse_stems,
             sep_mode,
@@ -427,6 +475,7 @@ impl JobView {
             // Start is blocked while de-reverb is on with no model.
             dereverb: o.dereverb_request(&self.engine.catalog).flatten(),
             inst_file,
+            output_dir,
             midi: MidiSettings {
                 game_model_size: o.game().into(),
                 auto_backing_voices: o.auto_harmony,

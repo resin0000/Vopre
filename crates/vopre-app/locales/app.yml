@@ -943,6 +943,43 @@ job:
       en: "Logic, Ableton, FL Studio: drag the stems and MIDI from the output folder into your project together; they line up on their own."
       zh-TW: "Logic、Ableton、FL Studio：將輸出資料夾中的分軌音檔與 MIDI 一併拖入專案，即會自動對齊。"
       ja: "Logic・Ableton・FL Studio：出力フォルダのステムと MIDI をまとめてプロジェクトにドラッグすれば、自動でそろいます。"
+  output_dir:
+    title:
+      en: "Output folder"
+      zh-TW: "輸出資料夾"
+      ja: "出力フォルダ"
+    current_default:
+      en: "Default: %{path}"
+      zh-TW: "預設：%{path}"
+      ja: "既定：%{path}"
+    current_once:
+      en: "This run: %{path}"
+      zh-TW: "本次指定：%{path}"
+      ja: "今回のみ：%{path}"
+    choose_once:
+      en: "Change for this run…"
+      zh-TW: "本次改存到…"
+      ja: "今回のみ変更…"
+    set_default:
+      en: "Set default…"
+      zh-TW: "更改預設…"
+      ja: "既定を変更…"
+    clear_once:
+      en: "Use default"
+      zh-TW: "用回預設"
+      ja: "既定に戻す"
+    reset_default:
+      en: "Reset default"
+      zh-TW: "重設預設"
+      ja: "既定をリセット"
+    pick_once_prompt:
+      en: "Choose output folder for this run"
+      zh-TW: "選擇本次輸出的資料夾"
+      ja: "今回の出力先フォルダを選択"
+    pick_default_prompt:
+      en: "Choose default output folder"
+      zh-TW: "選擇預設的輸出資料夾"
+      ja: "既定の出力先フォルダを選択"
   reuse_stems:
     en: "Reuse stems from an earlier run of the same song"
     zh-TW: "沿用上次的分軌"

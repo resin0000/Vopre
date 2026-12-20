@@ -94,11 +94,18 @@ def register(server: Server) -> None:
                 {"request": req.id, "fraction": fraction, "stage": stage, "step_fraction": step_fraction},
             )
 
+        output_dir = req.params.get("output_dir")
+        if output_dir is not None:
+            if not isinstance(output_dir, str) or not output_dir.strip():
+                raise InvalidParams("output_dir must be a non-empty path string")
+            output_dir = output_dir.strip()
+
         temp_dir = tempfile.mkdtemp(prefix="vopre_job_")
         try:
             if "song" in source:
                 return pipeline.run_midi_only_pipeline(
-                    source["song"], settings, temp_dir, progress, req.cancel, dereverb=dereverb
+                    source["song"], settings, temp_dir, progress, req.cancel,
+                    dereverb=dereverb, output_dir=output_dir,
                 )
             source_file = source.get("file")
             if source_file is not None and not os.path.isfile(source_file):
@@ -119,6 +126,7 @@ def register(server: Server) -> None:
                 custom_sep=custom_sep,
                 dereverb=dereverb,
                 inst_file=inst_file,
+                output_dir=output_dir,
             )
         except pipeline.PipelineCancelled as exc:
             raise RpcError(REQUEST_CANCELLED, "cancelled", {"after_stage": exc.stage}) from None

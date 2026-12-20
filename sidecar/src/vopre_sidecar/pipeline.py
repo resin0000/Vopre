@@ -259,7 +259,7 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
 # 兩條流程
 # ---------------------------------------------------------------------------
 def run_full_pipeline(url, source_file, sep_mode, reuse_stem_cache, settings, temp_dir, progress, cancel_event,
-                      custom_sep=None, dereverb=DEFAULT_DEREVERB, inst_file=None):
+                      custom_sep=None, dereverb=DEFAULT_DEREVERB, inst_file=None, output_dir=None):
     """
     sep_mode: "fast" / "quality", or "custom" with custom_sep = {"vocals": model id, "karaoke": model id}.
     dereverb: the de-reverb model id, or None to make MIDI from the stems as separated.
@@ -272,7 +272,7 @@ def run_full_pipeline(url, source_file, sep_mode, reuse_stem_cache, settings, te
         report_stage(progress, "probe_source")
         title, source_id = probe_source(url, source_file)
         _checkpoint(cancel_event, "probe_source")
-        paths = resolve_song_paths(title, source_id)  # 同名不同來源會自動加流水編號
+        paths = resolve_song_paths(title, source_id, base_dir=output_dir)  # 同名不同來源會自動加流水編號
         os.makedirs(paths.song_dir, exist_ok=True)
         migrate_legacy_layout(paths)
         if not load_meta(paths):
@@ -298,8 +298,9 @@ def run_full_pipeline(url, source_file, sep_mode, reuse_stem_cache, settings, te
         )
 
 
-def run_midi_only_pipeline(song_name, settings, temp_dir, progress, cancel_event, dereverb=DEFAULT_DEREVERB):
-    paths = SongPaths(song_name)
+def run_midi_only_pipeline(song_name, settings, temp_dir, progress, cancel_event, dereverb=DEFAULT_DEREVERB,
+                           output_dir=None):
+    paths = SongPaths(song_name, base_dir=output_dir)
     migrate_legacy_layout(paths)
     if not paths.has_raw_stems():
         raise FileNotFoundError(tr("error.song_stems_missing"))

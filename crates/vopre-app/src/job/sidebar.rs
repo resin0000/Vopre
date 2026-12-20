@@ -1079,7 +1079,94 @@ impl JobView {
                 ),
             )
             .when(self.source_kind != SourceKind::Song, |el| {
+                let active_dir = self
+                    .effective_output_dir()
+                    .unwrap_or_else(|| self.engine.info.paths.songs.clone());
+                let path_text: SharedString = if self.output_dir_override.is_some() {
+                    t!(
+                        "job.output_dir.current_once",
+                        path = active_dir.display().to_string()
+                    )
+                    .into_owned()
+                    .into()
+                } else {
+                    t!(
+                        "job.output_dir.current_default",
+                        path = active_dir.display().to_string()
+                    )
+                    .into_owned()
+                    .into()
+                };
                 el.child(
+                    v_flex()
+                        .pt_2()
+                        .gap_1()
+                        .child(Label::new(t!("job.output_dir.title")).text_xs().font_semibold())
+                        .child(
+                            Label::new(path_text)
+                                .id("output-dir-path")
+                                .text_xs()
+                                .text_color(crate::theme::secondary_text(cx)),
+                        )
+                        .child(
+                            h_flex()
+                                .gap_2()
+                                .flex_wrap()
+                                .child(
+                                    Button::new("choose-output-once")
+                                        .xsmall()
+                                        .outline()
+                                        .icon(IconName::FolderOpen)
+                                        .label(t!("job.output_dir.choose_once"))
+                                        .disabled(busy)
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.choose_output_dir(false, window, cx)
+                                        })),
+                                )
+                                .child(
+                                    Button::new("choose-output-default")
+                                        .xsmall()
+                                        .outline()
+                                        .label(t!("job.output_dir.set_default"))
+                                        .disabled(busy)
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.choose_output_dir(true, window, cx)
+                                        })),
+                                )
+                                .when(self.output_dir_override.is_some(), |row| {
+                                    row.child(
+                                        Button::new("clear-output-once")
+                                            .xsmall()
+                                            .ghost()
+                                            .label(t!("job.output_dir.clear_once"))
+                                            .disabled(busy)
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.output_dir_override = None;
+                                                cx.notify();
+                                            })),
+                                    )
+                                })
+                                .when(
+                                    self.output_dir_override.is_none()
+                                        && o.output_dir.is_some(),
+                                    |row| {
+                                        row.child(
+                                            Button::new("reset-output-default")
+                                                .xsmall()
+                                                .ghost()
+                                                .label(t!("job.output_dir.reset_default"))
+                                                .disabled(busy)
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.update_options(cx, |o| {
+                                                        o.output_dir = None
+                                                    });
+                                                })),
+                                        )
+                                    },
+                                ),
+                        ),
+                )
+                .child(
                     div().pt_2().child(
                         Checkbox::new("reuse-stems")
                             .label(t!("job.reuse_stems").into_owned())
