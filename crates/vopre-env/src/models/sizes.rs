@@ -47,7 +47,11 @@ pub(super) fn write_size_cache(path: &Path, new: &BTreeMap<String, u64>) -> Resu
 }
 
 /// A file's size without the network: the catalog's, the installed file's, or the cached one.
-pub(super) fn offline_size(models: &Path, file: &ModelFile, cache: &BTreeMap<String, u64>) -> Option<u64> {
+pub(super) fn offline_size(
+    models: &Path,
+    file: &ModelFile,
+    cache: &BTreeMap<String, u64>,
+) -> Option<u64> {
     file.size
         .or_else(|| {
             let meta = fs::metadata(resolve(models, &file.path).ok()?).ok()?;
@@ -232,5 +236,3 @@ pub fn model_sizes(
     }
     saved
 }
-
-

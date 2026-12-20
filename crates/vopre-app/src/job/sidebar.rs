@@ -24,9 +24,7 @@ impl JobView {
                         Label::new(inst_name)
                             .id("inst-file-label")
                             .text_xs()
-                            .when(self.inst_file.is_none(), |l| {
-                                l.text_color(muted_fg)
-                            }),
+                            .when(self.inst_file.is_none(), |l| l.text_color(muted_fg)),
                     )
                     // What the file is for, on its own line under "none chosen".
                     .when(self.inst_file.is_none(), |el| {
@@ -56,9 +54,7 @@ impl JobView {
                     .icon(IconName::FolderOpen)
                     .label(t!("job.source.inst_choose"))
                     .disabled(busy)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.choose_inst_file(window, cx)
-                    })),
+                    .on_click(cx.listener(|this, _, window, cx| this.choose_inst_file(window, cx))),
             )
             .into_any_element()
     }
@@ -83,22 +79,22 @@ impl JobView {
                     .child(
                         h_flex()
                             .gap_2()
-                            .child(div().flex_1().min_w_0().overflow_hidden().child(
-                                Label::new(name).text_sm().when(self.file.is_none(), |l| {
-                                    l.text_color(muted_fg)
-                                }),
-                            ))
+                            .child(
+                                div().flex_1().min_w_0().overflow_hidden().child(
+                                    Label::new(name)
+                                        .text_sm()
+                                        .when(self.file.is_none(), |l| l.text_color(muted_fg)),
+                                ),
+                            )
                             .child(
                                 Button::new("choose-file")
                                     .small()
                                     .icon(IconName::FolderOpen)
                                     .label(t!("job.source.choose"))
                                     .disabled(busy)
-                                    .on_click(
-                                        cx.listener(|this, _, window, cx| {
-                                            this.choose_file(window, cx)
-                                        }),
-                                    ),
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.choose_file(window, cx)
+                                    })),
                             ),
                     )
                     .child(self.render_inst_row(cx))
@@ -478,7 +474,12 @@ impl JobView {
 
     /// One manual step on the workflow rail: the model it runs, its note and install state,
     /// "Change…" to open the picker. De-reverb has an on/off switch.
-    pub(super) fn render_manual_step(&self, step: SepStep, last: bool, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_manual_step(
+        &self,
+        step: SepStep,
+        last: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let busy = self.is_busy();
         let key = step.as_str();
         let enabled = step != SepStep::Dereverb || self.options.manual.dereverb;
@@ -606,7 +607,12 @@ impl JobView {
     }
 
     /// Open the model picker for a manual step.
-    pub(super) fn open_picker(&mut self, step: SepStep, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_picker(
+        &mut self,
+        step: SepStep,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let current = self
             .options
             .sep_model(&self.engine.catalog, step)
@@ -1161,7 +1167,11 @@ impl JobView {
                     v_flex()
                         .pt_2()
                         .gap_1()
-                        .child(Label::new(t!("job.output_dir.title")).text_xs().font_semibold())
+                        .child(
+                            Label::new(t!("job.output_dir.title"))
+                                .text_xs()
+                                .font_semibold(),
+                        )
                         .child(
                             Label::new(path_text)
                                 .id("output-dir-path")
@@ -1207,8 +1217,7 @@ impl JobView {
                                     )
                                 })
                                 .when(
-                                    self.output_dir_override.is_none()
-                                        && o.output_dir.is_some(),
+                                    self.output_dir_override.is_none() && o.output_dir.is_some(),
                                     |row| {
                                         row.child(
                                             Button::new("reset-output-default")
@@ -1325,5 +1334,4 @@ impl JobView {
     }
 
     // -- right side ---------------------------------------------------------------------
-
 }

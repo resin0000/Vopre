@@ -37,13 +37,13 @@ use std::time::Duration;
 use std::{env, fs};
 
 pub use location::{default_data_dir, load_saved_data_dir, save_data_dir};
-pub use update::{ReleaseUpdate, check_latest_release};
 pub use models::{
     SourceCheck, check_sources, delete_model, download_models, download_size_mb, known_sizes,
     missing_models, model_sizes,
 };
 use sha2::{Digest, Sha256};
 pub use tools::UV_VERSION;
+pub use update::{ReleaseUpdate, check_latest_release};
 pub use vopre_sidecar::SidecarCommand;
 
 pub mod embedded {

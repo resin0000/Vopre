@@ -136,7 +136,6 @@ impl Drop for ModelsView {
     }
 }
 
-
 mod actions;
 mod view;
 
@@ -160,7 +159,6 @@ const COL_SDR: f32 = 5.5;
 const COL_SIZE: f32 = 6.0;
 const COL_STATUS: f32 = 8.5;
 const COL_ACTION: f32 = 5.0;
-
 
 impl Render for ModelsView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

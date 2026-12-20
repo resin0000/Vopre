@@ -54,10 +54,7 @@ pub fn check_latest_release() -> Option<ReleaseUpdate> {
     let mut resp = agent
         .get(LATEST_RELEASE_URL)
         .header("Accept", "application/vnd.github+json")
-        .header(
-            "User-Agent",
-            concat!("Vopre/", env!("CARGO_PKG_VERSION")),
-        )
+        .header("User-Agent", concat!("Vopre/", env!("CARGO_PKG_VERSION")))
         .call()
         .ok()?;
     let body = resp.body_mut().read_to_string().ok()?;

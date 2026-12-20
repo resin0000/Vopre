@@ -189,7 +189,11 @@ impl JobView {
         });
     }
 
-    pub(super) fn update_options(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut JobOptions)) {
+    pub(super) fn update_options(
+        &mut self,
+        cx: &mut Context<Self>,
+        edit: impl FnOnce(&mut JobOptions),
+    ) {
         let before = self.options.clone();
         edit(&mut self.options);
         if self.options != before {
@@ -609,7 +613,12 @@ impl JobView {
         cx.notify();
     }
 
-    pub(super) fn run_job(&mut self, params: JobRunParams, after_download: bool, cx: &mut Context<Self>) {
+    pub(super) fn run_job(
+        &mut self,
+        params: JobRunParams,
+        after_download: bool,
+        cx: &mut Context<Self>,
+    ) {
         let pending = match self.engine.sidecar.request::<JobRun>(&params) {
             Ok(pending) => pending,
             Err(err) => {
@@ -791,12 +800,21 @@ impl JobView {
         }
     }
 
-    pub(super) fn on_start_action(&mut self, _: &StartJob, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn on_start_action(
+        &mut self,
+        _: &StartJob,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.start(window, cx);
     }
 
-    pub(super) fn on_cancel_action(&mut self, _: &CancelJob, _: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn on_cancel_action(
+        &mut self,
+        _: &CancelJob,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.cancel(cx);
     }
 }
-

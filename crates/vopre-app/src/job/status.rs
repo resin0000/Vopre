@@ -165,7 +165,11 @@ impl JobView {
             .into_any_element()
     }
 
-    pub(super) fn render_cancel(&self, cancelling: bool, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn render_cancel(
+        &self,
+        cancelling: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let theme = cx.theme();
         h_flex()
             .gap_3()

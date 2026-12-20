@@ -238,7 +238,10 @@ impl ModelsView {
                     SortBy::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
                     SortBy::Arch => a.arch.cmp(&b.arch),
                     SortBy::Stems => a.stems.join(", ").cmp(&b.stems.join(", ")),
-                    SortBy::Sdr => match (crate::model_query::vocals_sdr(a), crate::model_query::vocals_sdr(b)) {
+                    SortBy::Sdr => match (
+                        crate::model_query::vocals_sdr(a),
+                        crate::model_query::vocals_sdr(b),
+                    ) {
                         (Some(x), Some(y)) => x.total_cmp(&y),
                         (Some(_), None) => return std::cmp::Ordering::Less,
                         (None, Some(_)) => return std::cmp::Ordering::Greater,
@@ -420,7 +423,11 @@ impl ModelsView {
         cx.notify();
     }
 
-    pub(super) fn on_download_done(&mut self, result: Result<(), vopre_env::Error>, cx: &mut Context<Self>) {
+    pub(super) fn on_download_done(
+        &mut self,
+        result: Result<(), vopre_env::Error>,
+        cx: &mut Context<Self>,
+    ) {
         self.download = None;
         self._download_task = None;
         self.refresh_installed();
@@ -465,7 +472,12 @@ impl ModelsView {
             .unwrap_or_else(|| id.to_string().into())
     }
 
-    pub(super) fn confirm_delete(&mut self, id: SharedString, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn confirm_delete(
+        &mut self,
+        id: SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if !self.can_modify(cx) {
             return;
         }
@@ -548,4 +560,3 @@ impl ModelsView {
         cx.emit(ModelsEvent::Back);
     }
 }
-

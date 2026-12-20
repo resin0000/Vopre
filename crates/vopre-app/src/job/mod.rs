@@ -33,9 +33,8 @@ use rust_i18n::t;
 use vopre_env::CancelToken;
 use vopre_protocol::{
     Empty, GameSize, JobProgress, JobResult, JobRun, JobRunParams, Language, LyricLanguage,
-    LyricSettings, MidiSettings,
-    ModelsMissing, QuantizeGrid, QuantizeMode, SepMode, SepStep, Song, SongsList, Source, Stage,
-    error_code,
+    LyricSettings, MidiSettings, ModelsMissing, QuantizeGrid, QuantizeMode, SepMode, SepStep, Song,
+    SongsList, Source, Stage, error_code,
 };
 use vopre_sidecar::RequestId;
 
@@ -216,7 +215,6 @@ impl Drop for JobView {
     }
 }
 
-
 mod actions;
 mod sidebar;
 mod status;
@@ -249,7 +247,6 @@ fn segment(id: impl Into<SharedString>, label: impl Into<SharedString>, selected
         .when(selected, |b| b.primary())
         .when(!selected, |b| b.outline())
 }
-
 
 impl Render for JobView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

@@ -208,10 +208,9 @@ fn fetch_from_any(
 }
 
 /// The size cache in the models folder: `{ "<url>": bytes }`.
-
 mod sizes;
-pub use sizes::{known_sizes, model_sizes};
 use sizes::*;
+pub use sizes::{known_sizes, model_sizes};
 
 /// One download source of one model file, and whether it answered.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -334,7 +333,6 @@ pub fn delete_model(data: &DataDir, catalog: &ModelCatalog, id: &str) -> Result<
     }
     Ok(())
 }
-
 
 #[cfg(test)]
 mod tests;

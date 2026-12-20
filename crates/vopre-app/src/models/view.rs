@@ -100,46 +100,44 @@ impl ModelsView {
             .border_b_1()
             .border_color(theme.border)
             .child(div().w(rems(COL_CHECK)).flex_none())
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(head("name", t!("models.col.name").into_owned().into(), SortBy::Name)),
-            )
-            .child(
-                div()
-                    .w(rems(COL_ARCH))
-                    .flex_none()
-                    .child(head("arch", t!("models.col.arch").into_owned().into(), SortBy::Arch)),
-            )
-            .child(
-                div()
-                    .w(rems(COL_STEMS))
-                    .flex_none()
-                    .child(head("stems", t!("models.col.stems").into_owned().into(), SortBy::Stems)),
-            )
-            .child(
-                div()
-                    .w(rems(COL_SDR))
-                    .flex_none()
-                    .child(head("sdr", t!("models.col.sdr").into_owned().into(), SortBy::Sdr)),
-            )
-            .child(
-                div()
-                    .w(rems(COL_SIZE))
-                    .flex_none()
-                    .child(head("size", t!("models.col.size").into_owned().into(), SortBy::Size)),
-            )
-            .child(
-                div()
-                    .w(rems(COL_STATUS))
-                    .flex_none()
-                    .child(head("status", t!("models.col.status").into_owned().into(), SortBy::Status)),
-            )
+            .child(div().flex_1().min_w_0().child(head(
+                "name",
+                t!("models.col.name").into_owned().into(),
+                SortBy::Name,
+            )))
+            .child(div().w(rems(COL_ARCH)).flex_none().child(head(
+                "arch",
+                t!("models.col.arch").into_owned().into(),
+                SortBy::Arch,
+            )))
+            .child(div().w(rems(COL_STEMS)).flex_none().child(head(
+                "stems",
+                t!("models.col.stems").into_owned().into(),
+                SortBy::Stems,
+            )))
+            .child(div().w(rems(COL_SDR)).flex_none().child(head(
+                "sdr",
+                t!("models.col.sdr").into_owned().into(),
+                SortBy::Sdr,
+            )))
+            .child(div().w(rems(COL_SIZE)).flex_none().child(head(
+                "size",
+                t!("models.col.size").into_owned().into(),
+                SortBy::Size,
+            )))
+            .child(div().w(rems(COL_STATUS)).flex_none().child(head(
+                "status",
+                t!("models.col.status").into_owned().into(),
+                SortBy::Status,
+            )))
             .child(div().w(rems(COL_ACTION)).flex_none())
     }
 
-    pub(super) fn render_rows(&mut self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    pub(super) fn render_rows(
+        &mut self,
+        range: Range<usize>,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
         range
             .filter_map(|ix| self.visible.get(ix).copied())
             .map(|row_ix| self.render_row(row_ix, cx))
@@ -553,4 +551,3 @@ impl ModelsView {
             .child(body)
     }
 }
-
