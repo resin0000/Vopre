@@ -56,11 +56,13 @@ pub struct AppShell {
     models: Option<Entity<ModelsView>>,
     showing_models: bool,
     language_select: Entity<SelectState<Vec<SharedString>>>,
+    update: Option<vopre_env::ReleaseUpdate>,
     _screen_subscription: Option<Subscription>,
     _engine_subscriptions: Vec<Subscription>,
     _subscriptions: Vec<Subscription>,
     _event_pump: Option<Task<()>>,
     _save: Option<Task<()>>,
+    _update_task: Option<Task<()>>,
 }
 
 impl AppShell {
@@ -116,12 +118,26 @@ impl AppShell {
             models: None,
             showing_models: false,
             language_select,
+            update: None,
             _screen_subscription: None,
             _engine_subscriptions: Vec::new(),
             _subscriptions: vec![sub],
             _event_pump: None,
             _save: None,
+            _update_task: None,
         };
+        this._update_task = Some(crate::work::run_with_progress(
+            cx,
+            |_: &mut dyn FnMut(())| vopre_env::check_latest_release(),
+            |_, _, _| {},
+            |this: &mut Self, result, cx| {
+                this._update_task = None;
+                if let Some(release) = result {
+                    this.update = Some(release);
+                    cx.notify();
+                }
+            },
+        ));
         match data_root {
             Some(root) => {
                 this.data_root = Some(root);
@@ -428,6 +444,19 @@ impl AppShell {
                     .gap_1()
                     .mr_2()
                     .flex_none()
+                    .when_some(self.update.clone(), |el, update| {
+                        el.child(
+                            Button::new("app-update")
+                                .info()
+                                .xsmall()
+                                .icon(IconName::ArrowDown)
+                                .label(t!("app.update_available", version = &update.version))
+                                .tooltip(t!("app.update_tooltip"))
+                                .on_click(move |_, _, _| {
+                                    let _ = open::that(&update.url);
+                                }),
+                        )
+                    })
                     .when(
                         matches!(self.screen, Screen::Job(_)) && !self.showing_models,
                         |el| {

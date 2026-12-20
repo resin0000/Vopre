@@ -27,6 +27,14 @@ app:
     en: "Restart engine"
     zh-TW: "重新啟動引擎"
     ja: "エンジンを再起動"
+  update_available:
+    en: "Update v%{version}"
+    zh-TW: "有新版本 v%{version}"
+    ja: "新バージョン v%{version}"
+  update_tooltip:
+    en: "Click to open the release page"
+    zh-TW: "點擊前往下載頁面"
+    ja: "クリックしてダウンロードページを開く"
 
 common:
   cancel:

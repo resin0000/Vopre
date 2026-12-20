@@ -23,6 +23,7 @@ mod download;
 pub mod location;
 pub mod models;
 mod tools;
+pub mod update;
 mod uvr;
 
 use std::ffi::OsString;
@@ -36,6 +37,7 @@ use std::time::Duration;
 use std::{env, fs};
 
 pub use location::{default_data_dir, load_saved_data_dir, save_data_dir};
+pub use update::{ReleaseUpdate, check_latest_release};
 pub use models::{
     SourceCheck, check_sources, delete_model, download_models, download_size_mb, known_sizes,
     missing_models, model_sizes,
