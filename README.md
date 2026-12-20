@@ -16,21 +16,25 @@ A native desktop tool for **vocal stem separation and vocal MIDI transcription**
 
 ## Features
 
-- **Native desktop UI (Rust + GPUI)**: two-column layout (options panel on the left, progress and results on the right) with embedded Windows executable icon and title bar icon.
+- **Native desktop UI (Rust + GPUI)**: two-column layout (source, separation, MIDI, and lyric options on the left; progress and results on the right), with embedded executable/title-bar icons and optional Windows completion/failure sound cues.
 - **Three languages**: 繁體中文, English, 日本語 (switch at the top right).
-- **Light & dark themes**: slightly warm grey light theme and cool slate-blue dark theme, persisted in `settings.toml`.
+- **Light & dark themes**: warm grey light theme and cool slate-blue dark theme, persisted in `settings.toml`.
 - **Three input modes**:
   - Local audio file (`WAV`, `FLAC`, `MP3`)
   - YouTube link (downloads audio and processes automatically)
-  - Processed song (reuses cached stems and regenerates MIDI only)
+  - Processed song (reuses cached stems and regenerates MIDI/exports only)
 - **Optional official instrumental**: when provided, aligns and subtracts the original instrumental (phase cancellation with least-squares level matching), cleans up remaining bleed with AI, and keeps the original high-quality instrumental as output.
 - **AI Models Library & manual mode**:
-  - Open **Models Library** from the top right to search, filter, and **click any column header to sort** (Name, Arch, Stems, Vocals SDR, Size, Status).
-  - Switch between **Auto** presets and **Manual** per-step model selection (vocals/instrumental, lead/harmony, optional de-reverb for MIDI only), with save/rename/delete preset support.
+  - Open **Models Library** from the top right to search, filter by step or installed status, and **click any column header to sort** (Name, Arch, Stems, Vocals SDR, Size, Status).
+  - Switch between **Auto** tiers (**Fast / Balanced / Quality**, default **Balanced**) and **Manual** per-step model selection (vocals/instrumental, lead/harmony, optional MIDI-only de-reverb **Off / Light / Heavy**), with save/rename/delete preset support.
   - Missing models display download sizes up front and can be cancelled or retried.
 - **Vocal MIDI & quantization**:
-  - Lead vocal transcription via [GAME](https://github.com/openvpi/GAME); harmony transcription via [Dettato](https://github.com/kobimusic/dettato) (notes Basic Pitch alone would miss are added back after a quality check) with beam-search multi-voice splitting.
-  - Key-change tracking and timing quantization (**off by default**; `0.3` recommended when enabled).
+  - Lead vocal transcription via [GAME](https://github.com/openvpi/GAME) (`Small / Medium / Large`).
+  - Harmony transcription via [Dettato](https://github.com/kobimusic/dettato) with Basic Pitch gap fill-in and ranked credibility filtering (`VOPRE_BACKING_ENGINE=basic_pitch` falls back to Basic Pitch only), auto 1–4 voice estimation (or manual 0–4), and beam-search multi-voice splitting.
+  - Key & modulation tracking, plus timing quantization (`Smart` / `Soft` / `Off`, `1/16` / `1/32` / `1/64` grid; **off by default**, `0.3` recommended when enabled; bypassed on lead vocal while lyric alignment is active).
+- **Lyrics alignment & `08_Lyrics.txt` (opt-in)**:
+  - Supports **Japanese** (`RomajiASR` + `kashi-g2p` + `TiFA` + `Janome`) and **Mandarin** (`PinyinASR` + `TiFA` + `cpp-pinyin`) to align lyrics onto `04_Main_Vocal.mid`.
+  - Paste optional reference lyrics for guided matching and line-by-line `08_Lyrics.txt` export, with optional line-by-line romanization (word-grouped Japanese romaji preserving non-Japanese/English words as written, or Mandarin pinyin).
 - **DAW exports**:
   - `.dawproject`: Bitwig Studio, Studio One, Cubase 14+
   - `.rpp`: REAPER
@@ -43,15 +47,16 @@ A native desktop tool for **vocal stem separation and vocal MIDI transcription**
 
 ## Output
 
-Each processed song is saved under `outputs\<song>\`:
+Each processed song is saved under `<data>\songs\<song>\` (default `<data>` is `~\.vopre`, or a custom output folder you pick):
 
 | File | Description |
 |---|---|
 | `01_Instrumental.wav`, `02_Main_Vocal.wav`, `03_Backing_Vocal.wav` | Separated audio stems |
-| `04_Main_Vocal.mid` | Lead vocal MIDI (vocals only) |
+| `04_Main_Vocal.mid` | Lead vocal MIDI (vocals only; embeds lyrics when lyric alignment is enabled) |
 | `05_Backing_Vocal.mid` | Harmony MIDI, one track per voice (`Backing_Voice_1` is highest) |
-| `06_Song_Info.txt` | BPM, key, lead-in silence, and voice count summary |
+| `06_Song_Info.txt` | BPM, key, modulations, lead-in silence, and voice count summary |
 | `<song>.dawproject` / `.rpp` / `07_Score_Melody.musicxml` | Exported formats you selected |
+| `08_Lyrics.txt` | Line-by-line lyrics with optional Romaji / Pinyin (when reference lyrics are provided) |
 
 ---
 
@@ -64,14 +69,14 @@ Each processed song is saved under `outputs\<song>\`:
 
 ## Development
 
-Requires [Rust](https://rustup.rs/). Python, uv, FFmpeg, and AI models are installed into the data folder you choose (default `~\.vopre`), leaving your system clean.
+Requires [Rust](https://rustup.rs/). Python, uv, FFmpeg, and AI models are installed into the data folder you choose (default `~\.vopre`, saved in `vopre.toml`), leaving your system clean.
 
 ```powershell
-# Run the desktop app
+# Run the desktop app (or add -- --dev to load sidecar/ from this checkout)
 cargo run -p vopre-app
 
-# Run vopre-app tests
-cargo test -p vopre-app
+# Run Rust workspace tests
+cargo test
 
 # Build release executable
 cargo build --release -p vopre-app
@@ -82,6 +87,7 @@ CLI (`vopre-cli`):
 ```powershell
 cargo build -p vopre-cli
 .\target\debug\vopre-cli setup
+.\target\debug\vopre-cli models --list
 .\target\debug\vopre-cli run --file song.flac --formats dawproject,rpp
 .\target\debug\vopre-cli run --song "song"   # redo MIDI only
 ```
