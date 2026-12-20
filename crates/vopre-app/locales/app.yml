@@ -732,9 +732,9 @@ job:
       zh-TW: "關"
       ja: "オフ"
     balanced:
-      en: "Balanced"
-      zh-TW: "平衡"
-      ja: "バランス"
+      en: "Light"
+      zh-TW: "少量"
+      ja: "控えめ"
     heavy:
       en: "Heavy"
       zh-TW: "大量"

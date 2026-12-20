@@ -11,7 +11,7 @@ venv/
 env/
 
 # Models, outputs, and local caches
-models/
+/models/
 outputs/
 *.ckpt
 *.pth
