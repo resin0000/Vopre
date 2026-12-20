@@ -358,6 +358,12 @@ impl AppShell {
         if let Screen::Setup(setup) = &self.screen {
             setup.update(cx, |setup, _| setup.set_language(language));
         }
+        if let Screen::Job(job) = &self.screen {
+            job.update(cx, |job, cx| job.refresh_language(window, cx));
+        }
+        if let Some(models) = &self.models {
+            models.update(cx, |models, cx| models.refresh_language(window, cx));
+        }
     }
 
     fn set_language(&mut self, language: Language, window: &mut Window, cx: &mut Context<Self>) {

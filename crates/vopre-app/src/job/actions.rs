@@ -183,6 +183,12 @@ impl JobView {
 
     // -- options ------------------------------------------------------------------------
 
+    pub fn refresh_language(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.lyric_text.update(cx, |input, cx| {
+            input.set_placeholder(t!("job.lyric.placeholder").into_owned(), window, cx);
+        });
+    }
+
     pub(super) fn update_options(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut JobOptions)) {
         let before = self.options.clone();
         edit(&mut self.options);
