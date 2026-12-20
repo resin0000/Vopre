@@ -270,11 +270,23 @@ impl JobView {
         }
         if self.options.lyric_enabled {
             for id in catalog.lyric_required(self.options.lyric_language) {
-                push(id, ModelRole::Lyric);
+                let role = match id {
+                    "lyric:tifa" => ModelRole::LyricAlign,
+                    "lyric:pinyin_asr" | "lyric:romaji_asr" => ModelRole::LyricAsr,
+                    "lyric:kashi_g2p" => ModelRole::LyricG2p,
+                    _ => ModelRole::LyricAlign,
+                };
+                push(id, role);
             }
         }
         for id in &catalog.shared {
-            push(id, ModelRole::Shared);
+            let role = match id.as_str() {
+                "audio-separator:lists" => ModelRole::SepLists,
+                "beat_this" => ModelRole::BeatDetection,
+                "dettato" => ModelRole::HarmonyTranscription,
+                _ => ModelRole::Shared,
+            };
+            push(id, role);
         }
         out
     }

@@ -860,29 +860,49 @@ job:
       ja: "開始前に一部をダウンロード"
     role:
       vocals:
-        en: "Step 1"
-        zh-TW: "第 1 步"
-        ja: "ステップ 1"
+        en: "Vocals / inst split"
+        zh-TW: "人聲／伴奏分離"
+        ja: "ボーカル／伴奏分離"
       karaoke:
-        en: "Step 2"
-        zh-TW: "第 2 步"
-        ja: "ステップ 2"
+        en: "Lead / harmony split"
+        zh-TW: "主唱／和聲分離"
+        ja: "メイン／ハモリ分離"
       dereverb:
-        en: "Step 3"
-        zh-TW: "第 3 步"
-        ja: "ステップ 3"
+        en: "Lead de-reverb"
+        zh-TW: "主唱去混響"
+        ja: "メインのリバーブ除去"
       transcription:
-        en: "Transcription"
-        zh-TW: "主唱辨識"
-        ja: "認識"
-      lyric:
-        en: "Lyrics"
+        en: "Lead transcription"
+        zh-TW: "主唱轉譜"
+        ja: "メインボーカル採譜"
+      harmony:
+        en: "Harmony transcription"
+        zh-TW: "和聲轉譜"
+        ja: "ハモリ採譜"
+      beat:
+        en: "Beat detection"
+        zh-TW: "拍點偵測"
+        ja: "ビート検出"
+      lists:
+        en: "Separation lists"
+        zh-TW: "分離模型清單"
+        ja: "分離モデル一覧"
+      lyric_align:
+        en: "Lyric alignment"
         zh-TW: "歌詞對齊"
         ja: "歌詞アライメント"
+      lyric_asr:
+        en: "Lyric recognition"
+        zh-TW: "歌詞辨識"
+        ja: "歌詞認識"
+      lyric_g2p:
+        en: "Japanese reading"
+        zh-TW: "日語讀音轉換"
+        ja: "日本語読み変換"
       shared:
-        en: "Always used"
-        zh-TW: "每次處理皆會使用"
-        ja: "常に使用"
+        en: "Shared"
+        zh-TW: "共用元件"
+        ja: "共通"
   blocked_by_library:
     en: "Models are being downloaded or removed. Start is available when that finishes."
     zh-TW: "正在下載或刪除模型，完成後才能開始處理。"

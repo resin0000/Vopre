@@ -78,13 +78,17 @@ enum PresetDialog {
     Rename,
 }
 
-/// What a job uses a model for, shown in "Models for this job".
+/// What a job uses a model for, shown in "Models for this job" and "Models this uses".
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ModelRole {
     Step(SepStep),
     Transcription,
-    Lyric,
-    /// Beat detection and audio-separator's lists: every job needs them.
+    HarmonyTranscription,
+    BeatDetection,
+    SepLists,
+    LyricAlign,
+    LyricAsr,
+    LyricG2p,
     Shared,
 }
 
@@ -95,7 +99,12 @@ impl ModelRole {
             Self::Step(SepStep::Karaoke) => t!("job.models.role.karaoke"),
             Self::Step(SepStep::Dereverb) => t!("job.models.role.dereverb"),
             Self::Transcription => t!("job.models.role.transcription"),
-            Self::Lyric => t!("job.models.role.lyric"),
+            Self::HarmonyTranscription => t!("job.models.role.harmony"),
+            Self::BeatDetection => t!("job.models.role.beat"),
+            Self::SepLists => t!("job.models.role.lists"),
+            Self::LyricAlign => t!("job.models.role.lyric_align"),
+            Self::LyricAsr => t!("job.models.role.lyric_asr"),
+            Self::LyricG2p => t!("job.models.role.lyric_g2p"),
             Self::Shared => t!("job.models.role.shared"),
         }
         .into_owned()

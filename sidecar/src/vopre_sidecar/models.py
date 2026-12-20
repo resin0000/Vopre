@@ -329,7 +329,7 @@ def _build_catalog(allow_network: bool) -> dict:
         ],
     }
     models[backing_dettato.DETTATO_MODEL_ID] = {
-        "name": "Dettato (harmony transcription)",
+        "name": "Dettato",
         "size_mb": _SIZE_MB[backing_dettato.DETTATO_MODEL_ID],
         "files": backing_dettato.catalog_files(),
     }

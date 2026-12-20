@@ -362,7 +362,7 @@ impl JobView {
                     .text_xs()
                     .child(
                         div()
-                            .w(rems(6.))
+                            .w(rems(9.))
                             .flex_none()
                             .text_color(theme.muted_foreground)
                             .child(Label::new(role).id(("used-role", ix)).text_xs()),
