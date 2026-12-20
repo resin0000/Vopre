@@ -67,7 +67,7 @@ Python side: `cd sidecar; uv sync --extra cu128` (or `--extra cpu`), then `uv ru
 
 ### macOS
 
-A macOS version is **planned**. It is not available yet.
+The architecture (Rust + GPUI + Python sidecar) is cross-platform and supports macOS; macOS builds and testing are in progress.
 
 ---
 

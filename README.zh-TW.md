@@ -117,7 +117,7 @@ AI 模型與第三方套件依各自作者的條款，列在 [THIRD_PARTY_NOTICE
 
 ### macOS
 
-macOS 版**規劃中**，目前尚未提供。
+目前架構（Rust + GPUI + Python sidecar）本身支援跨平台，macOS 版編譯與實測準備中。
 
 ## 使用範圍與免責聲明
 
