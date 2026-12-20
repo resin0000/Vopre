@@ -192,6 +192,9 @@ pub struct ModelCatalog {
     pub dereverb_tiers: BTreeMap<String, BTreeMap<String, String>>,
     /// Lead-vocal transcription size ("small", "medium", "large") → the model ids it needs.
     pub game_sizes: BTreeMap<String, Vec<String>>,
+    /// Opt-in lyric alignment models by language ("zh", "ja") → the model ids it needs.
+    #[serde(default)]
+    pub lyric_models: BTreeMap<String, Vec<String>>,
     /// Model ids that are always needed (beat detection, audio-separator's lists).
     pub shared: Vec<String>,
     /// Model id → its files. Has every id used anywhere in the catalog, including every
@@ -368,6 +371,16 @@ impl ModelCatalog {
             .and_then(|m| m.name.as_deref())
             .or_else(|| self.separators.get(id).map(|s| s.name.as_str()))
             .unwrap_or(id)
+    }
+
+    /// Opt-in lyric alignment model ids for `lang` ("zh" / "ja").
+    pub fn lyric_required(&self, lang: LyricLanguage) -> Vec<&str> {
+        self.lyric_models
+            .get(lang.as_str())
+            .into_iter()
+            .flatten()
+            .map(String::as_str)
+            .collect()
     }
 }
 
@@ -570,6 +583,33 @@ impl Default for MidiSettings {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LyricLanguage {
+    Zh,
+    #[default]
+    Ja,
+}
+
+impl LyricLanguage {
+    pub const ALL: [Self; 2] = [Self::Ja, Self::Zh];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Zh => "zh",
+            Self::Ja => "ja",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct LyricSettings {
+    pub enabled: bool,
+    pub language: LyricLanguage,
+    pub include_romanization: bool,
+    pub reference_lyrics: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct JobRunParams {
     pub source: Source,
@@ -587,6 +627,9 @@ pub struct JobRunParams {
     /// Optional base folder for outputs (`<output_dir>/<song_name>`). Defaults to `<data>/songs`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output_dir: Option<PathBuf>,
+    /// Optional opt-in lyric alignment and `.txt` export settings.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lyric: Option<LyricSettings>,
     /// Reuse cached stems when the same song was separated before with the same models.
     pub reuse_stem_cache: bool,
     pub midi: MidiSettings,
@@ -712,6 +755,7 @@ mod tests {
             dereverb: None,
             inst_file: None,
             output_dir: None,
+            lyric: None,
             reuse_stem_cache: true,
             midi: MidiSettings::default(),
         };

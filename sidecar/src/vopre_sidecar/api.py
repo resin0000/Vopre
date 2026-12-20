@@ -84,7 +84,24 @@ def register(server: Server) -> None:
         dereverb = req.params.get("dereverb", config.DEFAULT_DEREVERB)
         if dereverb is not None:
             dereverb = _dereverb(models, dereverb)
-        lacking = models.missing(models.required(sep_mode, settings.game_model_size, custom_sep, dereverb))
+        lyric_raw = req.params.get("lyric")
+        needed = models.required(sep_mode, settings.game_model_size, custom_sep, dereverb)
+        if isinstance(lyric_raw, dict) and lyric_raw.get("enabled"):
+            from .lyric_mapping import LyricOptions
+
+            lang = str(lyric_raw.get("language") or "ja").strip().lower()
+            if lang not in ("zh", "ja"):
+                raise InvalidParams(f"lyric.language must be 'zh' or 'ja', got {lang!r}")
+            inc_rom = bool(lyric_raw.get("include_romanization", False))
+            out_mode = ("pinyin" if lang == "zh" else "romaji") if inc_rom else ("hanzi" if lang == "zh" else "kana")
+            settings.lyric_options = LyricOptions(
+                enabled=True,
+                language=lang,
+                output_mode=out_mode,
+                reference_lyrics=str(lyric_raw.get("reference_lyrics") or ""),
+            )
+            needed.extend(models.lyric_required(lang))
+        lacking = models.missing(list(dict.fromkeys(needed)))
         if lacking:
             raise RpcError(MODELS_MISSING, f"models not installed: {', '.join(lacking)}", {"missing": lacking})
 

@@ -21,6 +21,11 @@ impl JobView {
                 .max(MAX_BPM)
                 .step(1.)
         });
+        let lyric_text = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .auto_grow(4, 8)
+                .placeholder(t!("job.lyric.placeholder").into_owned())
+        });
         let voices = cx.new(|_| {
             SliderState::new()
                 .min(0.)
@@ -110,6 +115,7 @@ impl JobView {
             songs: Songs::Loading,
             song_select,
             bpm,
+            lyric_text,
             voices,
             quantize,
             source_error: None,
@@ -251,6 +257,11 @@ impl JobView {
         let game: GameSize = self.options.game().into();
         for id in catalog.game_sizes.get(game.as_str()).into_iter().flatten() {
             push(id, ModelRole::Transcription);
+        }
+        if self.options.lyric_enabled {
+            for id in catalog.lyric_required(self.options.lyric_language) {
+                push(id, ModelRole::Lyric);
+            }
         }
         for id in &catalog.shared {
             push(id, ModelRole::Shared);
@@ -453,7 +464,7 @@ impl JobView {
         matches!(self.run, Run::Downloading { .. } | Run::Running { .. })
     }
 
-    pub(super) fn params(&self, source: Source) -> JobRunParams {
+    pub(super) fn params(&self, source: Source, cx: &App) -> JobRunParams {
         let o = &self.options;
         // Start is blocked while a Custom step has no model, except when redoing MIDI,
         // which doesn't separate at all.
@@ -468,6 +479,12 @@ impl JobView {
             Source::Url(_) | Source::File(_) => self.effective_output_dir(),
             Source::Song(_) => None,
         };
+        let lyric = o.lyric_enabled.then(|| LyricSettings {
+            enabled: true,
+            language: o.lyric_language,
+            include_romanization: o.lyric_romanization,
+            reference_lyrics: self.lyric_text.read(cx).value().to_string(),
+        });
         JobRunParams {
             reuse_stem_cache: o.reuse_stems,
             sep_mode,
@@ -476,6 +493,7 @@ impl JobView {
             dereverb: o.dereverb_request(&self.engine.catalog).flatten(),
             inst_file,
             output_dir,
+            lyric,
             midi: MidiSettings {
                 game_model_size: o.game().into(),
                 auto_backing_voices: o.auto_harmony,
@@ -502,7 +520,7 @@ impl JobView {
                 return;
             }
         };
-        let params = self.params(source);
+        let params = self.params(source, cx);
         self.refresh_models();
         let (missing, _, _) = self.required_missing();
         if missing.is_empty() {

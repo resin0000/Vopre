@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use vopre_protocol::{
-    CustomSep, DereverbStrength, ExportFormat, GameSize, Language, ModelCatalog, QuantizeGrid,
-    QuantizeMode, SepMode, SepStep,
+    CustomSep, DereverbStrength, ExportFormat, GameSize, Language, LyricLanguage, ModelCatalog,
+    QuantizeGrid, QuantizeMode, SepMode, SepStep,
 };
 
 pub const FILE_NAME: &str = "settings.toml";
@@ -207,6 +207,13 @@ pub struct JobOptions {
     /// Custom default base folder for outputs (`<output_dir>/<song>`). `None` uses `<data>/songs`.
     #[serde(default)]
     pub output_dir: Option<PathBuf>,
+    /// Opt-in lyric alignment and `08_Lyrics.txt` export.
+    #[serde(default)]
+    pub lyric_enabled: bool,
+    #[serde(default)]
+    pub lyric_language: LyricLanguage,
+    #[serde(default)]
+    pub lyric_romanization: bool,
     /// Play a sound when a job finishes (a different one when it fails).
     pub sound: bool,
     // Fields of older files, moved onto the ones above by [`Self::sanitized`]; never written.
@@ -246,6 +253,9 @@ impl Default for JobOptions {
             musicxml: false,
             reuse_stems: true,
             output_dir: None,
+            lyric_enabled: false,
+            lyric_language: LyricLanguage::Ja,
+            lyric_romanization: false,
             sound: true,
             sep: None,
             sep_vocals: None,

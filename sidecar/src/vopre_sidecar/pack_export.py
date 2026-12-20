@@ -4,7 +4,7 @@
 import os
 
 from .beat_grid import bpm_hint, fmt_bpm
-from .config import DEFAULT_EXPORT_FORMATS
+from .config import DEFAULT_EXPORT_FORMATS, MODEL_DIR
 from .dawproject_export import generate_dawproject
 from .i18n import in_each_language, tr
 from .musicxml_export import export_musicxml
@@ -35,6 +35,33 @@ def _export_safely(label, func, *args, **kwargs):
         print(f"[警告] {label} 匯出略過：{exc}")
 
 
+def export_lyrics_txt(out_txt_path, reference_lyrics, language="ja", include_romanization=False):
+    """將輸入歌詞逐行存為純文字檔；啟用標註時於每行下方附上對應羅馬拼音／漢語拼音。"""
+    text = (reference_lyrics or "").replace("\r\n", "\n").strip()
+    if not text:
+        return False
+    out_lines = []
+    if include_romanization:
+        from .lyric_pipeline import KASHI_G2P_DIRNAME
+        from .lyric_reference import build_reference
+
+        kashi_dir = os.path.join(MODEL_DIR, KASHI_G2P_DIRNAME)
+        for line in text.split("\n"):
+            stripped = line.strip()
+            if not stripped:
+                out_lines.append("")
+                continue
+            out_lines.append(stripped)
+            ref = build_reference(stripped, language, kashi_model_dir=kashi_dir)
+            if ref.phonetic:
+                out_lines.append(" ".join(ref.phonetic))
+    else:
+        out_lines = [line.strip() for line in text.split("\n")]
+    with open(out_txt_path, "w", encoding="utf-8") as f:
+        f.write("\n".join(out_lines) + "\n")
+    return True
+
+
 def write_exports_and_info(
     paths,
     song_title,
@@ -50,6 +77,7 @@ def write_exports_and_info(
     key_modulations=None,
     f0_curve=None,
     synth_language="ja",
+    lyric_options=None,
 ):
     """
     產生各格式匯出檔與 06_Song_Info.txt（工作階段的語言），
@@ -87,6 +115,12 @@ def write_exports_and_info(
     if "musicxml" in fmt_set:
         _export_safely("MusicXML", export_musicxml, song_title, musicxml_path, paths.main_mid, bpm, key_info)
 
+    lyrics_txt_path = os.path.join(song_dir, "08_Lyrics.txt")
+    if lyric_options and getattr(lyric_options, "enabled", False) and getattr(lyric_options, "reference_lyrics", "").strip():
+        lang = str(getattr(lyric_options, "language", "ja") or "ja").strip().lower()
+        inc_rom = lyric_options.resolved_output_mode() in ("pinyin", "romaji")
+        _export_safely("Lyrics (.txt)", export_lyrics_txt, lyrics_txt_path, lyric_options.reference_lyrics, lang, inc_rom)
+
     with open(info_txt_path, "w", encoding="utf-8") as f:
         f.write(tr("info.title", value=song_title) + "\n")
         f.write(f"BPM: {bpm_text()}\n")
@@ -108,6 +142,8 @@ def write_exports_and_info(
         ):
             if fmt in fmt_set and os.path.exists(path):
                 f.write(f"{tr(label)}: {os.path.basename(path)}\n")
+        if os.path.exists(lyrics_txt_path):
+            f.write(f"{tr('info.file.lyrics_txt')}: {os.path.basename(lyrics_txt_path)}\n")
 
     def summary():
         lines = [

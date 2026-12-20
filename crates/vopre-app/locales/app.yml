@@ -515,6 +515,35 @@ stage:
     en: "Harmony → MIDI"
     zh-TW: "和聲轉譜"
     ja: "ハモリ → MIDI"
+  lyric:
+    title:
+      en: "Lyrics (optional)"
+      zh-TW: "歌詞對齊與標註（選用）"
+      ja: "歌詞アライメント・ルビ（任意）"
+    enable:
+      en: "Align lyrics to MIDI and export 08_Lyrics.txt"
+      zh-TW: "啟用歌詞對齊（並另存 08_Lyrics.txt）"
+      ja: "歌詞を MIDI に合わせ 08_Lyrics.txt を出力"
+    ja:
+      en: "Japanese"
+      zh-TW: "日文"
+      ja: "日本語"
+    zh:
+      en: "Mandarin"
+      zh-TW: "中文"
+      ja: "中国語"
+    romanization:
+      en: "Add line-by-line Romaji / Pinyin"
+      zh-TW: "逐行標註羅馬拼音／漢語拼音"
+      ja: "ローマ字／ピンインを行ごとに併記"
+    placeholder:
+      en: "Paste reference lyrics here (optional)..."
+      zh-TW: "在此貼上參考歌詞（選填，留空則自動辨識）…"
+      ja: "参考歌詞を貼り付け（任意・空欄なら自動認識）…"
+    hint:
+      en: "With lyrics pasted, 08_Lyrics.txt is saved line by line; TiFA downloads PyTorch weights and converts to ONNX on first run."
+      zh-TW: "有貼入歌詞時會逐行存為 08_Lyrics.txt；首次使用 TiFA 會從上游下載並於本機轉換為 ONNX。"
+      ja: "歌詞を入力すると 08_Lyrics.txt に行単位で保存されます。初回使用時は TiFA を取得して ONNX に変換します。"
   export:
     en: "Exporting files"
     zh-TW: "匯出檔案"
@@ -846,6 +875,10 @@ job:
         en: "Transcription"
         zh-TW: "主唱辨識"
         ja: "認識"
+      lyric:
+        en: "Lyrics"
+        zh-TW: "歌詞對齊"
+        ja: "歌詞アライメント"
       shared:
         en: "Always used"
         zh-TW: "每次處理皆會使用"
@@ -918,6 +951,35 @@ job:
       en: "Moves each note start part of the way toward the nearest grid line; strength sets how far. Lengths stay as sung."
       zh-TW: "將每個音的起點向最近的格線靠攏，靠攏程度由強度決定；音長維持原唱。"
       ja: "各音の始まりを最寄りのグリッドへ少し寄せます。強さで寄せる量が決まります。長さは歌ったままです。"
+  lyric:
+    title:
+      en: "Lyrics (optional)"
+      zh-TW: "歌詞對齊與標註（選用）"
+      ja: "歌詞アライメント・ルビ（任意）"
+    enable:
+      en: "Align lyrics to MIDI and export 08_Lyrics.txt"
+      zh-TW: "啟用歌詞對齊（並另存 08_Lyrics.txt）"
+      ja: "歌詞を MIDI に合わせ 08_Lyrics.txt を出力"
+    ja:
+      en: "Japanese"
+      zh-TW: "日文"
+      ja: "日本語"
+    zh:
+      en: "Mandarin"
+      zh-TW: "中文"
+      ja: "中国語"
+    romanization:
+      en: "Add line-by-line Romaji / Pinyin"
+      zh-TW: "逐行標註羅馬拼音／漢語拼音"
+      ja: "ローマ字／ピンインを行ごとに併記"
+    placeholder:
+      en: "Paste reference lyrics here (optional)..."
+      zh-TW: "在此貼上參考歌詞（選填，留空則自動辨識）…"
+      ja: "参考歌詞を貼り付け（任意・空欄なら自動認識）…"
+    hint:
+      en: "With lyrics pasted, 08_Lyrics.txt is saved line by line; TiFA downloads PyTorch weights and converts to ONNX on first run."
+      zh-TW: "有貼入歌詞時會逐行存為 08_Lyrics.txt；首次使用 TiFA 會從上游下載並於本機轉換為 ONNX。"
+      ja: "歌詞を入力すると 08_Lyrics.txt に行単位で保存されます。初回使用時は TiFA を取得して ONNX に変換します。"
   export:
     title:
       en: "Export formats"

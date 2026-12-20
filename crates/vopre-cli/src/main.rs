@@ -514,6 +514,7 @@ fn run(cli: Cli) -> Result<()> {
                 dereverb: dereverb_model,
                 inst_file,
                 output_dir: None,
+                lyric: None,
                 reuse_stem_cache: !no_cache,
                 midi: MidiSettings {
                     game_model_size: game.into(),

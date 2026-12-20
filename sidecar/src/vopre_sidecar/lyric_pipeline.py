@@ -10,6 +10,7 @@ import os
 import shutil
 import tempfile
 import threading
+import zipfile
 
 import librosa
 import numpy as np
@@ -28,32 +29,102 @@ PINYIN_ASR_DIRNAME = "pinyinASR"
 ROMAJI_ASR_DIRNAME = "romajiASR"
 KASHI_G2P_DIRNAME = "kashi-g2p-onnx"
 
+_LYRIC_ZIPS = {
+    "lyric:tifa": (TIFA_DIRNAME, "TIFA-1.0.zip"),
+    "lyric:pinyin_asr": (PINYIN_ASR_DIRNAME, "pinyinASR.zip"),
+    "lyric:romaji_asr": (ROMAJI_ASR_DIRNAME, "romajiASR.zip"),
+}
+
 _CACHE_LOCK = threading.Lock()
 _ASR_CACHE = {}
 
 
-def is_lyric_models_installed(model_dir: str, language: str) -> bool:
-    """檢查指定語言的輕量 ONNX 歌詞模型是否皆已就緒。"""
-    lang = str(language or "ja").strip().lower()
-    tifa_dir = os.path.join(model_dir, TIFA_DIRNAME)
-    tifa_ok = all(
-        os.path.isfile(os.path.join(tifa_dir, fn))
-        for fn in ("config.json", "vocabulary.json", "spectrogram.onnx", "prepare.onnx", "score.onnx", "select.onnx", "model.onnx")
-    )
-    if not tifa_ok:
-        return False
-
-    if lang == "zh":
-        p_dir = os.path.join(model_dir, PINYIN_ASR_DIRNAME)
-        has_onnx = any(os.path.isfile(os.path.join(p_dir, fn)) for fn in ("model_fp16_dynb.onnx", "model_fp16.onnx", "model.onnx"))
-        has_vocab = any(os.path.isfile(os.path.join(p_dir, fn)) for fn in ("pinyin_vocab.json", "phoneme_vocab.json"))
+def _dir_ready(model_dir: str, item_id: str) -> bool:
+    if item_id == "lyric:tifa":
+        d = os.path.join(model_dir, TIFA_DIRNAME)
+        return all(
+            os.path.isfile(os.path.join(d, fn))
+            for fn in ("config.json", "vocabulary.json", "spectrogram.onnx", "prepare.onnx", "score.onnx", "select.onnx", "model.onnx")
+        )
+    if item_id == "lyric:pinyin_asr":
+        d = os.path.join(model_dir, PINYIN_ASR_DIRNAME)
+        has_onnx = any(os.path.isfile(os.path.join(d, fn)) for fn in ("model_fp16_dynb.onnx", "model_fp16.onnx", "model.onnx"))
+        has_vocab = any(os.path.isfile(os.path.join(d, fn)) for fn in ("pinyin_vocab.json", "phoneme_vocab.json"))
         return has_onnx and has_vocab
+    if item_id == "lyric:romaji_asr":
+        d = os.path.join(model_dir, ROMAJI_ASR_DIRNAME)
+        return os.path.isfile(os.path.join(d, "model.onnx")) and os.path.isfile(os.path.join(d, "phoneme_vocab.json"))
+    if item_id == "lyric:kashi_g2p":
+        d = os.path.join(model_dir, KASHI_G2P_DIRNAME)
+        return os.path.isfile(os.path.join(d, "model.onnx")) and os.path.isfile(os.path.join(d, "lexicon.txz"))
+    return False
 
-    r_dir = os.path.join(model_dir, ROMAJI_ASR_DIRNAME)
-    k_dir = os.path.join(model_dir, KASHI_G2P_DIRNAME)
-    r_ok = os.path.isfile(os.path.join(r_dir, "model.onnx")) and os.path.isfile(os.path.join(r_dir, "phoneme_vocab.json"))
-    k_ok = os.path.isfile(os.path.join(k_dir, "model.onnx"))
-    return r_ok and k_ok
+
+def is_lyric_item_installed(model_dir: str, item_id: str) -> bool:
+    """檢查單一歌詞模型是否就緒（已解壓資料夾或已下載 zip 檔皆算）。"""
+    if _dir_ready(model_dir, item_id):
+        return True
+    if item_id in _LYRIC_ZIPS:
+        _, zip_name = _LYRIC_ZIPS[item_id]
+        return os.path.isfile(os.path.join(model_dir, zip_name))
+    return False
+
+
+def _ensure_unpacked(model_dir: str, item_id: str) -> None:
+    if _dir_ready(model_dir, item_id) or item_id not in _LYRIC_ZIPS:
+        return
+    dirname, zip_name = _LYRIC_ZIPS[item_id]
+    zip_path = os.path.join(model_dir, zip_name)
+    if not os.path.isfile(zip_path):
+        return
+    target = os.path.join(model_dir, dirname)
+    tmp_dir = tempfile.mkdtemp(prefix="vopre_unpack_", dir=model_dir)
+    try:
+        extract_dir = os.path.join(tmp_dir, "extracted")
+        os.makedirs(extract_dir, exist_ok=True)
+        with zipfile.ZipFile(zip_path) as zf:
+            for member in zf.namelist():
+                if member.endswith("/") or ".." in member.split("/"):
+                    continue
+                dst = os.path.join(extract_dir, *member.split("/"))
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                with zf.open(member) as src, open(dst, "wb") as out:
+                    shutil.copyfileobj(src, out)
+
+        if item_id == "lyric:tifa":
+            onnx_req = ("config.json", "vocabulary.json", "spectrogram.onnx", "prepare.onnx", "score.onnx", "select.onnx", "model.onnx")
+            pt_req = ("config.yaml", "vocabulary.json", "model.pt")
+            found_onnx = next((d for d, _, fs in os.walk(extract_dir) if all(f in fs for f in onnx_req)), None)
+            if found_onnx:
+                shutil.rmtree(target, ignore_errors=True)
+                shutil.move(found_onnx, target)
+                return
+            found_pt = next((d for d, _, fs in os.walk(extract_dir) if all(f in fs for f in pt_req)), None)
+            if found_pt:
+                from .lyric_vendor.TiFA.torch_export import export_tifa_pt_to_onnx
+
+                onnx_dir = os.path.join(tmp_dir, "onnx_bundle")
+                export_tifa_pt_to_onnx(found_pt, onnx_dir)
+                shutil.rmtree(target, ignore_errors=True)
+                shutil.move(onnx_dir, target)
+                return
+
+        # PinyinASR / RomajiASR: find the folder holding model*.onnx
+        found = next((d for d, _, fs in os.walk(extract_dir) if any(f.endswith(".onnx") for f in fs)), None)
+        if found:
+            shutil.rmtree(target, ignore_errors=True)
+            shutil.move(found, target)
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def is_lyric_models_installed(model_dir: str, language: str) -> bool:
+    """檢查指定語言的輕量 ONNX 歌詞模型是否皆已就緒（必要時自動解壓已下載的 zip）。"""
+    lang = str(language or "ja").strip().lower()
+    needed = ["lyric:tifa", "lyric:pinyin_asr"] if lang == "zh" else ["lyric:tifa", "lyric:romaji_asr", "lyric:kashi_g2p"]
+    for item_id in needed:
+        _ensure_unpacked(model_dir, item_id)
+    return all(_dir_ready(model_dir, item_id) for item_id in needed)
 
 
 def _get_tifa_model(model_dir: str, use_gpu: bool):

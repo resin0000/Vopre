@@ -238,6 +238,7 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
         key_modulations=format_key_modulations(final_mod_segs),
         f0_curve=f0_curve,
         synth_language=getattr(settings.lyric_options, "language", "ja") if getattr(settings.lyric_options, "enabled", False) else "ja",
+        lyric_options=settings.lyric_options,
     )
     if cancel_event.is_set():
         raise PipelineCancelled("export")

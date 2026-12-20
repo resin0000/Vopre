@@ -53,6 +53,17 @@ _SIZE_MB = {
     "game:small": 44,
     "game:medium": 171,
     "game:large": 345,
+    "lyric:tifa": 200,
+    "lyric:pinyin_asr": 168,
+    "lyric:romaji_asr": 168,
+    "lyric:kashi_g2p": 135,
+}
+
+_LYRIC_TIFA_ZIP = "TIFA-1.0.zip"
+_LYRIC_TIFA_URL = "https://github.com/openvpi/TIFA/releases/download/v1.0.0/TIFA-1.0.zip"
+_LYRIC_MODELS = {
+    "zh": ["lyric:tifa", "lyric:pinyin_asr"],
+    "ja": ["lyric:tifa", "lyric:romaji_asr", "lyric:kashi_g2p"],
 }
 
 # The small JSON lists audio-separator reads when it loads a model (see the module docstring)
@@ -112,6 +123,11 @@ def required(
     return list(dict.fromkeys(ids))
 
 
+def lyric_required(language: str | None) -> list[str]:
+    lang = str(language or "ja").strip().lower()
+    return list(_LYRIC_MODELS.get(lang, _LYRIC_MODELS["ja"]))
+
+
 def missing(ids: list[str]) -> list[str]:
     """The ids whose files aren't all in the models folder. Never touches the network."""
     try:
@@ -119,10 +135,14 @@ def missing(ids: list[str]) -> list[str]:
     except ListsNotInstalled:
         # Without UVR's list the exact files are unknown, but audio-separator can't load anything either
         files = None
+    from .lyric_pipeline import is_lyric_item_installed
+
     result = []
     for model_id in ids:
         if model_id.startswith("game:"):
             present = is_game_model_installed(MODEL_DIR, model_id[5:])
+        elif model_id.startswith("lyric:"):
+            present = is_lyric_item_installed(MODEL_DIR, model_id)
         elif files is not None:
             present = all(os.path.isfile(_local(f["path"])) for f in files.get(model_id, [{"path": model_id}]))
         elif model_id == SEPARATOR_LISTS:
@@ -301,10 +321,34 @@ def _build_catalog(allow_network: bool) -> dict:
             )
         ],
     }
+    models["lyric:tifa"] = {
+        "name": "TiFA 1.0",
+        "size_mb": _SIZE_MB["lyric:tifa"],
+        "files": [_file(_LYRIC_TIFA_URL, _LYRIC_TIFA_ZIP)],
+    }
+    models["lyric:pinyin_asr"] = {
+        "name": "PinyinASR",
+        "size_mb": _SIZE_MB["lyric:pinyin_asr"],
+        "files": [_file("https://github.com/Xiantaidu/PinyinASR/releases/download/v1.0.0/model_onnx.zip", "pinyinASR.zip")],
+    }
+    models["lyric:romaji_asr"] = {
+        "name": "RomajiASR",
+        "size_mb": _SIZE_MB["lyric:romaji_asr"],
+        "files": [_file("https://github.com/Xiantaidu/RomajiASR/releases/download/v1.0.0/model_onnx.zip", "romajiASR.zip")],
+    }
+    models["lyric:kashi_g2p"] = {
+        "name": "kashi-g2p (ONNX)",
+        "size_mb": _SIZE_MB["lyric:kashi_g2p"],
+        "files": [
+            _file("https://github.com/Xiantaidu/kashi-g2p/releases/download/v1.1.0/model.onnx", "kashi-g2p-onnx/model.onnx"),
+            _file("https://github.com/Xiantaidu/kashi-g2p/releases/download/v1.1.0/lexicon.txz", "kashi-g2p-onnx/lexicon.txz"),
+        ],
+    }
     return {
         "sep_modes": {mode: [info["stage1"], info["stage2"]] for mode, info in SEP_MODES.items()},
         "dereverb_tiers": {tier: dict(models) for tier, models in DEREVERB_TIERS.items()},
         "game_sizes": {size: [f"game:{size}"] for size in GAME_MODEL_VARIANTS},
+        "lyric_models": {k: list(v) for k, v in _LYRIC_MODELS.items()},
         "shared": _shared(),
         "models": models,
         "separators": separators,

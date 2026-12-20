@@ -1021,6 +1021,66 @@ impl JobView {
             )
     }
 
+    pub(super) fn render_lyrics(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let busy = self.is_busy();
+        let o = &self.options;
+        let lang_group = ButtonGroup::new("lyric-lang")
+            .small()
+            .w_full()
+            .disabled(busy)
+            .children(LyricLanguage::ALL.into_iter().map(|lang| {
+                let (id, label) = match lang {
+                    LyricLanguage::Ja => ("lyric-ja", t!("job.lyric.ja")),
+                    LyricLanguage::Zh => ("lyric-zh", t!("job.lyric.zh")),
+                };
+                segment(id, label, lang == o.lyric_language)
+            }))
+            .on_click(cx.listener(|this, picked: &Vec<usize>, _, cx| {
+                if let Some(lang) = picked.first().and_then(|ix| LyricLanguage::ALL.get(*ix)) {
+                    let lang = *lang;
+                    this.update_options(cx, |o| o.lyric_language = lang);
+                }
+            }));
+
+        v_flex()
+            .gap_3()
+            .child(section_title(t!("job.lyric.title")))
+            .child(
+                Switch::new("lyric-enabled")
+                    .label(t!("job.lyric.enable").into_owned())
+                    .checked(o.lyric_enabled)
+                    .disabled(busy)
+                    .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                        let checked = *checked;
+                        this.update_options(cx, |o| o.lyric_enabled = checked);
+                    })),
+            )
+            .when(o.lyric_enabled, |el| {
+                el.child(lang_group)
+                    .child(
+                        Checkbox::new("lyric-romanization")
+                            .label(t!("job.lyric.romanization").into_owned())
+                            .checked(o.lyric_romanization)
+                            .disabled(busy)
+                            .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                                let checked = *checked;
+                                this.update_options(cx, |o| o.lyric_romanization = checked);
+                            })),
+                    )
+                    .child(
+                        Textarea::new(&self.lyric_text)
+                            .small()
+                            .disabled(busy)
+                            .aria_label(t!("job.lyric.title")),
+                    )
+                    .child(
+                        Label::new(t!("job.lyric.hint"))
+                            .text_xs()
+                            .text_color(crate::theme::secondary_text(cx)),
+                    )
+            })
+    }
+
     pub(super) fn render_export(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let busy = self.is_busy();
         let o = &self.options;
@@ -1258,6 +1318,7 @@ impl JobView {
                     .child(self.render_source(cx))
                     .child(self.render_separation(cx))
                     .child(self.render_midi(cx))
+                    .child(self.render_lyrics(cx))
                     .child(self.render_export(cx)),
             )
             .child(self.render_start(cx))

@@ -122,6 +122,10 @@ info.file.musicxml:
   zh-TW: "MusicXML 樂譜檔"
   en: "MusicXML score"
   ja: "MusicXML 楽譜"
+info.file.lyrics_txt:
+  zh-TW: "逐行歌詞檔"
+  en: "Lyrics text"
+  ja: "歌詞テキスト"
 info.key_modulations:
   zh-TW: "偵測到轉調區段：{value}"
   en: "Detected key changes: {value}"

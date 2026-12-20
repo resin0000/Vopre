@@ -12,7 +12,7 @@ use gpui_kit::component::{
     button::{Button, ButtonGroup, ButtonVariants as _},
     checkbox::Checkbox,
     h_flex,
-    input::{Input, InputEvent, InputState, NumberInput},
+    input::{Input, InputEvent, InputState, NumberInput, Textarea, TextareaState},
     kbd::Kbd,
     label::Label,
     progress::Progress,
@@ -32,7 +32,8 @@ use gpui_kit::*;
 use rust_i18n::t;
 use vopre_env::CancelToken;
 use vopre_protocol::{
-    Empty, GameSize, JobProgress, JobResult, JobRun, JobRunParams, Language, MidiSettings,
+    Empty, GameSize, JobProgress, JobResult, JobRun, JobRunParams, Language, LyricLanguage,
+    LyricSettings, MidiSettings,
     ModelsMissing, QuantizeGrid, QuantizeMode, SepMode, SepStep, Song, SongsList, Source, Stage,
     error_code,
 };
@@ -83,6 +84,7 @@ enum PresetDialog {
 enum ModelRole {
     Step(SepStep),
     Transcription,
+    Lyric,
     /// Beat detection and audio-separator's lists: every job needs them.
     Shared,
 }
@@ -94,6 +96,7 @@ impl ModelRole {
             Self::Step(SepStep::Karaoke) => t!("job.models.role.karaoke"),
             Self::Step(SepStep::Dereverb) => t!("job.models.role.dereverb"),
             Self::Transcription => t!("job.models.role.transcription"),
+            Self::Lyric => t!("job.models.role.lyric"),
             Self::Shared => t!("job.models.role.shared"),
         }
         .into_owned()
@@ -174,6 +177,7 @@ pub struct JobView {
     songs: Songs,
     song_select: Entity<SelectState<Vec<SharedString>>>,
     bpm: Entity<InputState>,
+    lyric_text: Entity<TextareaState>,
     voices: Entity<SliderState>,
     quantize: Entity<SliderState>,
     /// Shown under the source when Start was pressed without a usable one.

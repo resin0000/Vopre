@@ -51,6 +51,7 @@ fn job(song: PathBuf) -> JobRunParams {
         midi: MidiSettings::default(),
         inst_file: None,
         output_dir: None,
+        lyric: None,
     }
 }
 
