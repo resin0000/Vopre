@@ -16,6 +16,7 @@ use super::*;
             sep_modes: BTreeMap::new(),
             dereverb_tiers: BTreeMap::new(),
             game_sizes: BTreeMap::new(),
+            lyric_models: BTreeMap::new(),
             shared: Vec::new(),
             separators: BTreeMap::new(),
             models: files

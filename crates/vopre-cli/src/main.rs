@@ -1016,6 +1016,7 @@ mod tests {
                 BTreeMap::from([("heavy".to_owned(), "r.pth".to_owned())]),
             )]),
             game_sizes: BTreeMap::new(),
+            lyric_models: BTreeMap::new(),
             shared: Vec::new(),
             models: BTreeMap::new(),
             separators: [
