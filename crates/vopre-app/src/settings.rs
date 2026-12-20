@@ -69,8 +69,8 @@ impl From<Tier> for SepMode {
 #[serde(rename_all = "snake_case")]
 pub enum DereverbLevel {
     Off,
-    #[default]
     Balanced,
+    #[default]
     Heavy,
 }
 
@@ -231,7 +231,7 @@ impl Default for JobOptions {
         Self {
             method: SepMethod::Auto,
             tier: Tier::Balanced,
-            dereverb_level: DereverbLevel::Balanced,
+            dereverb_level: DereverbLevel::Heavy,
             manual: ManualSep::default(),
             preset: None,
             presets: Vec::new(),
@@ -544,7 +544,7 @@ mod tests {
         assert_eq!(s, Settings::default());
         assert_eq!(s.job.method, SepMethod::Auto);
         assert_eq!(s.job.tier, Tier::Balanced);
-        assert_eq!(s.job.dereverb_level, DereverbLevel::Balanced);
+        assert_eq!(s.job.dereverb_level, DereverbLevel::Heavy);
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -615,7 +615,7 @@ mod tests {
         assert_eq!(s.job.method, SepMethod::Auto);
         assert_eq!(s.job.tier, Tier::Quality);
         assert_eq!(s.job.game(), GameChoice::Large);
-        assert_eq!(s.job.dereverb_level, DereverbLevel::Balanced);
+        assert_eq!(s.job.dereverb_level, DereverbLevel::Heavy);
         assert!(!s.job.reuse_stems);
         assert_eq!(s.job.sep_vocals, None);
     }
@@ -669,7 +669,7 @@ mod tests {
         assert_eq!(job.sep_model(&catalog, SepStep::Vocals), Some("ft.onnx"));
         assert_eq!(
             job.dereverb_request(&catalog),
-            Some(Some("mbr-light.ckpt".into()))
+            Some(Some("mbr.ckpt".into()))
         );
         assert_eq!(job.game(), GameChoice::Medium);
         job.tier = Tier::Fast;
