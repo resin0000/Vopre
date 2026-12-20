@@ -55,6 +55,9 @@ def export_lyrics_txt(out_txt_path, reference_lyrics, language="ja", include_rom
             ref = build_reference(stripped, language, kashi_model_dir=kashi_dir)
             if ref.phonetic:
                 out_lines.append(" ".join(ref.phonetic))
+            out_lines.append("")
+        while out_lines and out_lines[-1] == "":
+            out_lines.pop()
     else:
         out_lines = [line.strip() for line in text.split("\n")]
     with open(out_txt_path, "w", encoding="utf-8") as f:
