@@ -196,7 +196,7 @@ impl JobView {
         let method = self.options.method;
         let selector = ButtonGroup::new("sep-method")
             .small()
-            .w(rems(10.))
+            .w_full()
             .disabled(busy)
             .child(segment(
                 "sep-method-auto",
