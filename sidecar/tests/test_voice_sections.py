@@ -59,6 +59,44 @@ class SectionVoicesTest(unittest.TestCase):
         ]
         self.assertEqual(mt.estimate_backing_voice_count(verse + chorus, [(0.0, 70.0)]), 3)
 
+    def test_chord_turnaround_does_not_split_onto_idle_voice(self):
+        # 雙音和聲折返 (73,69)->(69,66) 即使第 3 軌閒置可用，也不應為了接 69->69 而拆成 3 軌
+        notes = []
+        pattern = [(69, 66), (71, 68), (73, 69)]
+        for bar in range(4):
+            for step, (hi, lo) in enumerate(pattern):
+                t = (bar * 3 + step) * 0.4
+                notes.append(pretty_midi.Note(90, hi, t, t + 0.35))
+                notes.append(pretty_midi.Note(90, lo, t, t + 0.35))
+        voices = mt.assign_notes_to_voices(notes, 3)
+        used = [len(v) for v in voices if v]
+        self.assertEqual(len(used), 2)
+        self.assertEqual(sorted(used), [12, 12])
+
+    def test_section_boundary_keeps_active_voice(self):
+        # 4 秒分段從 3 部縮成 2 部時，正在連唱的高聲部不該在邊界被踢進別軌
+        notes = []
+        for i in range(10):
+            t = i * 0.4
+            notes.append(pretty_midi.Note(90, 74 if i % 2 == 0 else 73, t, t + 0.35))
+            notes.append(pretty_midi.Note(90, 66, t, t + 0.35))
+            if i < 5:
+                notes.append(pretty_midi.Note(90, 61, t, t + 0.35))
+        counts = [(0.0, 2.0, 3), (2.0, 4.2, 2)]
+        voices = mt.assign_notes_to_voices(notes, 3, section_counts=counts)
+        self.assertEqual(len(voices[0]), 10)
+
+    def test_chord_safe_locks_preserve_order(self):
+        from vopre_sidecar.voice_assign import _build_chord_safe_locks
+
+        g1_hi = pretty_midi.Note(90, 73, 0.0, 0.35)
+        g1_lo = pretty_midi.Note(90, 69, 0.0, 0.35)
+        g2_hi = pretty_midi.Note(90, 69, 0.4, 0.75)
+        g2_lo = pretty_midi.Note(90, 66, 0.4, 0.75)
+        locks = _build_chord_safe_locks([g1_hi, g1_lo, g2_hi, g2_lo])
+        self.assertIs(locks[id(g2_hi)], g1_hi)
+        self.assertIs(locks[id(g2_lo)], g1_lo)
+
 
 if __name__ == "__main__":
     unittest.main()
