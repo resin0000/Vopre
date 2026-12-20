@@ -25,6 +25,8 @@ dependencies = [
     "swift-f0",
     "beat_this",
     "basic-pitch",
+    # Harmony transcription (default engine; Apache-2.0). Weights come from the models folder, never the Hub.
+    "dettato>=2.0.1",
     "audio-separator",
     # ONNX Runtime: the GPU build also runs on the CPU, so Windows and Linux always use it.
     # The plain `onnxruntime` package is removed below so the two never overwrite each other.

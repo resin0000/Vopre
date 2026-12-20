@@ -31,7 +31,8 @@ import shutil
 import tempfile
 import threading
 
-from .config import BEAT_THIS_CHECKPOINT, DEREVERB_TIERS, MODEL_DIR, SEP_MODES
+from . import backing_dettato
+from .config import BACKING_ENGINE, BEAT_THIS_CHECKPOINT, DEREVERB_TIERS, MODEL_DIR, SEP_MODES
 from .game_engine import GAME_MODEL_VARIANTS, game_zip_name, is_game_model_installed
 
 STEP_VOCALS = "vocals"  # step 1: song → vocals + instrumental
@@ -50,6 +51,7 @@ _SIZE_MB = {
     "dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt": 871,
     "dereverb_mel_band_roformer_less_aggressive_anvuew_sdr_18.8050.ckpt": 871,
     "beat_this": 77,
+    backing_dettato.DETTATO_MODEL_ID: 82,
     "game:small": 44,
     "game:medium": 171,
     "game:large": 345,
@@ -143,6 +145,8 @@ def missing(ids: list[str]) -> list[str]:
             present = is_game_model_installed(MODEL_DIR, model_id[5:])
         elif model_id.startswith("lyric:"):
             present = is_lyric_item_installed(MODEL_DIR, model_id)
+        elif model_id == backing_dettato.DETTATO_MODEL_ID:
+            present = backing_dettato.is_installed(MODEL_DIR)
         elif files is not None:
             present = all(os.path.isfile(_local(f["path"])) for f in files.get(model_id, [{"path": model_id}]))
         elif model_id == SEPARATOR_LISTS:
@@ -158,7 +162,10 @@ def missing(ids: list[str]) -> list[str]:
 
 # ---------------------------------------------------------------------------
 def _shared() -> list[str]:
-    return [SEPARATOR_LISTS, "beat_this"]
+    ids = [SEPARATOR_LISTS, "beat_this"]
+    if BACKING_ENGINE == "dettato":
+        ids.append(backing_dettato.DETTATO_MODEL_ID)  # 和聲轉譜引擎（預設）；舊的 Basic Pitch 隨 pip 套件附帶，不用下載
+    return ids
 
 
 def _local(rel_path: str) -> str:
@@ -320,6 +327,11 @@ def _build_catalog(allow_network: bool) -> dict:
                 _BEAT_THIS_SHA256,
             )
         ],
+    }
+    models[backing_dettato.DETTATO_MODEL_ID] = {
+        "name": "Dettato (harmony transcription)",
+        "size_mb": _SIZE_MB[backing_dettato.DETTATO_MODEL_ID],
+        "files": backing_dettato.catalog_files(),
     }
     models["lyric:tifa"] = {
         "name": "TiFA 1.0",

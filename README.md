@@ -29,7 +29,7 @@ A native desktop tool for **vocal stem separation and vocal MIDI transcription**
   - Switch between **Auto** presets and **Manual** per-step model selection (vocals/instrumental, lead/harmony, optional de-reverb for MIDI only), with save/rename/delete preset support.
   - Missing models display download sizes up front and can be cancelled or retried.
 - **Vocal MIDI & quantization**:
-  - Lead vocal transcription via [GAME](https://github.com/openvpi/GAME); harmony transcription via Basic Pitch with beam-search multi-voice splitting.
+  - Lead vocal transcription via [GAME](https://github.com/openvpi/GAME); harmony transcription via [Dettato](https://github.com/kobimusic/dettato) (notes Basic Pitch alone would miss are added back after a quality check) with beam-search multi-voice splitting.
   - Key-change tracking and timing quantization (**off by default**; `0.3` recommended when enabled).
 - **DAW exports**:
   - `.dawproject`: Bitwig Studio, Studio One, Cubase 14+

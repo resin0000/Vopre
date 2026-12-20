@@ -1,9 +1,11 @@
 """
 人聲轉 MIDI 引擎（輸入都是「已補前置空白」的去混響人聲，時間軸與輸出分軌一致）：
 - 主唱：70 Hz 高通 + 穩健音量正規化 -> GAME ONNX -> vocal_postproc 精煉
-- 和聲：Basic Pitch 多音辨識 -> 過濾（無聲段、泛音假音、主唱漏音）
-        -> 分段估計聲部數 -> 依音高順序拆成 1~4 軌
+- 和聲：Dettato 多音辨識（骨架）-> 過濾（無聲段、泛音假音、主唱漏音）
+        -> 分段估計聲部數 -> 依音高順序拆成 1~4 軌 -> Basic Pitch 獨有且通過把關的音補進聲部
+        （config.BACKING_ENGINE = "basic_pitch" 時退回只用 Basic Pitch 的舊流程）
 """
+import logging
 import math
 import os
 import shutil
@@ -17,6 +19,7 @@ import soundfile as sf
 from basic_pitch.inference import predict as bp_predict
 from scipy.signal import butter, sosfiltfilt
 
+from . import backing_dettato
 from .backing_filter import (
     REMOVE_MAIN_BLEED,
     _backing_is_wider_than_main,
@@ -30,7 +33,7 @@ from .backing_filter import (
     _segment_rms,
     _stereo_width,
 )
-from .config import BP_MODEL_PATH, MODEL_DIR, clear_memory
+from .config import BACKING_ENGINE, BP_MODEL_PATH, MODEL_DIR, clear_memory
 from .device_utils import resolve_onnx_providers
 from .game_engine import DEFAULT_GAME_MODEL_SIZE, GameExtractor, normalize_game_size
 from .vocal_postproc import VocalNote, apply_quantization, note_in_intervals, refine_main_vocal_notes
@@ -48,6 +51,7 @@ from .voice_assign import (
 )
 
 ANALYSIS_SR = 16000
+logger = logging.getLogger(__name__)
 
 
 # ===========================================================================
@@ -345,6 +349,13 @@ def _run_basic_pitch_notes(cleaned_wav, active_intervals, midi_tempo, min_durati
     return notes
 
 
+def _is_ghost_candidate(cand, nearby):
+    """補音候補是不是泛音／次諧波鬼音：和附近骨架音放在一起，被現成的鬼音過濾器刪掉就是。"""
+    probe = pretty_midi.Note(max(35, min(127, cand.velocity)), cand.pitch, cand.start, cand.end)
+    around = [pretty_midi.Note(m.velocity, m.pitch, m.start, m.end) for m in nearby]
+    return not any(n is probe for n in _filter_harmonic_ghosts([*around, probe]))
+
+
 def transcribe_backing_vocal(
     audio_path,
     out_mid_path,
@@ -372,22 +383,42 @@ def transcribe_backing_vocal(
             _write_midi([], out_mid_path, midi_tempo)
             return 0
 
-        # 1. Basic Pitch 多音辨識（有明顯左右分軌的和聲改為 L/R 分開辨識再合併，避免互相遮蓋）
+        # 1. 多音辨識（有明顯左右分軌的和聲改為 L/R 分開辨識再合併，避免互相遮蓋）。
+        #    預設引擎 Dettato 的音是骨架；Basic Pitch 的音另外辨識一份，只當事後補音的候補。
         active_intervals = get_active_backing_intervals(cleaned_wav, pad_sec=0.08)
         stereo_width = _stereo_width(audio_path, active_intervals)
         use_stereo = stereo_width is not None and stereo_width >= STEREO_SPLIT_MIN_WIDTH
+        input_wavs = [cleaned_wav]
         if use_stereo:
             y_st, sr_st = sf.read(audio_path, dtype="float32", always_2d=True)
-            notes = []
+            input_wavs = []
             for ch in (0, 1):
                 ch_raw = os.path.join(work_dir, f"backing_ch{ch}.wav")
                 ch_clean = os.path.join(work_dir, f"backing_ch{ch}_clean.wav")
                 sf.write(ch_raw, y_st[:, ch], sr_st, subtype="FLOAT")
                 if preprocess_vocal_for_midi(ch_raw, ch_clean):
-                    notes.extend(_run_basic_pitch_notes(ch_clean, active_intervals, midi_tempo, min_duration_sec, use_gpu=use_gpu))
-            notes = _merge_duplicate_notes(notes)
+                    input_wavs.append(ch_clean)
+
+        def detect_all(detect):
+            notes = [n for wav in input_wavs for n in detect(wav)]
+            return _merge_duplicate_notes(notes) if use_stereo else notes
+
+        def basic_pitch(wav):
+            return _run_basic_pitch_notes(wav, active_intervals, midi_tempo, min_duration_sec, use_gpu=use_gpu)
+
+        use_dettato = BACKING_ENGINE == "dettato"
+        bp_candidates = []
+        if use_dettato:
+            if not backing_dettato.is_installed(MODEL_DIR):
+                raise RuntimeError("Dettato 權重未安裝（models 資料夾缺 dettato/）；請先下載模型，或設 VOPRE_BACKING_ENGINE=basic_pitch")
+            notes = detect_all(
+                lambda wav: backing_dettato.detect_notes(
+                    wav, active_intervals, MODEL_DIR, use_gpu=use_gpu, min_duration_sec=min_duration_sec
+                )
+            )
+            bp_candidates = _filter_semitone_clashes(_filter_harmonic_ghosts(detect_all(basic_pitch)))
         else:
-            notes = _run_basic_pitch_notes(cleaned_wav, active_intervals, midi_tempo, min_duration_sec, use_gpu=use_gpu)
+            notes = detect_all(basic_pitch)
 
         # 2. 過濾：泛音／次諧波假音、±1 半音抖音殘影、主唱漏音、調外極弱雜音
         notes = _filter_harmonic_ghosts(notes)
@@ -421,11 +452,17 @@ def transcribe_backing_vocal(
             estimate_section_voice_counts(notes, _merge_into_sections(active_intervals), num_voices)
             if auto_voices and num_voices > 1 else None
         )
+        voices = assign_notes_to_voices(
+            notes, num_voices, note_pans=note_pans, use_pan=bool(stereo_wide or use_stereo), section_counts=section_counts
+        )
+        if use_dettato and bp_candidates:
+            # 骨架分好聲部後，Basic Pitch 獨有、音檔確有能量、放得進聲部的音才補進去（骨架的音不動）
+            voices, fill_stats = backing_dettato.fill_in_voices(
+                voices, bp_candidates, backing_dettato.note_support(cleaned_wav, bp_candidates), _is_ghost_candidate
+            )
+            logger.info("backing fill-in: %s", fill_stats)
         tracks = []
-        for idx, voice_notes in enumerate(
-            assign_notes_to_voices(notes, num_voices, note_pans=note_pans, use_pan=bool(stereo_wide or use_stereo),
-                                   section_counts=section_counts)
-        ):
+        for idx, voice_notes in enumerate(voices):
             ordered_voice = sorted(voice_notes, key=lambda n: n.start)
             if quantize_strength and quantize_strength > 0 and midi_tempo and ordered_voice:
                 q_tuples = apply_quantization(

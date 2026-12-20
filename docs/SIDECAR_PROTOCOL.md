@@ -134,7 +134,7 @@ the models folder, then calls `job.run`.
                 "heavy": "dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt"},
    "quality": {"balanced": "…", "heavy": "…"}},
  "game_sizes": {"small": ["game:small"], "medium": ["game:medium"], "large": ["game:large"]},
- "shared": ["audio-separator:lists", "beat_this"],
+ "shared": ["audio-separator:lists", "beat_this", "dettato"],
  "models": {
    "Kim_Vocal_2.onnx": {"name": "Kim Vocal 2", "size_mb": 67, "files": [
      {"url": "https://github.com/nomadkaraoke/python-audio-separator/releases/download/model-configs/Kim_Vocal_2.onnx",

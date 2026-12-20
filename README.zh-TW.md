@@ -29,7 +29,7 @@
   - 提供「自動」（效率／平衡／品質）與「手動」模式，可逐一指定第 1 步（人聲／伴奏）、第 2 步（主唱／和聲）、第 3 步（去混響，僅供轉 MIDI 使用），並支援儲存、改名與刪除預設集。
   - 缺少的模型會自動顯示需下載大小，可隨時取消與重試。
 - **人聲 MIDI 轉譜與智慧量化**：
-  - 主唱使用 [GAME](https://github.com/openvpi/GAME)（支援標準／精細／最精細），和聲使用 Basic Pitch 並透過束搜尋自動估計與拆分聲部。
+  - 主唱使用 [GAME](https://github.com/openvpi/GAME)（支援標準／精細／最精細），和聲使用 [Dettato](https://github.com/kobimusic/dettato)（Basic Pitch 獨有、通過把關的音再補回去）並透過束搜尋自動估計與拆分聲部。
   - 內建轉調追蹤與節奏對齊（**預設關閉**，如需對齊建議強度為 `0.3`）。
 - **DAW 專案匯出**：
   - `.dawproject`：支援 Bitwig Studio、Studio One、Cubase 14+

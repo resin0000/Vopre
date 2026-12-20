@@ -174,6 +174,13 @@ def get_basic_pitch_onnx_path():
 
 BP_MODEL_PATH = get_basic_pitch_onnx_path()
 
+# 和聲音符偵測引擎："dettato"（預設：Dettato 當骨架，Basic Pitch 補音）或 "basic_pitch"（舊版，只用 Basic Pitch）。
+# 沒有對應的設定介面；除錯或比較時用環境變數 VOPRE_BACKING_ENGINE 切換。
+BACKING_ENGINES = ("dettato", "basic_pitch")
+BACKING_ENGINE = (os.environ.get("VOPRE_BACKING_ENGINE") or "dettato").strip().lower()
+if BACKING_ENGINE not in BACKING_ENGINES:
+    BACKING_ENGINE = "dettato"
+
 
 def clear_memory():
     gc.collect()

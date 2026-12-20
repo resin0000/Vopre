@@ -51,7 +51,7 @@ def _install(catalog, model_ids, root):
 
 def test_catalog_shape(models_dir):
     cat = models.catalog()
-    assert set(cat) == {"sep_modes", "dereverb_tiers", "game_sizes", "shared", "models", "separators"}
+    assert set(cat) == {"sep_modes", "dereverb_tiers", "game_sizes", "lyric_models", "shared", "models", "separators"}
     assert set(cat["sep_modes"]) == {"fast", "balanced", "quality"}
     assert set(cat["dereverb_tiers"]) == {"fast", "balanced", "quality"}
     assert all(set(tier) == {"balanced", "heavy"} for tier in cat["dereverb_tiers"].values())
@@ -59,6 +59,7 @@ def test_catalog_shape(models_dir):
     assert set(cat["game_sizes"]) == {"small", "medium", "large"}
     referenced = {i for ids in [*cat["sep_modes"].values(), *cat["game_sizes"].values(), cat["shared"]] for i in ids}
     referenced |= dereverb
+    referenced |= {m for ids in cat["lyric_models"].values() for m in ids}
     assert referenced | set(cat["separators"]) == set(cat["models"])
     assert {"Kim_Vocal_2.onnx", "game:small", "beat_this", config.DEREVERB_MODEL_NAME} <= referenced
     # De-reverb is optional: its models are presets, never "shared"
@@ -314,6 +315,36 @@ def test_missing_and_installed(models_dir):
     assert models.missing(need) == []
     assert models.missing(models.required("quality", "large")) == [*cat["sep_modes"]["quality"], "game:large"]
     assert models.required(None, "small") == ["game:small", *cat["shared"]]
+
+
+def test_dettato_is_a_pinned_shared_model(models_dir):
+    cat = models.catalog()
+    assert "dettato" in cat["shared"] and "dettato" in models.required(None, "small")
+    files = cat["models"]["dettato"]["files"]
+    assert sorted(f["path"] for f in files) == [
+        "dettato/dettato-evidence/config.json",
+        "dettato/dettato-evidence/model.safetensors",
+        "dettato/dettato/config.json",
+        "dettato/dettato/model.safetensors",
+    ]
+    # Fixed to a Hugging Face commit, and every file has its size and hash for the app to verify
+    assert all(re.search(r"/resolve/[0-9a-f]{40}/", f["url"]) and f["size"] and f["sha256"] for f in files)
+    assert cat["models"]["dettato"]["size_mb"] * 1024 * 1024 >= sum(f["size"] for f in files)
+
+
+def test_dettato_install_check(models_dir):
+    cat = models.catalog()
+    assert models.missing(["dettato"]) == ["dettato"]
+    files = cat["models"]["dettato"]["files"]
+    for f in files[:-1]:  # one file short: still missing
+        path = models_dir / f["path"]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x")
+    assert models.missing(["dettato"]) == ["dettato"]
+    path = models_dir / files[-1]["path"]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"x")
+    assert models.missing(["dettato"]) == []
 
 
 def test_missing_without_uvr_list_never_fetches(models_dir):
