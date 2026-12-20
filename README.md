@@ -96,7 +96,7 @@ Each song is saved in `outputs\<song name>\`:
 | `04_Main_Vocal.mid` | Lead vocal MIDI (vocals only, no instruments) |
 | `05_Backing_Vocal.mid` | Harmony MIDI, one track per part (`Backing_Voice_1` is the highest) |
 | `06_Song_Info.txt` | BPM, key and other details |
-| `<song>.dawproject` / `.rpp` / `07_Score_Melody.musicxml` | The export formats you ticked |
+| `<song>.dawproject` / `.rpp` / `07_Score_Melody.musicxml` | The export formats you ticked (`.dawproject`: Bitwig, Studio One, Cubase 14+; for Logic, Ableton, FL Studio drag the stems and MIDI in at 0:00) |
 | `<song>_CoverPack.zip` | Everything above except the `.dawproject` (it already contains the stems) |
 
 All WAV and MIDI files start with the same short silence (less than one bar), so the first downbeat lands on a bar line. Place every file at 0:00 in your DAW.
