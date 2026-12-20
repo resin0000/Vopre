@@ -10,8 +10,18 @@ from .vocal_postproc import scale_at_time
 
 ANALYSIS_SR = 16000
 
-# 實測：移除疑似主唱漏音會連真正的和聲一起刪掉（LET ME BATTLE 召回 19→26 %），預設關閉
-REMOVE_MAIN_BLEED = False
+# 使用主唱／和聲特定音高的 CQT 振幅比 + 樂句中位數保護過濾主唱漏音
+REMOVE_MAIN_BLEED = True
+
+BLEED_CQT_SR = 22050
+BLEED_CQT_HOP = 512
+BLEED_CQT_FMIN_MIDI = 24
+BLEED_CQT_N_NOTES = 72
+BLEED_CQT_BINS_PER_SEMITONE = 3
+BLEED_RATIO_HARD_UNISON = 0.12
+BLEED_RATIO_PHRASE_UNISON = 0.20
+BLEED_PHRASE_WINDOW_SEC = 2.0
+BLEED_RATIO_SEMITONE = 0.14
 
 _POLY_HARMONICS = (12, 19, 24, 28, 31, 36)  # 估聲部數時排除的上方泛音半音差
 _POLY_HARM_VEL_RATIO = 0.60                  # 泛音力度低於基音此比例才不計入獨立聲部
@@ -109,41 +119,98 @@ def _filter_out_of_scale_weak_notes(notes, scale_pitch_classes, scale_segments=N
     return kept
 
 
-def _remove_main_vocal_bleed(notes, main_notes, backing_wav, main_wav):
-    """
-    剔除主唱漏音：
-    - 與主唱同時、同音高且和聲軌能量 < 主唱 0.35 倍 → 主唱漏音
-    - 與主唱同時、差 1 半音（滑音／抖音漏音）、短於 0.35s 且和聲軌能量 < 主唱 0.22 倍 → 主唱漏音
-    夠大聲的同音（真的有人在疊唱）會保留。
-    """
-    if not main_notes or not os.path.exists(main_wav):
-        return notes
-    y_b, _ = librosa.load(backing_wav, sr=ANALYSIS_SR, mono=True)
-    y_m, _ = librosa.load(main_wav, sr=ANALYSIS_SR, mono=True)
+def _bleed_cqt_pair(backing_wav, main_wav):
+    """計算和聲軌與主唱軌未正規化音檔的每半音 CQT 振幅，供主候補音與補音候補共用。"""
+    def _semitone_cqt(wav_path):
+        y, _ = librosa.load(wav_path, sr=BLEED_CQT_SR, mono=True)
+        if not len(y):
+            return np.zeros((BLEED_CQT_N_NOTES, 1), dtype=np.float32)
+        cqt = np.abs(
+            librosa.cqt(
+                y,
+                sr=BLEED_CQT_SR,
+                hop_length=BLEED_CQT_HOP,
+                fmin=float(librosa.midi_to_hz(BLEED_CQT_FMIN_MIDI)),
+                n_bins=BLEED_CQT_N_NOTES * BLEED_CQT_BINS_PER_SEMITONE,
+                bins_per_octave=12 * BLEED_CQT_BINS_PER_SEMITONE,
+            )
+        )
+        return cqt.reshape(BLEED_CQT_N_NOTES, BLEED_CQT_BINS_PER_SEMITONE, -1).max(axis=1)
 
-    kept = []
-    for n in notes:
-        dur = n.end - n.start
-        is_bleed = False
+    return _semitone_cqt(backing_wav), _semitone_cqt(main_wav)
+
+
+def _cqt_pitch_amp(cqt, pitch, start_t, end_t):
+    midi_idx = int(pitch) - BLEED_CQT_FMIN_MIDI
+    if not (0 <= midi_idx < cqt.shape[0]) or cqt.shape[1] == 0:
+        return 0.0
+    n_frames = cqt.shape[1]
+    f0 = max(0, min(n_frames - 1, int(start_t * BLEED_CQT_SR / BLEED_CQT_HOP)))
+    f1 = max(f0 + 1, min(n_frames, int(np.ceil(end_t * BLEED_CQT_SR / BLEED_CQT_HOP))))
+    return float(np.mean(cqt[midi_idx, f0:f1]))
+
+
+def _remove_main_vocal_bleed(notes, main_notes, backing_wav, main_wav, cqt_pair=None):
+    """
+    以特定音高的 CQT 振幅比剔除主唱漏音（不受同時發聲的真和聲總音量干擾）：
+    - 與主唱同時、同音高且重疊 >= 65%：
+      - 和聲 / 主唱振幅比 < 0.12 → 確定是主唱漏音
+      - 0.12 <= 振幅比 < 0.20（灰色地帶）→ 若前後 ±2.0 秒內同音重疊音符的中位數也 < 0.20，視為漏音；否則保留真實雙軌齊唱
+    - 與主唱同時、差 1 半音（滑音／抖音殘影）、短於 0.40s、重疊 >= 70% 且振幅比 < 0.14 → 主唱漏音
+    """
+    if not notes or not main_notes:
+        return notes
+    if cqt_pair is None:
+        if not backing_wav or not os.path.exists(backing_wav) or not main_wav or not os.path.exists(main_wav):
+            return notes
+        cqt_b, cqt_m = _bleed_cqt_pair(backing_wav, main_wav)
+    else:
+        cqt_b, cqt_m = cqt_pair
+
+    unison_ratios = {}
+    semitone_bleed = set()
+    mid_times = [(n.start + n.end) * 0.5 for n in notes]
+
+    for idx, n in enumerate(notes):
+        dur = max(n.end - n.start, 1e-4)
         for m in main_notes:
             if m.start >= n.end:
                 break
+            if m.end <= n.start:
+                continue
             pitch_diff = abs(m.pitch - n.pitch)
             if pitch_diff > 1:
                 continue
             overlap = min(n.end, m.end) - max(n.start, m.start)
-            if pitch_diff == 0 and overlap >= 0.7 * dur:
-                s, e = max(n.start, m.start), min(n.end, m.end)
-                if _segment_rms(y_b, ANALYSIS_SR, s, e) < 0.35 * _segment_rms(y_m, ANALYSIS_SR, s, e):
-                    is_bleed = True
+            s, e = max(n.start, m.start), min(n.end, m.end)
+            if pitch_diff == 0 and overlap >= 0.65 * dur:
+                em = _cqt_pitch_amp(cqt_m, m.pitch, s, e)
+                if em > 1e-5:
+                    unison_ratios[idx] = _cqt_pitch_amp(cqt_b, n.pitch, s, e) / em
                     break
-            elif pitch_diff == 1 and dur < 0.35 and overlap >= 0.75 * dur:
-                s, e = max(n.start, m.start), min(n.end, m.end)
-                if _segment_rms(y_b, ANALYSIS_SR, s, e) < 0.22 * _segment_rms(y_m, ANALYSIS_SR, s, e):
-                    is_bleed = True
+            elif pitch_diff == 1 and dur < 0.40 and overlap >= 0.70 * dur:
+                em = _cqt_pitch_amp(cqt_m, m.pitch, s, e)
+                if em > 1e-5 and (_cqt_pitch_amp(cqt_b, n.pitch, s, e) / em) < BLEED_RATIO_SEMITONE:
+                    semitone_bleed.add(idx)
                     break
-        if not is_bleed:
-            kept.append(n)
+
+    kept = []
+    for idx, n in enumerate(notes):
+        if idx in semitone_bleed:
+            continue
+        ratio = unison_ratios.get(idx)
+        if ratio is not None:
+            if ratio < BLEED_RATIO_HARD_UNISON:
+                continue
+            if ratio < BLEED_RATIO_PHRASE_UNISON:
+                t_i = mid_times[idx]
+                local_ratios = [
+                    r for j, r in unison_ratios.items()
+                    if abs(mid_times[j] - t_i) <= BLEED_PHRASE_WINDOW_SEC
+                ]
+                if float(np.median(local_ratios)) < BLEED_RATIO_PHRASE_UNISON:
+                    continue
+        kept.append(n)
     return kept
 
 

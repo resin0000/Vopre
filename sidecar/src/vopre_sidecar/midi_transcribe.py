@@ -22,6 +22,7 @@ from scipy.signal import butter, sosfiltfilt
 from . import backing_dettato
 from .backing_filter import (
     REMOVE_MAIN_BLEED,
+    _bleed_cqt_pair,
     _backing_is_wider_than_main,
     _clean_polyphony_grid,
     _filter_harmonic_ghosts,
@@ -435,8 +436,16 @@ def transcribe_backing_vocal(
                 (n for inst in pretty_midi.PrettyMIDI(main_mid_path).instruments for n in inst.notes),
                 key=lambda n: n.start,
             )
-        if main_audio_path and REMOVE_MAIN_BLEED:
-            notes = _remove_main_vocal_bleed(notes, main_notes, audio_path, main_audio_path)
+        if main_audio_path and main_notes and REMOVE_MAIN_BLEED and os.path.exists(main_audio_path) and (notes or bp_candidates):
+            bleed_cqt = _bleed_cqt_pair(audio_path, main_audio_path)
+            notes = _remove_main_vocal_bleed(notes, main_notes, audio_path, main_audio_path, cqt_pair=bleed_cqt)
+            if bp_candidates:
+                kept_bp = _remove_main_vocal_bleed(
+                    bp_candidates, main_notes, audio_path, main_audio_path, cqt_pair=bleed_cqt
+                )
+                kept_bp_ids = {id(c) for c in kept_bp}
+                bp_support = [s for c, s in zip(bp_candidates, bp_support) if id(c) in kept_bp_ids]
+                bp_candidates = kept_bp
         if scale_pitch_classes or scale_segments:
             notes = _filter_out_of_scale_weak_notes(notes, scale_pitch_classes, scale_segments=scale_segments)
 
