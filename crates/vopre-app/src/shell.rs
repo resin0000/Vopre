@@ -160,20 +160,28 @@ impl AppShell {
                 this.data_root = Some(root);
                 this.show_setup(window, cx);
             }
-            None => this.show_first_run(vopre_env::location::default_data_dir(), window, cx),
+            None => this.show_first_run(vopre_env::location::default_data_dir(), true, window, cx),
         }
         this
     }
 
     // -- screens ------------------------------------------------------------------------
 
-    fn show_first_run(&mut self, initial: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    fn show_first_run(
+        &mut self,
+        initial: PathBuf,
+        ask_language: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.stop_engine();
-        let view = cx.new(|cx| FirstRunView::new(initial, window, cx));
+        let language = self.language;
+        let view = cx.new(|cx| FirstRunView::new(initial, language, ask_language, window, cx));
         self._screen_subscription = Some(cx.subscribe_in(
             &view,
             window,
             |this, _, event: &FirstRunEvent, window, cx| match event {
+                FirstRunEvent::Language(lang) => this.set_language(*lang, window, cx),
                 FirstRunEvent::Chosen(path) => this.use_data_folder(path.clone(), window, cx),
             },
         ));
@@ -231,7 +239,7 @@ impl AppShell {
                         .data_root
                         .clone()
                         .unwrap_or_else(vopre_env::location::default_data_dir);
-                    this.show_first_run(current, window, cx)
+                    this.show_first_run(current, false, window, cx)
                 }
             },
         ));
@@ -320,7 +328,7 @@ impl AppShell {
                         .data_root
                         .clone()
                         .unwrap_or_else(vopre_env::location::default_data_dir);
-                    this.show_first_run(current, window, cx);
+                    this.show_first_run(current, false, window, cx);
                 }
                 SettingsEvent::CacheCleared => {
                     if let Screen::Job(job) = &this.screen {
@@ -685,8 +693,8 @@ impl AppShell {
             .child(
                 h_flex()
                     .px_4()
-                    .pt_1()
-                    .gap_1()
+                    .py_1p5()
+                    .gap_1p5()
                     .bg(theme.tab_bar)
                     .border_b_1()
                     .border_color(theme.border)
@@ -703,7 +711,7 @@ impl AppShell {
                             AppTab::Settings => ("app-tab-settings", t!("tabs.settings")),
                         };
                         Button::new(id)
-                            .small()
+                            .px_4()
                             .label(label)
                             .disabled(blocked)
                             .when(active, |b| b.primary())
@@ -714,7 +722,7 @@ impl AppShell {
             .child(
                 h_flex()
                     .px_4()
-                    .py_2()
+                    .py_1()
                     .bg(theme.group_box)
                     .border_b_1()
                     .border_color(theme.border)
@@ -764,10 +772,12 @@ fn apply_ui_scale(ui_scale_pct: u32, window: &mut Window, cx: &mut App) {
         crate::settings::MAX_UI_SCALE_PCT,
     ) as f32
         / 100.0;
-    let rem = px(16.0 * scale);
+    // 15 px at 100%: a little tighter than the usual 16 px, so the separation tab fits a
+    // 1280×900 window without scrolling when its sections are collapsed.
+    let rem = px(15.0 * scale);
     let theme = Theme::global_mut(cx);
     theme.font_size = rem;
-    theme.mono_font_size = px(13.0 * scale);
+    theme.mono_font_size = px(12.0 * scale);
     window.set_rem_size(rem);
 }
 

@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use gpui_kit::component::{
-    ActiveTheme as _, IconName, Sizable as _,
+    ActiveTheme as _, IconName, Selectable as _, Sizable as _,
     button::{Button, ButtonVariants as _},
     h_flex,
     input::{Input, InputEvent, InputState},
@@ -11,8 +11,10 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::component::{Disableable as _, StyledExt as _};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rust_i18n::t;
+use vopre_protocol::Language;
 
 /// Sub-folders a Vopre data folder has; one of them is enough to recognise one.
 const MARKERS: [&str; 5] = ["envs", "tools", "models", "songs", "settings.toml"];
@@ -80,10 +82,20 @@ fn prepare_folder(path: &Path) -> std::io::Result<()> {
 }
 
 pub enum FirstRunEvent {
+    /// A language was clicked on the first step; the shell switches the UI right away.
+    Language(Language),
     Chosen(PathBuf),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    Language,
+    Folder,
+}
+
 pub struct FirstRunView {
+    step: Step,
+    language: Language,
     path: Entity<InputState>,
     check: FolderCheck,
     /// Set when creating or saving the folder failed.
@@ -94,7 +106,15 @@ pub struct FirstRunView {
 impl EventEmitter<FirstRunEvent> for FirstRunView {}
 
 impl FirstRunView {
-    pub fn new(initial: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    /// `ask_language` adds a language step first (the very first launch); changing the data
+    /// folder later goes straight to the folder step.
+    pub fn new(
+        initial: PathBuf,
+        language: Language,
+        ask_language: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let text = initial.display().to_string();
         let check = check_folder(&text);
         let path = cx.new(|cx| InputState::new(window, cx).default_value(text));
@@ -111,13 +131,87 @@ impl FirstRunView {
                 _ => {}
             },
         );
-        path.update(cx, |state, cx| state.focus(window, cx));
+        let step = if ask_language {
+            Step::Language
+        } else {
+            path.update(cx, |state, cx| state.focus(window, cx));
+            Step::Folder
+        };
         Self {
+            step,
+            language,
             path,
             check,
             error: None,
             _subscriptions: vec![sub],
         }
+    }
+
+    fn pick_language(&mut self, language: Language, cx: &mut Context<Self>) {
+        self.language = language;
+        cx.emit(FirstRunEvent::Language(language));
+        cx.notify();
+    }
+
+    fn go_to_folder_step(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.step = Step::Folder;
+        self.path.update(cx, |state, cx| state.focus(window, cx));
+        cx.notify();
+    }
+
+    fn render_language(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme();
+        v_flex()
+            .w_full()
+            .max_w(rems(28.))
+            .gap_6()
+            .child(
+                v_flex()
+                    .gap_2()
+                    .child(
+                        Label::new(t!("app.tagline"))
+                            .text_sm()
+                            .text_color(theme.muted_foreground),
+                    )
+                    .child(
+                        Label::new(t!("first_run.language_title"))
+                            .text_xl()
+                            .font_semibold(),
+                    )
+                    .child(
+                        Label::new(t!("first_run.language_body"))
+                            .text_color(theme.muted_foreground),
+                    ),
+            )
+            .child(
+                v_flex()
+                    .gap_2()
+                    .children(Language::ALL.into_iter().map(|lang| {
+                        let selected = lang == self.language;
+                        Button::new(("first-run-language", lang as usize))
+                            .w_full()
+                            .large()
+                            .label(lang.native_name())
+                            .selected(selected)
+                            .when(selected, |b| b.primary())
+                            .when(!selected, |b| b.outline())
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.pick_language(lang, cx)),
+                            )
+                    })),
+            )
+            .child(
+                h_flex().justify_end().child(
+                    Button::new("confirm-language")
+                        .primary()
+                        .large()
+                        .label(t!("first_run.continue"))
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.go_to_folder_step(window, cx)),
+                        ),
+                ),
+            )
+            .into_any_element()
     }
 
     fn browse(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -172,6 +266,15 @@ impl FirstRunView {
 
 impl Render for FirstRunView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.step == Step::Language {
+            return div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .p_8()
+                .child(self.render_language(cx));
+        }
         let theme = cx.theme();
         let (note, color) = match (&self.error, &self.check) {
             (Some(err), _) => (err.clone(), theme.danger),
