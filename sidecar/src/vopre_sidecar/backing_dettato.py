@@ -106,6 +106,7 @@ def release_models():
     _MODELS.clear()
     try:
         import gc
+
         import torch
 
         gc.collect()

@@ -44,6 +44,7 @@ pub enum SettingsEvent {
     SetDefaultOutputDir(Option<PathBuf>),
     OpenModelsLibrary,
     ChangeDataFolder,
+    CacheCleared,
 }
 
 #[derive(Clone)]
@@ -310,6 +311,7 @@ impl SettingsView {
             let _ = this.update(cx, |this, cx| {
                 this.clearing_cache = false;
                 this.cache_bytes = Some(remaining);
+                cx.emit(SettingsEvent::CacheCleared);
                 cx.notify();
             });
         }));

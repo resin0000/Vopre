@@ -135,7 +135,7 @@ def register(server: Server) -> None:
             )
             if run_main_midi:
                 needed.extend(models.lyric_required(lang))
-            elif inc_rom and lang == "ja":
+            elif inc_rom and lang == "ja" and settings.lyric_options.reference_lyrics.strip():
                 needed.append("lyric:kashi_g2p")  # Japanese romaji readings for the text file
         lacking = models.missing(list(dict.fromkeys(needed)))
         if lacking:

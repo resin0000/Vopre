@@ -8,8 +8,8 @@ use std::time::Duration;
 use rust_i18n::t;
 use vopre_env::{CancelToken, DataDir, Progress, Ready};
 use vopre_protocol::{
-    DeviceInfo, DeviceStatus, Empty, GameSize, Initialize, InitializeParams, InitializeResult,
-    Language, ModelCatalog, ModelsCatalog, SepMode, SepStep,
+    DeviceInfo, DeviceStatus, Empty, Initialize, InitializeParams, InitializeResult, JobMode,
+    Language, ModelCatalog, ModelsCatalog, SepMode,
 };
 use vopre_sidecar::{Event, Sidecar};
 
@@ -52,11 +52,12 @@ impl Engine {
         &self.ready.data
     }
 
-    /// Model ids a preset (Fast / Quality, with de-reverb on as by default) needs that aren't
-    /// installed yet.
-    pub fn missing_for(&self, sep: SepMode, game: GameSize) -> Vec<String> {
-        let dereverb = self.catalog.preset_model(sep, SepStep::Dereverb);
-        let ids = self.catalog.required(sep, None, dereverb, game);
+    /// Separation model ids a tier (Fast / Balanced / Quality) needs that aren't installed yet.
+    /// MIDI and de-reverb models download on demand when the user first enables MIDI.
+    pub fn missing_for_separation(&self, sep: SepMode) -> Vec<String> {
+        let ids = self
+            .catalog
+            .required_for(JobMode::Separate, sep, None, None);
         self.missing(&ids)
     }
 

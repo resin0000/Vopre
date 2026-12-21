@@ -255,7 +255,7 @@ def align_and_map_lyrics(
     if not is_lyric_models_installed(model_dir, lang):
         return (
             [VocalNote(n.start, n.end, n.pitch, n.velocity, n.lyric) for n in notes],
-            [f"缺少歌詞模型（{lang}），已略過自動對齊歌詞。"],
+            [("lyrics.warn.missing_models", {"lang": lang})],
         )
 
     warnings: list = []  # (訊息鍵, 參數)，匯出時依各語言翻譯
@@ -369,7 +369,7 @@ def align_and_map_lyrics(
     except Exception as exc:
         return (
             [VocalNote(n.start, n.end, n.pitch, n.velocity, n.lyric) for n in notes],
-            [f"歌詞對齊執行失敗，已保留純音符：{exc}"],
+            [("lyrics.warn.failed", {"error": str(exc)})],
         )
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)

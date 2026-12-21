@@ -36,7 +36,7 @@ at a time: a second call gets `BUSY` right away rather than waiting in a hidden 
 | Method | Before `initialize` | Exclusive | Params | Result |
 |---|---|---|---|---|
 | `ping` | ✓ | | – | `"pong"` |
-| `initialize` | ✓ | | `{protocol: 3, language?: "zhtw"\|"en"\|"ja"}` | engine info, see below |
+| `initialize` | ✓ | | `{protocol: 5, language?: "zhtw"\|"zhcn"\|"en"\|"ja"\|"ko"}` | engine info, see below |
 | `set_language` | ✓ | | `{language}` | `null` |
 | `models.catalog` | | | – | every model file and where it comes from, see [Models](#models) |
 | `songs.list` | | | – | `{songs: [{name, dir}]}` |
@@ -52,22 +52,44 @@ at a time: a second call gets `BUSY` right away rather than waiting in a hidden 
  "cpu_threads": 16, "paths": {"data": "…", "models": "…", "songs": "…"}, "load_seconds": 2.8}
 ```
 
-`device.status` is `cuda`, `cpu_build` (the CPU build was installed on purpose) or `no_gpu`
-(CUDA build but no usable GPU, often an old driver). `language` sets the language of text the
-sidecar writes (Song Info, error messages). The job result's `summary_md` and `key` come in every
-language, so a finished job follows a later language switch. UI text belongs to the app.
+`device.status` is `cuda`, `mps` (Apple Silicon Metal Performance Shaders), `cpu_build` (the CPU
+build was installed on purpose) or `no_gpu` (CUDA build but no usable GPU, often an old driver).
+`language` sets the language of text the sidecar writes (Song Info, error messages). The job
+result's `summary_md` and `key` come in every language (`zhtw`, `zhcn`, `en`, `ja`, `ko`), so a
+finished job follows a later language switch. UI text belongs to the app.
 
 `job.run` params:
 
 ```json
 {"source": {"file": "D:/song.flac"},
+ "mode": "separate",
  "sep_mode": "fast",
  "dereverb": "UVR-DeEcho-DeReverb.pth",
  "reuse_stem_cache": true,
+ "run_main_midi": true,
+ "run_backing_midi": true,
+ "use_gpu": true,
+ "gpu_limit_pct": 100,
+ "output_dir": null,
+ "inst_file": null,
+ "inst_url": null,
+ "lyric": {"enabled": false, "language": "ja", "include_romanization": false, "reference_lyrics": ""},
+ "mmo_backing_gain_db": 0.0,
+ "mmo_format": "wav",
  "midi": {"game_model_size": "small", "auto_backing_voices": true, "backing_voices": 2,
           "manual_bpm": 0, "quantize_strength": 0.5, "quantize_mode": "smart", "quantize_grid_div": 4,
           "export_formats": ["dawproject", "rpp", "musicxml"]}}
 ```
+
+`mode` is `separate` (default: three-stem separation and optional MIDI/exports) or `mmo` (Music Minus
+One: mixes Instrumental + Backing Vocal into one file with `mmo_backing_gain_db` and `mmo_format`
+`wav` | `flac` | `mp3`, omitting Main Vocal and MIDI). `run_main_midi` and `run_backing_midi`
+independently enable lead and harmony MIDI (both default to `true` when omitted, and are ignored in
+`mmo` mode). `use_gpu` (default `true`) and `gpu_limit_pct` (`25..100`, default `100`) control GPU
+usage and duty-cycle throttling. `output_dir` optionally overrides the base output folder for this
+run. `lyric` optionally enables `08_Lyrics.txt` export (and lyric alignment to notes when
+`run_main_midi` is `true`, using `language` `zh` | `ja`, `include_romanization` and optional
+`reference_lyrics`).
 
 `quantize_strength` 0 turns quantizing off (0.8 at most). `quantize_mode` is `smart` (re-notate each
 phrase as readable note values; strength sets how simple) or `soft` (pull note starts part of the
@@ -91,16 +113,17 @@ catalog's `separators` with `"dereverb"` in its `steps` (each tier's are in `der
 before protocol 4. It applies to `{"song": …}` too. The de-reverbed copies are cached per song
 and made again when another model is asked for.
 
-`inst_file` is optional: a path to the official instrumental of the same song. It is time-aligned
-to the source and kept as the instrumental stem, and its level-matched copy is subtracted from the
-source before step 1 so the vocal split is cleaner. Changing it re-separates the song. It is
-ignored for `{"song": …}`; a path that is not a file is `INVALID_PARAMS`.
+`inst_file` / `inst_url` are optional (mutually exclusive): a local path or http(s) YouTube link to
+the official instrumental of the same song. It is time-aligned to the source and kept as the
+instrumental stem, and its level-matched copy is subtracted from the source before step 1 so the
+vocal split is cleaner. Changing it re-separates the song. Ignored for `{"song": …}`; an invalid
+path/URL or passing both is `INVALID_PARAMS`.
 
 `source` is exactly one of `{"file": path}`, `{"url": youtube_url}` or `{"song": folder_name}`.
 The last one redoes the MIDI from cached stems. The result holds `song`, `song_dir`, `reused_stems`,
 `summary_md`, `bpm`, `key`, `pad_sec`, `backing_voices`,
 `stems: {instrumental, main_vocal, backing_vocal}` and `midi: {main_vocal, backing_vocal}`; the paths are absolute.
-`summary_md` (Markdown) and `key` are objects with one string per language: `{"zhtw": …, "en": …, "ja": …}`.
+`summary_md` (Markdown) and `key` are objects with one string per language: `{"zhtw": …, "zhcn": …, "en": …, "ja": …, "ko": …}`.
 `bpm` is a string: a detected tempo is rounded to the nearest integer (149.92 → `"150"`), a manual one is kept.
 Audio never travels over the protocol, only paths in the data folder.
 
@@ -142,7 +165,8 @@ the models folder, then calls `job.run`.
       "path": "Kim_Vocal_2.onnx", "size": null, "sha256": "ce74ef3b…"}]},
    "game:small": {"name": "GAME small", "size_mb": 44, "files": [
      {"url": "https://github.com/openvpi/GAME/releases/download/v1.0.3/GAME-1.0.3-small-onnx.zip",
-      "path": "GAME-1.0.3-small-onnx.zip", "size": 45676364, "sha256": "00ba0c64…"}]},
+      "path": "GAME-1.0.3-small-onnx.zip", "size": 45676364, "sha256": "00ba0c64…"}],
+     "unpacked_dirs": ["GAME-1.0.3-small-onnx"]},
    "…": {}},
  "separators": {
    "UVR_MDXNET_KARA_2.onnx": {"name": "UVR-MDX-NET Karaoke 2", "arch": "MDX",
@@ -195,7 +219,7 @@ the models folder, then calls `job.run`.
 | sidecar → app | `job.progress` | `{request, fraction, stage, step_fraction}` |
 
 `stage` values, in order: `probe_source`, `prepare_audio`, `sep_vocals`, `sep_karaoke`,
-`dereverb`, `beat_grid`, `analyze_key`, `pad_stems`, `main_midi`, `backing_midi`, `export`.
+`dereverb`, `beat_grid`, `analyze_key`, `pad_stems`, `main_midi`, `backing_midi`, `mix_mmo`, `export`.
 Stages can be skipped: separation when cached stems are reused, `dereverb` when de-reverb is off
 or its cached copies fit, `beat_grid` and `analyze_key` when the cached analysis is still valid.
 The app owns their display text. Clients must ignore notifications and stage values they don't know.

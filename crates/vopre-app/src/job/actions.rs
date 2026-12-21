@@ -111,6 +111,11 @@ impl JobView {
                     cx.notify();
                 },
             ),
+            cx.observe(&lyric_text, |this, _, cx| {
+                if this.options.lyric_enabled && !this.options.effective_main_midi() {
+                    cx.notify();
+                }
+            }),
             cx.observe_in(&activity, window, |this, activity, _, cx| {
                 let revision = activity.read(cx).models_revision();
                 if revision != this.models_revision {
@@ -223,6 +228,13 @@ impl JobView {
     // -- options ------------------------------------------------------------------------
 
     pub fn refresh_language(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.inst_url.update(cx, |input, cx| {
+            input.set_placeholder(
+                t!("job.source.inst_url_placeholder").into_owned(),
+                window,
+                cx,
+            );
+        });
         self.lyric_text.update(cx, |input, cx| {
             input.set_placeholder(t!("job.lyric.placeholder").into_owned(), window, cx);
         });
@@ -331,7 +343,7 @@ impl JobView {
     }
 
     /// The models the current options use, in download order (as `ModelCatalog::required_for`).
-    pub(super) fn job_models(&self) -> Vec<(String, ModelRole)> {
+    pub(super) fn job_models(&self, cx: &App) -> Vec<(String, ModelRole)> {
         let catalog = &self.engine.catalog;
         let mut out: Vec<(String, ModelRole)> = Vec::new();
         let mut push = |id: &str, role: ModelRole| {
@@ -360,10 +372,12 @@ impl JobView {
         }
         if !is_mmo && self.options.lyric_enabled {
             // Without the main MIDI the lyrics are only saved as text: no alignment models,
-            // just the Japanese reading model when romaji is asked for.
+            // just the Japanese reading model when romaji is asked for and lyrics are pasted.
+            let has_text = !self.lyric_text.read(cx).value().trim().is_empty();
             let text_only_ja_romaji = !run_main
                 && self.options.lyric_romanization
-                && self.options.lyric_language == LyricLanguage::Ja;
+                && self.options.lyric_language == LyricLanguage::Ja
+                && has_text;
             for id in catalog.lyric_required(self.options.lyric_language) {
                 let role = match id {
                     "lyric:tifa" => ModelRole::LyricAlign,
@@ -398,8 +412,8 @@ impl JobView {
     }
 
     /// Models the current options need that aren't downloaded.
-    pub(super) fn required_missing(&self) -> (Vec<String>, u64, usize) {
-        let ids: Vec<String> = self.job_models().into_iter().map(|(id, _)| id).collect();
+    pub(super) fn required_missing(&self, cx: &App) -> (Vec<String>, u64, usize) {
+        let ids: Vec<String> = self.job_models(cx).into_iter().map(|(id, _)| id).collect();
         self.missing_among(&ids)
     }
 
@@ -424,7 +438,7 @@ impl JobView {
 
     // -- songs --------------------------------------------------------------------------
 
-    pub(super) fn load_songs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn load_songs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.songs = Songs::Loading;
         let sidecar = self.engine.sidecar.clone();
         self._songs_task = Some(cx.spawn_in(window, async move |this, cx| {
@@ -677,7 +691,7 @@ impl JobView {
         };
         let params = self.params(source, cx);
         self.refresh_models();
-        let (missing, _, _) = self.required_missing();
+        let (missing, _, _) = self.required_missing(cx);
         if missing.is_empty() {
             self.run_job(params, false, cx);
         } else {

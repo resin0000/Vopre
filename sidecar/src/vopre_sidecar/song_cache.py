@@ -208,6 +208,23 @@ def _output_dir_free_for(paths, source_id):
     return marker is not None and marker.get("source_id") == source_id
 
 
+def _looks_like_legacy_song_dir(song_dir):
+    return any(os.path.exists(os.path.join(song_dir, fn)) for fn in (*STEM_FILENAMES, "06_Song_Info.txt"))
+
+
+def _output_dir_free_for_cached(paths, source_id, meta):
+    """已有快取的歌要寫進這個輸出資料夾：空／不存在、同來源標記、或尚未補標記的舊版同曲資料夾才可用。"""
+    if not os.path.isdir(paths.song_dir) or not os.listdir(paths.song_dir):
+        return True
+    marker = _marker(paths)
+    if marker is not None:
+        return marker.get("source_id") in (None, source_id)
+    remembered = meta.get("output_dir")
+    if remembered:
+        return os.path.abspath(remembered) == os.path.dirname(os.path.abspath(paths.song_dir))
+    return _looks_like_legacy_song_dir(paths.song_dir)
+
+
 def cached_song_paths(song_name, output_dir=None):
     """已處理過的歌：輸出位置用呼叫端指定的，否則用上次記下的（不存在時退回預設資料夾）。"""
     paths = SongPaths(song_name, base_dir=output_dir)
@@ -292,18 +309,16 @@ def resolve_song_paths(title, source_id, base_dir=None):
             if _output_dir_free_for(paths, source_id):
                 return paths  # 第一個空位：新歌（或清過快取的同一首歌）
             continue
-        marker = _marker(paths)
-        if marker is not None and marker.get("source_id") not in (None, source_id):
-            continue  # 這個輸出資料夾是另一首同名歌的
         meta = load_meta(paths)
         existing_id = meta.get("source_id")
-        if existing_id == source_id:
-            return paths
+        if existing_id is not None and existing_id != source_id:
+            continue  # 同名不同來源 → 繼續找下一個編號
+        if not _output_dir_free_for_cached(paths, source_id, meta):
+            continue  # 這個輸出資料夾是別首歌的，或不是 Vopre 建的
         if existing_id is None:
             meta["source_id"] = source_id
             save_meta(paths, meta)
-            return paths
-        # 同名不同來源 → 繼續找下一個編號
+        return paths
 
 
 def list_cached_songs():

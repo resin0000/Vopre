@@ -74,7 +74,11 @@ impl JobView {
     pub(super) fn render_manual(&self, cx: &mut Context<Self>) -> AnyElement {
         let midi_tab = self.mode == JobMode::Separate;
         let steps: &[SepStep] = if self.source_kind == SourceKind::Song {
-            &[SepStep::Dereverb]
+            if self.options.effective_main_midi() {
+                &[SepStep::Dereverb]
+            } else {
+                &[]
+            }
         } else if midi_tab && self.options.effective_main_midi() {
             &SepStep::ALL
         } else {

@@ -46,3 +46,33 @@ def test_lyric_catalog_pins_checksums():
     for model_id in ("lyric:tifa", "lyric:pinyin_asr", "lyric:romaji_asr", "lyric:kashi_g2p"):
         for f in catalog[model_id]["files"]:
             assert f["size"] and len(f["sha256"]) == 64, (model_id, f["path"])
+    for model_id, expected_dir in (
+        ("lyric:tifa", "tifa-1.0-onnx"),
+        ("lyric:pinyin_asr", "pinyinASR"),
+        ("lyric:romaji_asr", "romajiASR"),
+        ("game:small", "GAME-1.0.3-small-onnx"),
+    ):
+        assert expected_dir in catalog[model_id].get("unpacked_dirs", [])
+
+
+def test_missing_lyric_models_warning_is_localized(tmp_path):
+    from vopre_sidecar.i18n import set_language
+    from vopre_sidecar.lyric_mapping import LyricOptions
+    from vopre_sidecar.pack_export import render_warning
+    from vopre_sidecar.vocal_postproc import VocalNote
+
+    notes = [VocalNote(0.0, 0.5, 60)]
+    opts = LyricOptions(enabled=True, language="ja")
+    out_notes, warnings = lyric_pipeline.align_and_map_lyrics(
+        str(tmp_path / "missing.wav"), notes, opts, str(tmp_path), use_gpu=False
+    )
+    assert len(out_notes) == 1
+    assert warnings == [("lyrics.warn.missing_models", {"lang": "ja"})]
+    try:
+        set_language("en")
+        assert "ja" in render_warning(warnings[0])
+        assert "not installed" in render_warning(warnings[0])
+        set_language("zhtw")
+        assert "缺少歌詞模型" in render_warning(warnings[0])
+    finally:
+        set_language("zhtw")

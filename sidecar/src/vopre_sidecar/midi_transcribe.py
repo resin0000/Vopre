@@ -21,9 +21,9 @@ from scipy.signal import butter, sosfiltfilt
 from . import backing_dettato
 from .backing_filter import (
     REMOVE_MAIN_BLEED,
+    _backing_is_wider_than_main,
     _bandpass_stereo_lr,
     _bleed_cqt_pair,
-    _backing_is_wider_than_main,
     _filter_harmonic_ghosts,
     _filter_out_of_scale_weak_notes,
     _filter_semitone_clashes,

@@ -322,6 +322,11 @@ impl AppShell {
                         .unwrap_or_else(vopre_env::location::default_data_dir);
                     this.show_first_run(current, window, cx);
                 }
+                SettingsEvent::CacheCleared => {
+                    if let Screen::Job(job) = &this.screen {
+                        job.update(cx, |job, cx| job.load_songs(window, cx));
+                    }
+                }
             },
         ));
         self._screen_subscription = Some(cx.subscribe_in(

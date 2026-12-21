@@ -242,6 +242,10 @@ pub struct ModelSpec {
     /// 0 when unknown (most audio-separator models); see `vopre_env::model_sizes`.
     pub size_mb: u32,
     pub files: Vec<ModelFile>,
+    /// Folders under `<data>/models` that the sidecar unpacks from zipped `files` at run time
+    /// (e.g. `tifa-1.0-onnx`). Removed together with `files` when the model is deleted.
+    #[serde(default)]
+    pub unpacked_dirs: Vec<String>,
 }
 
 /// What audio-separator says about one of its models.

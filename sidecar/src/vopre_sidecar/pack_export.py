@@ -15,8 +15,7 @@ from .reaper_export import export_reaper_rpp
 def resolve_midi_tempo(detected_bpm, manual_bpm=0):
     """
     手動輸入的 BPM（>= 20）優先，否則用偵測值。回傳 (BPM, 來源的訊息鍵)。
-    偵測值四捨五入到小數點後兩位、不取整數：現場錄音等速度本來就不是整數的歌，
-    取整會讓格線越到後面偏越多。想要整數速度時可以手動輸入。
+    偵測值取最接近的整數（149.92 → 150）：歌曲幾乎都以整數 BPM 製作，小數多半是偵測誤差。
     """
     try:
         manual = float(manual_bpm or 0)
@@ -25,7 +24,7 @@ def resolve_midi_tempo(detected_bpm, manual_bpm=0):
     if manual >= 20.0:
         return round(manual, 2), "bpm.source.manual"
     if detected_bpm and float(detected_bpm) > 0:
-        return round(float(detected_bpm), 2), "bpm.source.detected"
+        return float(max(1, round(float(detected_bpm)))), "bpm.source.detected"
     return 120.0, "bpm.source.default"
 
 

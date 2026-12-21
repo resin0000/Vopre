@@ -93,7 +93,8 @@ impl JobView {
                                 })
                                 .when(
                                     self.source_kind == SourceKind::Song
-                                        && self.options.is_manual(),
+                                        && self.options.is_manual()
+                                        && self.options.effective_main_midi(),
                                     |el| el.child(self.render_manual(cx)),
                                 )
                                 .child(self.render_bpm_card(cx))

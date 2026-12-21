@@ -179,10 +179,8 @@ class PolishFeaturesTest(unittest.TestCase):
             song_cache.BASE_OUTPUT_DIR, song_cache.SONG_CACHE_DIR = orig_base, orig_cache
 
     def test_detected_bpm_rounds_to_the_nearest_integer(self):
-        # Detected tempos keep two decimals, not a whole number: rounding drifts the grid on songs
-        # that really are not whole-number BPM.
-        self.assertEqual(pack_export.resolve_midi_tempo(149.92), (149.92, "bpm.source.detected"))
-        self.assertEqual(pack_export.resolve_midi_tempo(87.4512), (87.45, "bpm.source.detected"))
+        self.assertEqual(pack_export.resolve_midi_tempo(149.92), (150.0, "bpm.source.detected"))
+        self.assertEqual(pack_export.resolve_midi_tempo(200.32), (200.0, "bpm.source.detected"))
         self.assertEqual(pack_export.resolve_midi_tempo(149.92, 128.5), (128.5, "bpm.source.manual"))
         self.assertEqual(pack_export.resolve_midi_tempo(0), (120.0, "bpm.source.default"))
         self.assertEqual(beat_grid.fmt_bpm(150.0), "150")

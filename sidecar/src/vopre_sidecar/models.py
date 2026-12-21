@@ -338,6 +338,7 @@ def _build_catalog(allow_network: bool) -> dict:
             "name": f"GAME {size}",
             "size_mb": _SIZE_MB[f"game:{size}"],
             "files": [_file(info["url"], game_zip_name(size), info["size"], info["sha256"])],
+            "unpacked_dirs": [info["folder"]],
         }
     from beat_this.inference import CHECKPOINT_URL
 
@@ -358,20 +359,25 @@ def _build_catalog(allow_network: bool) -> dict:
         "size_mb": _SIZE_MB[backing_dettato.DETTATO_MODEL_ID],
         "files": backing_dettato.catalog_files(),
     }
+    from .lyric_pipeline import PINYIN_ASR_DIRNAME, ROMAJI_ASR_DIRNAME, TIFA_DIRNAME
+
     models["lyric:tifa"] = {
         "name": "TiFA 1.0",
         "size_mb": _SIZE_MB["lyric:tifa"],
         "files": [_file(_LYRIC_TIFA_URL, _LYRIC_TIFA_ZIP, *_LYRIC_CHECKS["tifa"])],
+        "unpacked_dirs": [TIFA_DIRNAME],
     }
     models["lyric:pinyin_asr"] = {
         "name": "PinyinASR",
         "size_mb": _SIZE_MB["lyric:pinyin_asr"],
         "files": [_file(f"{_XIANTAIDU}/PinyinASR/releases/download/v1.0.0/model_onnx.zip", "pinyinASR.zip", *_LYRIC_CHECKS["pinyin"])],
+        "unpacked_dirs": [PINYIN_ASR_DIRNAME],
     }
     models["lyric:romaji_asr"] = {
         "name": "RomajiASR",
         "size_mb": _SIZE_MB["lyric:romaji_asr"],
         "files": [_file(f"{_XIANTAIDU}/RomajiASR/releases/download/v1.0.0/model_onnx.zip", "romajiASR.zip", *_LYRIC_CHECKS["romaji"])],
+        "unpacked_dirs": [ROMAJI_ASR_DIRNAME],
     }
     kashi = f"{_XIANTAIDU}/kashi-g2p/releases/download/v1.1.0"
     models["lyric:kashi_g2p"] = {

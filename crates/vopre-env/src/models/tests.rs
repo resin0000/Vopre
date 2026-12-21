@@ -26,6 +26,7 @@ fn catalog(files: Vec<(&str, Vec<ModelFile>)>) -> ModelCatalog {
                         name: None,
                         size_mb: 10,
                         files,
+                        unpacked_dirs: Vec::new(),
                     },
                 )
             })
@@ -826,4 +827,34 @@ fn delete_never_leaves_the_models_folder() {
     assert!(matches!(err, Err(Error::Catalog(_))), "{err:?}");
     assert!(outside.exists());
     assert!(data.models().join("a.onnx").exists(), "nothing deleted");
+}
+
+#[test]
+fn delete_removes_unpacked_dirs_and_rejects_unsafe_ones() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = DataDir::open(tmp.path()).unwrap();
+    let m = data.models();
+    fs::write(m.join("tifa.zip"), b"zip").unwrap();
+    fs::write(m.join("evil.zip"), b"zip").unwrap();
+    fs::create_dir_all(m.join("tifa-1.0-onnx/sub")).unwrap();
+    fs::write(m.join("tifa-1.0-onnx/sub/model.onnx"), b"weights").unwrap();
+    let outside = data.root().join("outside_dir");
+    fs::create_dir_all(&outside).unwrap();
+    fs::write(outside.join("keep.txt"), b"x").unwrap();
+
+    let mut cat = catalog(vec![
+        ("tifa", vec![file("https://x/t", "tifa.zip", None, None)]),
+        ("evil", vec![file("https://x/e", "evil.zip", None, None)]),
+    ]);
+    cat.models.get_mut("tifa").unwrap().unpacked_dirs = vec!["tifa-1.0-onnx".into()];
+    cat.models.get_mut("evil").unwrap().unpacked_dirs = vec!["../outside_dir".into()];
+
+    let err = delete_model(&data, &cat, "evil");
+    assert!(matches!(err, Err(Error::Catalog(_))), "{err:?}");
+    assert!(outside.join("keep.txt").exists(), "outside dir untouched");
+    assert!(m.join("evil.zip").exists(), "nothing deleted on bad dir");
+
+    delete_model(&data, &cat, "tifa").unwrap();
+    assert!(!m.join("tifa.zip").exists());
+    assert!(!m.join("tifa-1.0-onnx").exists());
 }

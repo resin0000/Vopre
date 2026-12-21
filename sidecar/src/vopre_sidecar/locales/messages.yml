@@ -298,3 +298,15 @@ lyrics.warn.dropped_syllables:
   en: "Skipped {count} syllables with no matching note (the rest of the lyrics stay aligned)"
   ja: "対応する音符のない音節を {count} 個スキップしました（以降の歌詞の位置には影響しません）"
   ko: "맞는 음표가 없는 음절 {count}개를 건너뛰었습니다 (이후 가사 정렬에는 영향 없음)"
+lyrics.warn.missing_models:
+  zh-TW: "缺少歌詞模型（{lang}），已略過自動對齊歌詞"
+  zh-CN: "缺少歌词模型（{lang}），已跳过自动对齐歌词"
+  en: "Lyric models for {lang} are not installed; skipped automatic lyric alignment"
+  ja: "歌詞モデル（{lang}）が未インストールのため、自動歌詞アライメントをスキップしました"
+  ko: "{lang} 가사 모델이 설치되지 않아 자동 가사 정렬을 건너뛰었습니다"
+lyrics.warn.failed:
+  zh-TW: "歌詞對齊執行失敗，已保留純音符：{error}"
+  zh-CN: "歌词对齐执行失败，已保留纯音符：{error}"
+  en: "Lyric alignment failed; kept the notes without lyrics: {error}"
+  ja: "歌詞アライメントに失敗したため、音符のみ残しました：{error}"
+  ko: "가사 정렬에 실패해 음표만 남겼습니다: {error}"

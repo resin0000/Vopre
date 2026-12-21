@@ -285,12 +285,13 @@ pub fn check_sources(
     Ok(())
 }
 
-/// Delete an installed model's files. Files another installed model also uses (shared
-/// RoFormer/MDXC `.yaml` configs, the `audio-separator:lists` JSON files) are kept, and so
-/// is the model folder (folders are never removed). Left-over `.partial` files of the model
-/// are deleted too. Deleting a model that isn't (fully) installed is not an error: whatever
-/// of it is there goes. Unknown ids and unsafe catalog paths are [`Error::Catalog`] (checked
-/// before anything is deleted); nothing outside `<data>/models` is touched.
+/// Delete an installed model's files and any unpacked directories declared by the catalog.
+/// Files and directories another installed model also uses (shared RoFormer/MDXC `.yaml` configs,
+/// the `audio-separator:lists` JSON files) are kept, and parent folders of plain files stay.
+/// Left-over `.partial` files of the model are deleted too. Deleting a model that isn't (fully)
+/// installed is not an error: whatever of it is there goes. Unknown ids and unsafe catalog paths
+/// are [`Error::Catalog`] (checked before anything is deleted); nothing outside `<data>/models`
+/// is touched.
 pub fn delete_model(data: &DataDir, catalog: &ModelCatalog, id: &str) -> Result<(), Error> {
     let models = data.models();
     let spec = catalog
@@ -302,9 +303,15 @@ pub fn delete_model(data: &DataDir, catalog: &ModelCatalog, id: &str) -> Result<
         .iter()
         .map(|f| resolve(&models, &f.path))
         .collect::<Result<Vec<_>, _>>()?;
+    let target_dirs = spec
+        .unpacked_dirs
+        .iter()
+        .map(|d| resolve(&models, d))
+        .collect::<Result<Vec<_>, _>>()?;
 
-    // Paths of every other installed model; its files stay.
+    // Paths of every other installed model; its files and unpacked directories stay.
     let mut keep: Vec<PathBuf> = Vec::new();
+    let mut keep_dirs: Vec<PathBuf> = Vec::new();
     for (other, other_spec) in &catalog.models {
         if other == id || !other_spec.files.iter().all(|f| file_installed(&models, f)) {
             continue;
@@ -315,9 +322,15 @@ pub fn delete_model(data: &DataDir, catalog: &ModelCatalog, id: &str) -> Result<
                 .iter()
                 .filter_map(|f| resolve(&models, &f.path).ok()),
         );
+        keep_dirs.extend(
+            other_spec
+                .unpacked_dirs
+                .iter()
+                .filter_map(|d| resolve(&models, d).ok()),
+        );
     }
 
-    let remove = |path: &Path| -> Result<(), Error> {
+    let remove_file = |path: &Path| -> Result<(), Error> {
         match fs::symlink_metadata(path) {
             Ok(meta) if !meta.is_dir() => Ok(fs::remove_file(path)?),
             Ok(_) => Ok(()),
@@ -325,10 +338,25 @@ pub fn delete_model(data: &DataDir, catalog: &ModelCatalog, id: &str) -> Result<
             Err(e) => Err(e.into()),
         }
     };
+    let remove_dir = |path: &Path| -> Result<(), Error> {
+        match fs::symlink_metadata(path) {
+            // Never follow symlinks: remove_dir_all only on real directories inside models/.
+            Ok(meta) if meta.file_type().is_dir() => Ok(fs::remove_dir_all(path)?),
+            Ok(meta) if meta.file_type().is_symlink() => Ok(fs::remove_file(path)?),
+            Ok(_) => Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e.into()),
+        }
+    };
     for path in &targets {
-        remove(&download::partial_path(path))?;
+        remove_file(&download::partial_path(path))?;
         if !keep.contains(path) {
-            remove(path)?;
+            remove_file(path)?;
+        }
+    }
+    for dir in &target_dirs {
+        if !keep_dirs.contains(dir) {
+            remove_dir(dir)?;
         }
     }
     Ok(())

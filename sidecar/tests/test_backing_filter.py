@@ -8,7 +8,6 @@ import pretty_midi
 
 from vopre_sidecar import backing_filter as bf
 
-
 SR = 22050
 
 

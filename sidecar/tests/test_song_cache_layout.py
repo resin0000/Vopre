@@ -160,3 +160,20 @@ def test_cache_hit_skips_an_output_folder_owned_by_another_song(dirs):
     song_cache.save_meta(paths, {"source_id": "src-1"})
     song_cache.mark_song_dir(paths, "src-9")
     assert song_cache.resolve_song_paths("Song", "src-1", base_dir=str(out)).song_name == "Song_2"
+
+
+def test_cache_hit_skips_non_vopre_folder_in_custom_output_dir(dirs):
+    songs, cache, tmp = dirs
+    first = song_cache.resolve_song_paths("Song", "src-1")
+    meta = {"source_id": "src-1"}
+    song_cache.remember_output_dir(first, meta)
+    song_cache.save_meta(first, meta)
+
+    out = tmp / "custom"
+    foreign = out / "Song"
+    foreign.mkdir(parents=True)
+    (foreign / "notes.txt").write_text("mine", encoding="utf-8")
+
+    resolved = song_cache.resolve_song_paths("Song", "src-1", base_dir=str(out))
+    assert resolved.song_name == "Song_2"
+    assert (foreign / "notes.txt").read_text(encoding="utf-8") == "mine"

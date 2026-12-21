@@ -23,7 +23,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rust_i18n::t;
 use vopre_env::{CancelToken, DataDir, Progress as EnvProgress, Ready, SourceMode, Variant};
-use vopre_protocol::{GameSize, Language, SepMode};
+use vopre_protocol::{Language, SepMode};
 
 use crate::settings::Tier;
 use vopre_sidecar::Event;
@@ -695,9 +695,10 @@ impl Render for SetupView {
     }
 }
 
-/// The models a tier needs (at the default de-reverb strength) that aren't on disk yet.
+/// The separation models a tier needs that aren't on disk yet.
+/// MIDI and de-reverb models download on demand when the user first enables MIDI.
 fn tier_missing(engine: &Engine, tier: Tier) -> Vec<String> {
-    engine.missing_for(SepMode::from(tier), GameSize::from(tier.game()))
+    engine.missing_for_separation(SepMode::from(tier))
 }
 
 fn tier_index(tier: Tier) -> usize {
