@@ -127,8 +127,22 @@ uv run pytest
 
 ---
 
+## 免責聲明
+
+- **音檔使用責任由使用者自負**：Vopre 為個人學習、練習與翻唱準備用途的工具。請僅處理您擁有權利或已獲授權的歌曲，並遵守您所在地的著作權法規。
+- **輸出檔案仍屬原曲衍生物**：分離出的音軌、MMO 混音、MIDI 與歌詞檔仍包含或重製受著作權保護的內容，未經權利人同意，請勿公開發布、分享或販售。
+- **YouTube 連結**：從 YouTube 下載內容須遵守 YouTube 服務條款，請僅用於您有權下載的內容。
+- **無從屬關係**：Vopre 與 YouTube、任何唱片公司、歌手，以及所使用 AI 模型的作者均無任何關聯，也未獲其背書。
+- **不提供任何擔保**：依 [GPL-3.0](LICENSE) 授權條款，本軟體依「現狀」提供，不附任何擔保。AI 分軌與轉譜結果可能有誤；對於任何損失或損害，以及您如何使用本軟體或其輸出內容，作者概不負責。
+
+---
+
 ## 授權與致謝
 
 Vopre 為開源軟體，採用 [GPL-3.0](LICENSE) 授權。Copyright (C) 2026 resin0000。散布本程式或修改版時，請保留相同授權與 [NOTICE](NOTICE)。
 
 AI 模型與第三方套件依各自授權條款，詳見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+### 特別感謝
+
+- **[phoxwupsh](https://github.com/phoxwupsh)**：主導 Rust 重寫，建立 Rust workspace、無介面的 Python sidecar 與其 JSON-RPC 通訊協定，以及 Vopre 所依據的第一版 GPUI 桌面應用程式。

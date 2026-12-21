@@ -31,6 +31,7 @@ from .config import BASE_OUTPUT_DIR, SONG_CACHE_DIR
 
 STEM_FILENAMES = ("01_Instrumental.wav", "02_Main_Vocal.wav", "03_Backing_Vocal.wav")
 SONG_MARKER = ".vopre.json"
+LAST_USED = ".last_used"  # 每次工作用到這首歌就更新時間；App 自動清理快取時依此刪最久沒用的
 _STEM_BASES = ("01_Instrumental", "02_Main_Vocal", "03_Backing_Vocal")
 
 
@@ -175,6 +176,18 @@ def save_meta(paths, meta):
     os.makedirs(paths.cache_dir, exist_ok=True)
     with open(paths.meta_path, "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=2)
+
+
+def touch_last_used(paths):
+    """記下這首歌的快取剛被用過（App 依此決定自動清理的順序）。失敗不影響工作。"""
+    try:
+        os.makedirs(paths.cache_dir, exist_ok=True)
+        marker = os.path.join(paths.cache_dir, LAST_USED)
+        with open(marker, "a", encoding="utf-8"):
+            pass
+        os.utime(marker, None)
+    except OSError:
+        pass
 
 
 def remember_output_dir(paths, meta):

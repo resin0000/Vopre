@@ -127,8 +127,22 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/SIDECAR_PROTOCOL.md](
 
 ---
 
+## Disclaimer
+
+- **You are responsible for the audio you use.** Vopre is a tool for personal study, practice and cover preparation. Only process songs you own or have permission to use, and follow the copyright law where you live.
+- **Outputs are derived from the original recording.** Separated stems, MMO mixes, MIDI and lyrics files still contain or reproduce the copyrighted song. Do not publish, share or sell them without the rights holders' permission.
+- **YouTube links.** Downloading from YouTube is subject to YouTube's Terms of Service. Use this feature only for content you are allowed to download.
+- **Not affiliated.** Vopre is not affiliated with or endorsed by YouTube, any record label, artist, or the authors of the AI models it uses.
+- **No warranty.** Vopre is provided "as is", without any warranty, as stated in the [GPL-3.0](LICENSE) license. AI separation and transcription results may be inaccurate. The authors are not liable for any loss or damage, or for how you use the software or its output.
+
+---
+
 ## License & Credits
 
 Vopre is open source under [GPL-3.0](LICENSE). Copyright (C) 2026 resin0000. Keep this license and [NOTICE](NOTICE) when redistributing.
 
 AI models and third-party libraries are governed by their respective licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+### Special Thanks
+
+- **[phoxwupsh](https://github.com/phoxwupsh)** for leading the Rust rewrite: the Rust workspace, the headless Python sidecar and its JSON-RPC protocol, and the first GPUI desktop app that Vopre is built on.

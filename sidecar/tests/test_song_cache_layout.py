@@ -177,3 +177,14 @@ def test_cache_hit_skips_non_vopre_folder_in_custom_output_dir(dirs):
     resolved = song_cache.resolve_song_paths("Song", "src-1", base_dir=str(out))
     assert resolved.song_name == "Song_2"
     assert (foreign / "notes.txt").read_text(encoding="utf-8") == "mine"
+
+
+def test_touch_last_used_marks_the_cache_and_updates_its_time(dirs):
+    songs, cache, tmp = dirs
+    paths = song_cache.SongPaths("Song")
+    song_cache.touch_last_used(paths)
+    marker = os.path.join(paths.cache_dir, song_cache.LAST_USED)
+    assert os.path.exists(marker)
+    os.utime(marker, (1_000_000, 1_000_000))
+    song_cache.touch_last_used(paths)
+    assert os.path.getmtime(marker) > 1_000_000

@@ -2438,6 +2438,24 @@ settings_tab:
       zh-CN: "临时缓存"
       ja: "一時キャッシュ"
       ko: "임시 캐시"
+    auto_clean:
+      en: "Auto-clean cache"
+      zh-TW: "自動清理快取"
+      zh-CN: "自动清理缓存"
+      ja: "キャッシュの自動整理"
+      ko: "캐시 자동 정리"
+    auto_clean_hint:
+      en: "When the cache grows past this size, the songs used longest ago are removed (the latest song is always kept)."
+      zh-TW: "超過此大小時，自動刪除最久沒用的歌曲快取（最近一首一律保留）。"
+      zh-CN: "超过此大小时，自动删除最久未使用的歌曲缓存（最近一首始终保留）。"
+      ja: "このサイズを超えると、最も長く使っていない曲のキャッシュから削除します（最新の曲は常に残ります）。"
+      ko: "이 크기를 넘으면 가장 오래 사용하지 않은 곡의 캐시부터 삭제합니다(가장 최근 곡은 항상 유지)."
+    auto_clean_off:
+      en: "Off"
+      zh-TW: "關閉"
+      zh-CN: "关闭"
+      ja: "オフ"
+      ko: "끄기"
     cache_size:
       en: "Using %{size} (safe to delete anytime)"
       zh-TW: "目前已佔用 %{size}，可隨時安全清理"

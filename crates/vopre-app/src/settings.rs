@@ -540,6 +540,8 @@ pub struct Settings {
     pub gpu_limit_pct: u32,
     #[serde(default = "default_100")]
     pub ui_scale_pct: u32,
+    /// Song cache size limit in MB; the least recently used songs go first. 0 = no limit.
+    pub cache_limit_mb: u32,
     pub job: JobOptions,
 }
 
@@ -551,6 +553,7 @@ impl Default for Settings {
             use_gpu: true,
             gpu_limit_pct: MAX_GPU_LIMIT_PCT,
             ui_scale_pct: DEFAULT_UI_SCALE_PCT,
+            cache_limit_mb: crate::cache_prune::DEFAULT_CACHE_LIMIT_MB,
             job: JobOptions::default(),
         }
     }
@@ -663,6 +666,7 @@ mod tests {
             use_gpu: false,
             gpu_limit_pct: 75,
             ui_scale_pct: 115,
+            cache_limit_mb: 2048,
             job,
         };
         settings.save(&dir).unwrap();
@@ -671,6 +675,15 @@ mod tests {
         assert_eq!(loaded.language(), Some(Language::Ja));
         assert_eq!(loaded.job.current_preset().unwrap().name, "J-pop");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn older_settings_get_the_default_cache_limit() {
+        let loaded = load_text("cache-limit-default", "ui_scale_pct = 100\n");
+        assert_eq!(
+            loaded.cache_limit_mb,
+            crate::cache_prune::DEFAULT_CACHE_LIMIT_MB
+        );
     }
 
     #[test]

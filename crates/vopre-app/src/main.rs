@@ -16,6 +16,7 @@
 rust_i18n::i18n!("locales", fallback = "en");
 
 mod activity;
+mod cache_prune;
 mod download_progress;
 mod engine;
 mod first_run;

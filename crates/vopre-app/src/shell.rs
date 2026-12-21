@@ -283,6 +283,7 @@ impl AppShell {
                     sound: options.sound,
                     ui_scale_pct: self.settings.ui_scale_pct,
                     gpu_limit_pct: self.settings.gpu_limit_pct,
+                    cache_limit_mb: self.settings.cache_limit_mb,
                     default_output_dir: options.output_dir.clone(),
                     update: self.update.clone(),
                 },
@@ -313,6 +314,10 @@ impl AppShell {
                     if let Screen::Job(job) = &this.screen {
                         job.update(cx, |job, cx| job.sync_gpu_limit_slider(*pct, window, cx));
                     }
+                    this.save_settings_later(cx);
+                }
+                SettingsEvent::SetCacheLimit(mb) => {
+                    this.settings.cache_limit_mb = *mb;
                     this.save_settings_later(cx);
                 }
                 SettingsEvent::SetDefaultOutputDir(dir) => {

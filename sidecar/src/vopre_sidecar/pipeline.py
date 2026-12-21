@@ -56,6 +56,7 @@ from .song_cache import (
     resolve_song_paths,
     save_cached_audio,
     save_meta,
+    touch_last_used,
 )
 
 
@@ -340,6 +341,7 @@ def _prepare_stems(url, source_file, sep_mode, custom_sep, inst_file, reuse_stem
     title, source_id = probe_source(url, source_file)
     _checkpoint(cancel_event, "probe_source")
     paths = resolve_song_paths(title, source_id, base_dir=output_dir)  # 同名不同來源會自動加流水編號
+    touch_last_used(paths)
     migrate_legacy_layout(paths)
     meta = load_meta(paths)
     if not meta:
@@ -395,6 +397,7 @@ def run_midi_only_pipeline(song_name, settings, temp_dir, progress, cancel_event
     migrate_legacy_layout(paths)
     if not paths.has_raw_stems():
         raise FileNotFoundError(tr("error.song_stems_missing"))
+    touch_last_used(paths)
 
     use_gpu, _ = _effective_gpu_choice(use_gpu_pref)
     with compute_device_context(use_gpu), gpu_throttle(_effective_throttle(use_gpu, gpu_limit_pct)):
@@ -422,6 +425,7 @@ def run_mmo_pipeline(url, source_file, song_name, sep_mode, temp_dir, progress, 
             migrate_legacy_layout(paths)
             if not paths.has_raw_stems():
                 raise FileNotFoundError(tr("error.song_stems_missing"))
+            touch_last_used(paths)
             reused = True
         else:
             paths, reused = _prepare_stems(

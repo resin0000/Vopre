@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use gpui_kit::component::StyledExt as _;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, IconName, Sizable as _, WindowExt as _,
+    ActiveTheme as _, Disableable as _, IconName, Selectable as _, Sizable as _, WindowExt as _,
     button::{Button, ButtonVariant, ButtonVariants as _},
     h_flex,
     label::Label,
@@ -25,6 +25,7 @@ use vopre_env::ReleaseUpdate;
 use vopre_protocol::{Language, ModelCatalog, SepMode, SepStep};
 
 use crate::activity::Activity;
+use crate::cache_prune::{self, CACHE_LIMIT_CHOICES_MB, dir_size};
 use crate::engine::Engine;
 use crate::settings::{
     DEFAULT_UI_SCALE_PCT, MAX_GPU_LIMIT_PCT, MAX_UI_SCALE_PCT, MIN_GPU_LIMIT_PCT, MIN_UI_SCALE_PCT,
@@ -41,6 +42,7 @@ pub enum SettingsEvent {
     SetSound(bool),
     SetUiScale(u32),
     SetGpuLimit(u32),
+    SetCacheLimit(u32),
     SetDefaultOutputDir(Option<PathBuf>),
     OpenModelsLibrary,
     ChangeDataFolder,
@@ -73,6 +75,9 @@ pub struct SettingsView {
     update_checked_none: bool,
     cache_bytes: Option<u64>,
     clearing_cache: bool,
+    cache_limit_mb: u32,
+    /// Last seen `Activity::is_job_busy`, to clean up once a job ends.
+    was_job_busy: bool,
     installed_modules: Vec<InstalledModule>,
     pending_delete_id: Option<String>,
     deleting_id: Option<String>,
@@ -92,6 +97,7 @@ pub struct SettingsInit {
     pub sound: bool,
     pub ui_scale_pct: u32,
     pub gpu_limit_pct: u32,
+    pub cache_limit_mb: u32,
     pub default_output_dir: Option<PathBuf>,
     pub update: Option<ReleaseUpdate>,
 }
@@ -119,6 +125,7 @@ impl SettingsView {
             sound,
             ui_scale_pct,
             gpu_limit_pct,
+            cache_limit_mb,
             default_output_dir,
             update,
         } = init;
@@ -143,6 +150,11 @@ impl SettingsView {
                 }
             }),
             cx.observe(&activity, |this, activity, cx| {
+                let busy = activity.read(cx).is_job_busy();
+                if this.was_job_busy && !busy {
+                    this.auto_clean_cache(false, cx);
+                }
+                this.was_job_busy = busy;
                 let rev = activity.read(cx).models_revision();
                 if rev != this.models_revision {
                     this.models_revision = rev;
@@ -167,6 +179,8 @@ impl SettingsView {
             update_checked_none: false,
             cache_bytes: None,
             clearing_cache: false,
+            cache_limit_mb,
+            was_job_busy: false,
             installed_modules: Vec::new(),
             pending_delete_id: None,
             deleting_id: None,
@@ -177,8 +191,59 @@ impl SettingsView {
             _subscriptions: subscriptions,
         };
         this.refresh_installed_modules();
-        this.scan_cache_size(cx);
+        // Startup: no job is running yet, so leftovers in tmp are from an interrupted run.
+        this.auto_clean_cache(true, cx);
         this
+    }
+
+    /// Clear `tmp` (on startup) and trim the song cache to the size limit, then re-measure.
+    fn auto_clean_cache(&mut self, startup: bool, cx: &mut Context<Self>) {
+        if self.clearing_cache || self.activity.read(cx).is_job_busy() {
+            return;
+        }
+        self.clearing_cache = true;
+        let data = self.engine.data().clone();
+        let limit_mb = self.cache_limit_mb;
+        self._cache_task = Some(cx.spawn(async move |this, cx| {
+            let (removed, remaining) = cx
+                .background_executor()
+                .spawn(async move {
+                    let dirs = cache_dirs(&data);
+                    if startup {
+                        clear_dir(&dirs.tmp);
+                    }
+                    let removed = if limit_mb == 0 {
+                        0
+                    } else {
+                        cache_prune::prune_song_cache(
+                            &dirs.song_cache,
+                            cache_prune::limit_bytes(limit_mb),
+                        )
+                    };
+                    (removed, measure_cache_bytes(&dirs))
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.clearing_cache = false;
+                this.cache_bytes = Some(remaining);
+                if removed > 0 {
+                    log::info!("auto-cleaned {removed} cached song(s)");
+                    cx.emit(SettingsEvent::CacheCleared);
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    fn set_cache_limit(&mut self, limit_mb: u32, cx: &mut Context<Self>) {
+        if self.cache_limit_mb == limit_mb {
+            return;
+        }
+        self.cache_limit_mb = limit_mb;
+        cx.emit(SettingsEvent::SetCacheLimit(limit_mb));
+        self.auto_clean_cache(false, cx);
+        cx.notify();
     }
 
     pub fn sync_state(&mut self, sync: SettingsSync, window: &mut Window, cx: &mut Context<Self>) {
@@ -762,6 +827,43 @@ impl SettingsView {
                             .disabled(job_busy || self.cache_bytes.unwrap_or(0) == 0)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.confirm_clear_cache(window, cx);
+                            })),
+                    ),
+            )
+            .child(
+                v_flex()
+                    .gap_1p5()
+                    .child(
+                        v_flex()
+                            .child(Label::new(t!("settings_tab.storage.auto_clean")).text_sm())
+                            .child(
+                                Label::new(t!("settings_tab.storage.auto_clean_hint"))
+                                    .text_xs()
+                                    .text_color(muted),
+                            ),
+                    )
+                    .child(
+                        h_flex()
+                            .gap_1()
+                            .children(CACHE_LIMIT_CHOICES_MB.into_iter().map(|mb| {
+                                let selected = mb == self.cache_limit_mb;
+                                let label: SharedString = if mb == 0 {
+                                    t!("settings_tab.storage.auto_clean_off")
+                                        .into_owned()
+                                        .into()
+                                } else {
+                                    cache_prune::limit_label(mb).into()
+                                };
+                                Button::new(("settings-cache-limit", mb as usize))
+                                    .small()
+                                    .flex_1()
+                                    .label(label)
+                                    .selected(selected)
+                                    .when(selected, |b| b.primary())
+                                    .when(!selected, |b| b.outline())
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.set_cache_limit(mb, cx)
+                                    }))
                             })),
                     ),
             )
@@ -1388,24 +1490,6 @@ fn describe_module(
             None,
         ),
     }
-}
-
-fn dir_size(path: &Path) -> u64 {
-    let Ok(entries) = std::fs::read_dir(path) else {
-        return 0;
-    };
-    let mut total = 0u64;
-    for entry in entries.flatten() {
-        let p = entry.path();
-        if let Ok(meta) = entry.metadata() {
-            if meta.is_dir() {
-                total = total.saturating_add(dir_size(&p));
-            } else {
-                total = total.saturating_add(meta.len());
-            }
-        }
-    }
-    total
 }
 
 /// What "clear cache" covers: the per-song caches (always in the data folder), leftovers of
