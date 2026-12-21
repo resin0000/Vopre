@@ -6,7 +6,6 @@
         （config.BACKING_ENGINE = "basic_pitch" 時退回只用 Basic Pitch 的舊流程）
 """
 import logging
-import math
 import os
 import shutil
 import tempfile
@@ -25,7 +24,6 @@ from .backing_filter import (
     _bandpass_stereo_lr,
     _bleed_cqt_pair,
     _backing_is_wider_than_main,
-    _clean_polyphony_grid,
     _filter_harmonic_ghosts,
     _filter_out_of_scale_weak_notes,
     _filter_semitone_clashes,
@@ -40,13 +38,7 @@ from .device_utils import resolve_onnx_providers
 from .game_engine import DEFAULT_GAME_MODEL_SIZE, GameExtractor, normalize_game_size, release_game_sessions
 from .vocal_postproc import VocalNote, apply_quantization, note_in_intervals, refine_main_vocal_notes, release_f0_models
 from .voice_assign import (
-    _assignment_cost,
-    _choose_lanes,
     _compute_note_pans,
-    _compute_register_anchors,
-    _group_by_onset,
-    _is_sounding,
-    _search_voices,
     assign_notes_to_voices,
     estimate_backing_voice_count,
     estimate_section_voice_counts,

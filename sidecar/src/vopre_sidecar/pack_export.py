@@ -108,14 +108,18 @@ def write_exports_and_info(
         ("03_Backing_Vocal", paths.out_backing, "#10B981"),
     ]
     midi_tracks = [
-        ("04_Main_Vocal", paths.main_mid, "#FB923C"),
-        ("05_Backing_Vocal", paths.backing_mid, "#34D399"),
+        (name, path, color)
+        for name, path, color in (
+            ("04_Main_Vocal", paths.main_mid, "#FB923C"),
+            ("05_Backing_Vocal", paths.backing_mid, "#34D399"),
+        )
+        if os.path.exists(path)
     ]
-    if "dawproject" in fmt_set:
+    if "dawproject" in fmt_set and midi_tracks:
         _export_safely("DAWproject", generate_dawproject, song_title, dawproject_path, audio_tracks, midi_tracks, bpm)
-    if "rpp" in fmt_set:
+    if "rpp" in fmt_set and midi_tracks:
         _export_safely("REAPER (.rpp)", export_reaper_rpp, song_title, rpp_path, audio_tracks, midi_tracks, bpm)
-    if "musicxml" in fmt_set:
+    if "musicxml" in fmt_set and os.path.exists(paths.main_mid):
         _export_safely("MusicXML", export_musicxml, song_title, musicxml_path, paths.main_mid, bpm, key_info)
 
     lyrics_txt_path = os.path.join(song_dir, "08_Lyrics.txt")
@@ -126,11 +130,14 @@ def write_exports_and_info(
 
     with open(info_txt_path, "w", encoding="utf-8") as f:
         f.write(tr("info.title", value=song_title) + "\n")
-        f.write(f"BPM: {bpm_text()}\n")
-        f.write(tr("info.key", value=key_info.label) + "\n")
+        if bpm is not None:
+            f.write(f"BPM: {bpm_text()}\n")
+        if key_info is not None:
+            f.write(tr("info.key", value=key_info.label) + "\n")
         if key_modulations:
             f.write(tr("info.key_modulations", value=", ".join(key_modulations)) + "\n")
-        f.write(tr("info.time_signature") + "\n")
+        if bpm is not None:
+            f.write(tr("info.time_signature") + "\n")
         f.write(tr("info.lead_in", value=pad_text()) + "\n")
         f.write(tr("info.lead_in_note_1") + "\n")
         f.write(tr("info.lead_in_note_2") + "\n")
@@ -149,12 +156,12 @@ def write_exports_and_info(
             f.write(f"{tr('info.file.lyrics_txt')}: {os.path.basename(lyrics_txt_path)}\n")
 
     def summary():
-        lines = [
-            "### " + song_title + tr("punct.parenthesized", value=tr(badge)),
-            tr("summary.key", value=key_info.label),
-            tr("summary.bpm", value=bpm_text()),
-            tr("summary.lead_in", value=pad_text()),
-        ]
+        lines = ["### " + song_title + tr("punct.parenthesized", value=tr(badge))]
+        if key_info is not None:
+            lines.append(tr("summary.key", value=key_info.label))
+        if bpm is not None:
+            lines.append(tr("summary.bpm", value=bpm_text()))
+        lines.append(tr("summary.lead_in", value=pad_text()))
         if key_modulations:
             lines.append(tr("summary.key_modulations", value=", ".join(key_modulations)))
         if backing_voices_used is not None:

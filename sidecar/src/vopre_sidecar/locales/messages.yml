@@ -6,173 +6,277 @@ _version: 2
 # Errors
 error.no_source:
   zh-TW: "請輸入 YouTube 網址或選擇本機音訊檔案。"
+  zh-CN: "请输入 YouTube 链接或选择本地音频文件。"
   en: "Enter a YouTube link or upload an audio file."
   ja: "YouTube のリンクを入力するか、音声ファイルをアップロードしてください。"
+  ko: "YouTube 링크를 입력하거나 로컬 오디오 파일을 선택하세요."
 error.youtube_no_wav:
   zh-TW: "YouTube 音訊下載後未找到 WAV 檔案，請確認 FFmpeg 與網址是否正常。"
+  zh-CN: "YouTube 音频下载后未找到 WAV 文件，请检查 FFmpeg 与链接是否正常。"
   en: "No WAV file after the YouTube download. Check FFmpeg and the link."
   ja: "YouTube からの取得後に WAV が見つかりません。FFmpeg とリンクを確認してください。"
+  ko: "YouTube 오디오 다운로드 후 WAV 파일을 찾을 수 없습니다. FFmpeg와 링크를 확인하세요."
 error.sep_outputs:
   zh-TW: "分離模型 {model} 的輸出不是預期的「人聲 (Vocals) + 另一個分軌」：{files}"
+  zh-CN: "分离模型 {model} 的输出不符合预期的“人声 (Vocals) + 另一音轨”：{files}"
   en: "The separation model {model} did not produce the expected (Vocals) file and one other stem: {files}"
   ja: "分離モデル {model} の出力が想定した「ボーカル (Vocals) + もう 1 つのステム」ではありません：{files}"
+  ko: "분리 모델 {model}의 출력이 예상된 '보컬 (Vocals) + 다른 트랙' 형식이 아닙니다: {files}"
 error.song_stems_missing:
   zh-TW: "找不到該曲目的分軌音檔，請重新執行完整流程。"
+  zh-CN: "找不到该曲目的分轨音频文件，请重新执行完整流程。"
   en: "Stems for this song are missing. Please process it again."
   ja: "この曲の分離データが見つかりません。最初から処理し直してください。"
+  ko: "이 곡의 분리 스템 파일을 찾을 수 없습니다. 전체 과정을 다시 실행해 주세요."
 
 # Punctuation
 punct.list_separator:
   zh-TW: "，"
+  zh-CN: "，"
   en: ", "
   ja: "、"
+  ko: ", "
 punct.parenthesized:
   zh-TW: "（{value}）"
+  zh-CN: "（{value}）"
   en: " ({value})"
   ja: "（{value}）"
+  ko: " ({value})"
 
 # Tempo
 bpm.source.manual:
   zh-TW: "手動指定"
+  zh-CN: "手动指定"
   en: "manual"
   ja: "手動指定"
+  ko: "수동 지정"
 bpm.source.detected:
   zh-TW: "自動偵測"
+  zh-CN: "自动检测"
   en: "detected"
   ja: "自動検出"
+  ko: "자동 감지"
 bpm.source.default:
   zh-TW: "預設值"
+  zh-CN: "默认值"
   en: "default"
   ja: "初期値"
+  ko: "기본값"
 bpm.half_time:
   zh-TW: "半速參考 {bpm}"
+  zh-CN: "半速参考 {bpm}"
   en: "half-time {bpm}"
   ja: "半分のテンポ {bpm}"
+  ko: "하프타임 {bpm}"
 bpm.double_time:
   zh-TW: "倍速參考 {bpm}"
+  zh-CN: "倍速参考 {bpm}"
   en: "double-time {bpm}"
   ja: "倍のテンポ {bpm}"
+  ko: "더블타임 {bpm}"
 bpm.unsteady:
   zh-TW: "偵測到速度不固定，格線僅能大致對齊"
+  zh-CN: "检测到速度不固定，网格仅能大致对齐"
   en: "tempo varies, grid alignment is approximate"
   ja: "テンポが一定でないため、グリッドはおおよそです"
+  ko: "템포 변화가 감지되어 그리드 정렬이 대략적입니다"
 
 # Key
 key.major:
   zh-TW: "Major (大調)"
+  zh-CN: "Major (大调)"
   en: "Major"
   ja: "Major (長調)"
+  ko: "Major (장조)"
 key.minor:
   zh-TW: "Minor (小調)"
+  zh-CN: "Minor (小调)"
   en: "Minor"
   ja: "Minor (短調)"
+  ko: "Minor (단조)"
 
 # Lead-in silence
 pad.seconds:
   zh-TW: "{sec} 秒"
+  zh-CN: "{sec} 秒"
   en: "{sec} s"
   ja: "{sec} 秒"
+  ko: "{sec}초"
 pad.none:
   zh-TW: "無（第一拍原已位於格線上）"
+  zh-CN: "无（第一拍原本已位于网格线上）"
   en: "none (the first beat is already on the grid)"
   ja: "なし（1拍目が最初からグリッド上）"
+  ko: "없음 (첫 박자가 이미 그리드 위에 있음)"
 
 # 06_Song_Info.txt
 info.title:
   zh-TW: "曲名：{value}"
+  zh-CN: "曲名：{value}"
   en: "Title: {value}"
   ja: "曲名：{value}"
+  ko: "곡명: {value}"
 info.key:
   zh-TW: "調性：{value}"
+  zh-CN: "调性：{value}"
   en: "Key: {value}"
   ja: "キー：{value}"
+  ko: "조성: {value}"
 info.time_signature:
   zh-TW: "拍號：4/4（固定）"
+  zh-CN: "拍号：4/4（固定）"
   en: "Time signature: 4/4 (fixed)"
   ja: "拍子：4/4（固定）"
+  ko: "박자표: 4/4 (고정)"
 info.lead_in:
   zh-TW: "前置對齊空白：{value}"
+  zh-CN: "前置对齐空白：{value}"
   en: "Lead-in silence: {value}"
   ja: "冒頭の無音：{value}"
+  ko: "앞부분 정렬 무음: {value}"
 info.lead_in_note_1:
   zh-TW: "  所有 WAV 與 MIDI 開頭皆已補上相同長度的靜音，使第一小節對齊 DAW 格線；"
+  zh-CN: "  所有 WAV 与 MIDI 开头均已补上相同长度的静音，使第 1 小节对齐 DAW 网格线；"
   en: "  All WAV and MIDI files start with the same silence so bar 1 lines up with the DAW grid;"
   ja: "  すべての WAV と MIDI の冒頭に同じ長さの無音を加え、1小節目を DAW のグリッドに合わせています。"
+  ko: "  모든 WAV와 MIDI 시작 부분에 동일한 길이의 무음을 추가해 1마디를 DAW 그리드에 맞췄습니다."
 info.lead_in_note_2:
   zh-TW: "  全部自 0 秒起擺放即可對齊。"
+  zh-CN: "  全部从 0 秒起放置即可对齐。"
   en: "  place every file at 0:00."
   ja: "  すべて 0 秒の位置に置いてください。"
+  ko: "  모든 파일을 0초 위치에 배치하면 바로 정렬됩니다."
 info.harmony_parts:
   zh-TW: "和聲聲部：{count} 軌"
+  zh-CN: "和声声部：{count} 轨"
   en: "Harmony parts: {count}"
   ja: "ハモリ：{count} パート"
+  ko: "화음 파트: {count}트랙"
 info.harmony_bleed:
   zh-TW: "疑似混入和聲區段（建議確認）：{value}"
+  zh-CN: "疑似混入和声区段（建议确认）：{value}"
   en: "Possible harmony bleed (please check): {value}"
   ja: "ハモリ混入の可能性（要確認）：{value}"
+  ko: "화음 유입 의심 구간 (확인 권장): {value}"
 info.file.dawproject:
   zh-TW: "DAW 專案檔"
+  zh-CN: "DAW 工程文件"
   en: "DAW project"
   ja: "DAW プロジェクト"
+  ko: "DAW 프로젝트 파일"
 info.file.rpp:
   zh-TW: "REAPER 專案檔"
+  zh-CN: "REAPER 工程文件"
   en: "REAPER project"
   ja: "REAPER プロジェクト"
+  ko: "REAPER 프로젝트 파일"
 info.file.musicxml:
   zh-TW: "MusicXML 樂譜檔"
+  zh-CN: "MusicXML 乐谱文件"
   en: "MusicXML score"
   ja: "MusicXML 楽譜"
+  ko: "MusicXML 악보 파일"
 info.file.lyrics_txt:
   zh-TW: "逐行歌詞檔"
+  zh-CN: "逐行歌词文件"
   en: "Lyrics text"
   ja: "歌詞テキスト"
+  ko: "가사 텍스트 파일"
 info.key_modulations:
   zh-TW: "偵測到轉調區段：{value}"
+  zh-CN: "检测到转调区段：{value}"
   en: "Detected key changes: {value}"
   ja: "転調区間を検出：{value}"
+  ko: "감지된 전조 구간: {value}"
 
 # Result summary (summary_md)
 badge.done:
   zh-TW: "完成"
+  zh-CN: "完成"
   en: "Done"
   ja: "完了"
+  ko: "완료"
 badge.made:
   zh-TW: "製備完成"
+  zh-CN: "处理完成"
   en: "Done"
   ja: "完了"
+  ko: "생성 완료"
 badge.reused_stems:
   zh-TW: "沿用分離快取"
+  zh-CN: "复用分离缓存"
   en: "Reused stems"
   ja: "分離データを再利用"
+  ko: "분리 캐시 재사용"
 badge.midi_only:
   zh-TW: "僅重新產生 MIDI"
+  zh-CN: "仅重新生成 MIDI"
   en: "Redo MIDI only"
   ja: "MIDI だけ作り直す"
+  ko: "MIDI만 다시 생성"
+badge.stems_only:
+  zh-TW: "純三軌分離"
+  zh-CN: "仅三轨分离"
+  en: "Stems only"
+  ja: "3ステム分離のみ"
+  ko: "3트랙 분리만"
+badge.mmo:
+  zh-TW: "MMO 伴唱完成"
+  zh-CN: "MMO 伴唱完成"
+  en: "MMO ready"
+  ja: "MMO 作成完了"
+  ko: "MMO 생성 완료"
+summary.mmo_file:
+  zh-TW: "- **輸出檔案**：{name}（已保留伴奏＋和聲，未儲存主唱）"
+  zh-CN: "- **输出文件**：{name}（已保留伴奏＋和声，未保存主唱）"
+  en: "- **Output file**: {name} (Instrumental + Backing mixed; Main vocal discarded)"
+  ja: "- **出力ファイル**：{name}（伴奏＋ハモリのみ、メインボーカルは保存せず）"
+  ko: "- **출력 파일**: {name} (반주 + 화음 믹스, 메인 보컬 제외)"
+summary.mmo_gain:
+  zh-TW: "- **和聲音量調整**：{gain}"
+  zh-CN: "- **和声音量调整**：{gain}"
+  en: "- **Backing level**: {gain}"
+  ja: "- **ハモリ音量調整**：{gain}"
+  ko: "- **화음 볼륨 조정**: {gain}"
 summary.key:
   zh-TW: "- **調性**：{value}"
+  zh-CN: "- **调性**：{value}"
   en: "- **Key**: {value}"
   ja: "- **キー**：{value}"
+  ko: "- **조성**: {value}"
 summary.bpm:
   zh-TW: "- **BPM**：{value}，固定 4/4 拍"
+  zh-CN: "- **BPM**：{value}，固定 4/4 拍"
   en: "- **BPM**: {value}, fixed 4/4"
   ja: "- **BPM**：{value}、4/4 拍子固定"
+  ko: "- **BPM**: {value}, 4/4 박자 고정"
 summary.lead_in:
   zh-TW: "- **前置對齊空白**：{value}"
+  zh-CN: "- **前置对齐空白**：{value}"
   en: "- **Lead-in silence**: {value}"
   ja: "- **冒頭の無音**：{value}"
+  ko: "- **앞부분 정렬 무음**: {value}"
 summary.harmony_parts:
   zh-TW: "- **和聲聲部**：{count} 軌"
+  zh-CN: "- **和声声部**：{count} 轨"
   en: "- **Harmony parts**: {count}"
   ja: "- **ハモリ**：{count} パート"
+  ko: "- **화음 파트**: {count}트랙"
 summary.harmony_none:
   zh-TW: "- **和聲聲部**：無（0 軌）"
+  zh-CN: "- **和声声部**：无（0 轨）"
   en: "- **Harmony parts**: none"
   ja: "- **ハモリ**：なし"
+  ko: "- **화음 파트**: 없음 (0트랙)"
 summary.harmony_bleed:
   zh-TW: "- **疑似和聲混入主唱**：{value}"
+  zh-CN: "- **疑似和声混入主唱**：{value}"
   en: "- **Possible harmony bleed into lead**: {value}"
   ja: "- **メインへのハモリ混入の可能性**：{value}"
+  ko: "- **메인 보컬에 화음 유입 의심**: {value}"
 summary.key_modulations:
   zh-TW: "- **偵測到轉調**：{value}"
+  zh-CN: "- **检测到转调**：{value}"
   en: "- **Key changes**: {value}"
   ja: "- **転調区間**：{value}"
+  ko: "- **감지된 전조**: {value}"

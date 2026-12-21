@@ -212,7 +212,7 @@ def _align_kashi_readings(norm_text: str, words: list[list[str]], kashi_model_di
 
         readings = []
         while ei < len(edge_spans) and edge_spans[ei][0] < cur_end:
-            e_surf, e_read = edge_spans[ei][2], edge_spans[ei][3]
+            e_read = edge_spans[ei][3]
             if len(combined_surf) == 1 and w_pos0 == "助詞" and w_surf == "は":
                 e_read = "わ"
             elif len(combined_surf) == 1 and w_pos0 == "助詞" and w_surf == "へ":

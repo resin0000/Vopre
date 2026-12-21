@@ -70,30 +70,44 @@ pub const CANCEL_METHOD: &str = "$/cancel";
 pub enum Language {
     #[serde(rename = "zhtw")]
     ZhTw,
+    #[serde(rename = "zhcn")]
+    ZhCn,
     #[serde(rename = "en")]
     En,
     #[serde(rename = "ja")]
     Ja,
+    #[serde(rename = "ko")]
+    Ko,
 }
 
 impl Language {
-    pub const ALL: [Self; 3] = [Self::ZhTw, Self::En, Self::Ja];
+    pub const ALL: [Self; 5] = [Self::En, Self::ZhTw, Self::ZhCn, Self::Ja, Self::Ko];
 
-    /// BCP 47 tag, as used by the app's locale files (`zh-TW`, `en`, `ja`).
+    /// BCP 47 tag, as used by the app's locale files (`zh-TW`, `zh-CN`, `en`, `ja`, `ko`).
     pub fn locale(self) -> &'static str {
         match self {
             Self::ZhTw => "zh-TW",
+            Self::ZhCn => "zh-CN",
             Self::En => "en",
             Self::Ja => "ja",
+            Self::Ko => "ko",
         }
     }
 
     pub fn from_locale(tag: &str) -> Option<Self> {
-        let tag = tag.to_ascii_lowercase();
-        if tag.starts_with("zh") {
+        let tag = tag.to_ascii_lowercase().replace('_', "-");
+        if tag.starts_with("zh-cn")
+            || tag.starts_with("zh-hans")
+            || tag.starts_with("zh-sg")
+            || tag == "zhcn"
+        {
+            Some(Self::ZhCn)
+        } else if tag.starts_with("zh") || tag == "zhtw" {
             Some(Self::ZhTw)
         } else if tag.starts_with("ja") {
             Some(Self::Ja)
+        } else if tag.starts_with("ko") {
+            Some(Self::Ko)
         } else if tag.starts_with("en") {
             Some(Self::En)
         } else {
@@ -105,8 +119,10 @@ impl Language {
     pub fn native_name(self) -> &'static str {
         match self {
             Self::ZhTw => "繁體中文",
+            Self::ZhCn => "简体中文",
             Self::En => "English",
             Self::Ja => "日本語",
+            Self::Ko => "한국어",
         }
     }
 }
@@ -282,6 +298,15 @@ impl ModelFile {
     }
 }
 
+/// Optional MIDI transcription targets passed to [`ModelCatalog::required_for`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MidiModelPlan<'a> {
+    pub run_main: bool,
+    pub run_backing: bool,
+    pub dereverb: Option<&'a str>,
+    pub game_size: GameSize,
+}
+
 impl ModelCatalog {
     /// Model ids a job needs, in download order. `custom` is only read for
     /// [`SepMode::Custom`]; Custom without it needs no separation models. `dereverb` is the
@@ -292,6 +317,27 @@ impl ModelCatalog {
         custom: Option<&'a CustomSep>,
         dereverb: Option<&'a str>,
         game_size: GameSize,
+    ) -> Vec<&'a str> {
+        self.required_for(
+            JobMode::Separate,
+            sep_mode,
+            custom,
+            Some(MidiModelPlan {
+                run_main: true,
+                run_backing: true,
+                dereverb,
+                game_size,
+            }),
+        )
+    }
+
+    /// Model ids a job needs for a specific mode and MIDI targets, in download order.
+    pub fn required_for<'a>(
+        &'a self,
+        mode: JobMode,
+        sep_mode: SepMode,
+        custom: Option<&'a CustomSep>,
+        midi: Option<MidiModelPlan<'a>>,
     ) -> Vec<&'a str> {
         let sep: Vec<&str> = match (sep_mode, custom) {
             (SepMode::Custom, Some(c)) => vec![c.vocals.as_str(), c.karaoke.as_str()],
@@ -304,15 +350,28 @@ impl ModelCatalog {
                 .map(String::as_str)
                 .collect(),
         };
-        let game = self
-            .game_sizes
-            .get(game_size.as_str())
+        let active_midi = midi.filter(|_| mode == JobMode::Separate);
+        let run_main = active_midi.is_some_and(|m| m.run_main);
+        let run_backing = active_midi.is_some_and(|m| m.run_backing);
+        let derev = active_midi.filter(|m| m.run_main).and_then(|m| m.dereverb);
+        let game = active_midi
+            .filter(|m| m.run_main)
+            .and_then(|m| self.game_sizes.get(m.game_size.as_str()))
             .into_iter()
             .flatten()
             .map(String::as_str);
-        let shared = self.shared.iter().map(String::as_str);
+        let any_midi = run_main || run_backing;
+        let shared = self
+            .shared
+            .iter()
+            .map(String::as_str)
+            .filter(|&id| match id {
+                "audio-separator:lists" => true,
+                "dettato" => run_backing,
+                _ => any_midi,
+            });
         let mut ids: Vec<&str> = Vec::new();
-        for id in sep.into_iter().chain(dereverb).chain(game).chain(shared) {
+        for id in sep.into_iter().chain(derev).chain(game).chain(shared) {
             if !ids.contains(&id) {
                 ids.push(id);
             }
@@ -610,9 +669,41 @@ pub struct LyricSettings {
     pub reference_lyrics: String,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JobMode {
+    /// Separate into instrumental, lead vocal and backing vocals (+ optional MIDI).
+    #[default]
+    Separate,
+    /// Music Minus One: mix instrumental + backing vocals into one file without saving Main.
+    Mmo,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MmoFormat {
+    #[default]
+    Wav,
+    Flac,
+    Mp3,
+}
+
+impl MmoFormat {
+    pub const ALL: [Self; 3] = [Self::Wav, Self::Flac, Self::Mp3];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Wav => "wav",
+            Self::Flac => "flac",
+            Self::Mp3 => "mp3",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct JobRunParams {
     pub source: Source,
+    pub mode: JobMode,
     pub sep_mode: SepMode,
     /// Required when `sep_mode` is Custom, otherwise left out.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -621,6 +712,12 @@ pub struct JobRunParams {
     /// [`SepStep::Dereverb`]); `None` turns de-reverb off. Always sent: `null` means off.
     /// It only changes the copies MIDI is made from, never the stems in the pack.
     pub dereverb: Option<String>,
+    pub run_main_midi: bool,
+    pub run_backing_midi: bool,
+    pub mmo_backing_gain_db: f64,
+    pub mmo_format: MmoFormat,
+    pub use_gpu: bool,
+    pub gpu_limit_pct: u32,
     /// Optional path to an official high-quality instrumental file to align and use.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub inst_file: Option<PathBuf>,
@@ -639,12 +736,17 @@ pub struct JobRunParams {
 pub struct JobResult {
     pub song: String,
     pub song_dir: PathBuf,
+    #[serde(default)]
+    pub mode: JobMode,
     pub reused_stems: bool,
     /// Short Markdown summary.
     pub summary_md: Localized,
+    #[serde(default)]
     pub bpm: String,
     pub key: Localized,
+    #[serde(default)]
     pub pad_sec: f64,
+    #[serde(default)]
     pub backing_voices: u32,
     pub stems: Stems,
     pub midi: VocalMidi,
@@ -665,17 +767,24 @@ impl Localized {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 pub struct Stems {
-    pub instrumental: PathBuf,
-    pub main_vocal: PathBuf,
-    pub backing_vocal: PathBuf,
+    #[serde(default)]
+    pub instrumental: Option<PathBuf>,
+    #[serde(default)]
+    pub main_vocal: Option<PathBuf>,
+    #[serde(default)]
+    pub backing_vocal: Option<PathBuf>,
+    #[serde(default)]
+    pub mmo: Option<PathBuf>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 pub struct VocalMidi {
-    pub main_vocal: PathBuf,
-    pub backing_vocal: PathBuf,
+    #[serde(default)]
+    pub main_vocal: Option<PathBuf>,
+    #[serde(default)]
+    pub backing_vocal: Option<PathBuf>,
 }
 
 /// Processing stages, in order. The frontend owns their display text.
@@ -692,6 +801,7 @@ pub enum Stage {
     PadStems,
     MainMidi,
     BackingMidi,
+    MixMmo,
     Export,
     #[serde(other)]
     Unknown,
@@ -750,9 +860,16 @@ mod tests {
     fn source_is_externally_tagged() {
         let p = JobRunParams {
             source: Source::File("a.flac".into()),
+            mode: JobMode::Separate,
             sep_mode: SepMode::Fast,
             custom_sep: None,
             dereverb: None,
+            run_main_midi: true,
+            run_backing_midi: true,
+            mmo_backing_gain_db: 0.0,
+            mmo_format: MmoFormat::Wav,
+            use_gpu: true,
+            gpu_limit_pct: 100,
             inst_file: None,
             output_dir: None,
             lyric: None,
@@ -955,13 +1072,90 @@ mod tests {
             assert_eq!(Language::from_locale(lang.locale()), Some(lang));
         }
         assert_eq!(Language::from_locale("zh-Hant-TW"), Some(Language::ZhTw));
+        assert_eq!(Language::from_locale("zh_CN"), Some(Language::ZhCn));
+        assert_eq!(Language::from_locale("zh-Hans-SG"), Some(Language::ZhCn));
+        assert_eq!(Language::from_locale("ko-KR"), Some(Language::Ko));
     }
 
     #[test]
     fn localized_text_falls_back_to_any_language() {
         let text: Localized = serde_json::from_str(r#"{"zhtw": "完成", "en": "Done"}"#).unwrap();
         assert_eq!(text.get(Language::En), "Done");
-        assert_eq!(text.get(Language::Ja), "完成");
+        assert_eq!(text.get(Language::Ja), "Done");
         assert_eq!(Localized::default().get(Language::Ja), "");
+    }
+
+    #[test]
+    fn required_for_respects_mmo_and_midi_targets() {
+        let catalog: ModelCatalog = serde_json::from_value(json!({
+            "sep_modes": {"balanced": ["v.ckpt", "k.ckpt"]},
+            "game_sizes": {"large": ["game:large"]},
+            "shared": [
+                "audio-separator:lists",
+                "beat_this",
+                "tifa",
+                "dettato",
+                "basic_pitch"
+            ],
+            "models": {}
+        }))
+        .unwrap();
+        let midi = |run_main: bool, run_backing: bool| {
+            Some(MidiModelPlan {
+                run_main,
+                run_backing,
+                dereverb: Some("derev.ckpt"),
+                game_size: GameSize::Large,
+            })
+        };
+
+        assert_eq!(
+            catalog.required_for(JobMode::Mmo, SepMode::Balanced, None, midi(true, true)),
+            vec!["v.ckpt", "k.ckpt", "audio-separator:lists"]
+        );
+        assert_eq!(
+            catalog.required_for(
+                JobMode::Separate,
+                SepMode::Balanced,
+                None,
+                midi(false, false)
+            ),
+            vec!["v.ckpt", "k.ckpt", "audio-separator:lists"]
+        );
+        assert_eq!(
+            catalog.required_for(
+                JobMode::Separate,
+                SepMode::Balanced,
+                None,
+                midi(true, false)
+            ),
+            vec![
+                "v.ckpt",
+                "k.ckpt",
+                "derev.ckpt",
+                "game:large",
+                "audio-separator:lists",
+                "beat_this",
+                "tifa",
+                "basic_pitch"
+            ]
+        );
+        assert_eq!(
+            catalog.required_for(
+                JobMode::Separate,
+                SepMode::Balanced,
+                None,
+                midi(false, true)
+            ),
+            vec![
+                "v.ckpt",
+                "k.ckpt",
+                "audio-separator:lists",
+                "beat_this",
+                "tifa",
+                "dettato",
+                "basic_pitch"
+            ]
+        );
     }
 }

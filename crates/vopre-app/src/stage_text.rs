@@ -37,6 +37,7 @@ pub fn key(stage: Stage) -> &'static str {
         Stage::PadStems => "pad_stems",
         Stage::MainMidi => "main_midi",
         Stage::BackingMidi => "backing_midi",
+        Stage::MixMmo => "mix_mmo",
         Stage::Export => "export",
         Stage::Unknown => "unknown",
     }
@@ -52,7 +53,11 @@ pub fn message(stage: Stage, n: u32) -> Option<String> {
     if stage == Stage::Unknown {
         return None;
     }
-    Some(t!(format!("progress.{}.{n}", key(stage))).into_owned())
+    let progress_key = match stage {
+        Stage::MixMmo => "export",
+        _ => key(stage),
+    };
+    Some(t!(format!("progress.{progress_key}.{n}")).into_owned())
 }
 
 /// Picks message numbers at random without showing the same one twice in a row.

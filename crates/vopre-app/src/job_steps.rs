@@ -4,9 +4,18 @@
 
 use std::time::{Duration, Instant};
 
-use vopre_protocol::Stage;
+use vopre_protocol::{JobMode, Stage};
 
 use crate::stage_text::STAGES;
+
+const MMO_STAGES: [Stage; 6] = [
+    Stage::ProbeSource,
+    Stage::PrepareAudio,
+    Stage::SepVocals,
+    Stage::SepKaraoke,
+    Stage::MixMmo,
+    Stage::Export,
+];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum StepState {
@@ -28,15 +37,41 @@ pub struct JobSteps {
     steps: Vec<(Stage, StepState)>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlanSpec {
+    pub mode: JobMode,
+    pub cached_song: bool,
+    pub dereverb: bool,
+    pub run_main_midi: bool,
+    pub run_backing_midi: bool,
+}
+
 impl JobSteps {
     /// The steps a job can go through. Redoing MIDI for a cached song has no source or
     /// separation steps; with de-reverb off there's no de-reverb step.
+    #[cfg(test)]
     pub fn planned(midi_only: bool, dereverb: bool) -> Self {
-        let steps = STAGES
+        Self::from_plan(PlanSpec {
+            mode: JobMode::Separate,
+            cached_song: midi_only,
+            dereverb,
+            run_main_midi: true,
+            run_backing_midi: true,
+        })
+    }
+
+    pub fn from_plan(spec: PlanSpec) -> Self {
+        let base: &[Stage] = match spec.mode {
+            JobMode::Mmo => &MMO_STAGES,
+            JobMode::Separate => &STAGES,
+        };
+        let any_midi =
+            spec.mode == JobMode::Separate && (spec.run_main_midi || spec.run_backing_midi);
+        let steps = base
             .iter()
             .copied()
             .filter(|s| {
-                !(midi_only
+                !(spec.cached_song
                     && matches!(
                         s,
                         Stage::ProbeSource
@@ -45,7 +80,13 @@ impl JobSteps {
                             | Stage::SepKaraoke
                     ))
             })
-            .filter(|s| dereverb || *s != Stage::Dereverb)
+            .filter(|s| match s {
+                Stage::Dereverb => any_midi && spec.run_main_midi && spec.dereverb,
+                Stage::BeatGrid | Stage::AnalyzeKey => any_midi,
+                Stage::MainMidi => spec.mode == JobMode::Separate && spec.run_main_midi,
+                Stage::BackingMidi => spec.mode == JobMode::Separate && spec.run_backing_midi,
+                _ => true,
+            })
             .map(|s| (s, StepState::Pending))
             .collect();
         Self { steps }
@@ -99,9 +140,9 @@ impl JobSteps {
 
 #[cfg(test)]
 mod tests {
-    use super::{JobSteps, StepState};
+    use super::{JobSteps, PlanSpec, StepState};
     use std::time::{Duration, Instant};
-    use vopre_protocol::Stage;
+    use vopre_protocol::{JobMode, Stage};
 
     fn states(steps: &JobSteps) -> Vec<(Stage, &'static str)> {
         steps
@@ -126,6 +167,68 @@ mod tests {
         let midi_only = JobSteps::planned(true, true);
         assert_eq!(midi_only.iter().next().unwrap().0, Stage::Dereverb);
         assert_eq!(midi_only.len(), 7);
+    }
+
+    #[test]
+    fn plan_spec_handles_mmo_and_selective_midi() {
+        let mmo: Vec<Stage> = JobSteps::from_plan(PlanSpec {
+            mode: JobMode::Mmo,
+            cached_song: false,
+            dereverb: true,
+            run_main_midi: true,
+            run_backing_midi: true,
+        })
+        .iter()
+        .map(|(s, _)| s)
+        .collect();
+        assert_eq!(
+            mmo,
+            vec![
+                Stage::ProbeSource,
+                Stage::PrepareAudio,
+                Stage::SepVocals,
+                Stage::SepKaraoke,
+                Stage::MixMmo,
+                Stage::Export,
+            ]
+        );
+
+        let stems_only: Vec<Stage> = JobSteps::from_plan(PlanSpec {
+            mode: JobMode::Separate,
+            cached_song: false,
+            dereverb: true,
+            run_main_midi: false,
+            run_backing_midi: false,
+        })
+        .iter()
+        .map(|(s, _)| s)
+        .collect();
+        assert_eq!(
+            stems_only,
+            vec![
+                Stage::ProbeSource,
+                Stage::PrepareAudio,
+                Stage::SepVocals,
+                Stage::SepKaraoke,
+                Stage::PadStems,
+                Stage::Export,
+            ]
+        );
+
+        let backing_only: Vec<Stage> = JobSteps::from_plan(PlanSpec {
+            mode: JobMode::Separate,
+            cached_song: false,
+            dereverb: true,
+            run_main_midi: false,
+            run_backing_midi: true,
+        })
+        .iter()
+        .map(|(s, _)| s)
+        .collect();
+        assert!(!backing_only.contains(&Stage::Dereverb));
+        assert!(!backing_only.contains(&Stage::MainMidi));
+        assert!(backing_only.contains(&Stage::BackingMidi));
+        assert!(backing_only.contains(&Stage::BeatGrid));
     }
 
     #[test]

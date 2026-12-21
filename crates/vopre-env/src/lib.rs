@@ -160,6 +160,11 @@ impl DataDir {
     pub fn cache(&self) -> PathBuf {
         self.root.join("cache")
     }
+    /// Per-song caches (raw stems, de-reverbed vocal, meta.json). Always in the data folder,
+    /// wherever the outputs go, so every output folder and MMO share one copy.
+    pub fn song_cache(&self) -> PathBuf {
+        self.cache().join("songs")
+    }
     pub fn envs(&self) -> PathBuf {
         self.root.join("envs")
     }
@@ -609,6 +614,7 @@ pub fn sidecar_command(
         ("VOPRE_DATA_DIR", data.root().into()),
         ("VOPRE_MODELS_DIR", data.models().into()),
         ("VOPRE_SONGS_DIR", data.songs().into()),
+        ("VOPRE_SONG_CACHE_DIR", data.song_cache().into()),
         ("VOPRE_SIDECAR_VERSION", source.version.clone().into()),
         ("TMP", data.tmp().into()),
         ("TEMP", data.tmp().into()),

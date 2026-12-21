@@ -492,7 +492,7 @@ impl Render for ModelPicker {
                     .child(
                         v_flex()
                             .id("picker-list")
-                            .h(rems(22.))
+                            .h(rems(25.))
                             .overflow_y_scrollbar()
                             .children(row_elements)
                             .when(empty, |el| {

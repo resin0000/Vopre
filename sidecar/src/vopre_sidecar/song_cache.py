@@ -1,14 +1,17 @@
-"""
+r"""
 每首歌的資料夾配置、快取資料（meta.json）與流水編號。
 
-資料夾結構（outputs\<歌名>\）：
+輸出資料夾（預設 songs\<歌名>\，可改到使用者指定的資料夾）只放成品：
     01_Instrumental.wav ~ 03_Backing_Vocal.wav   給使用者的分軌（已補前置空白，第一小節對齊格線）
     04_Main_Vocal.mid、05_Backing_Vocal.mid      MIDI（與上面的分軌同一條時間軸）
-    其他匯出檔與 <歌名>_CoverPack.zip
-    .cache\
-        stems\01~03_*.flac                       分離出來的原始分軌（未補空白，重跑時的依據；舊版為 .wav）
-        02_Main_Vocal_dry.flac                   主唱去混響後的版本（只給轉 MIDI 用）
-        meta.json                                來源識別、分離版本、BPM、第一小節位置等
+    其他匯出檔
+
+快取一律放在資料夾裡（cache\songs\<歌名>\），不論輸出到哪裡都共用同一份：
+    stems\01~03_*.flac                           分離出來的原始分軌（未補空白，重跑時的依據；舊版為 .wav）
+    02_Main_Vocal_dry.flac                       主唱去混響後的版本（只給轉 MIDI 用）
+    meta.json                                    來源識別、分離版本、BPM、第一小節位置、上次的輸出位置等
+
+舊版把快取放在輸出資料夾的 .cache\ 裡；碰到時會搬進資料夾的快取（migrate_output_cache）。
 
 流水編號：同一個歌名但來源不同（例如兩個都叫 audio.mp3 的不同檔案），
 第二個會存成「歌名_2」、第三個「歌名_3」……，靠 meta.json 裡的 source_id 分辨。
@@ -20,7 +23,7 @@ from dataclasses import dataclass
 
 import soundfile as sf
 
-from .config import BASE_OUTPUT_DIR
+from .config import BASE_OUTPUT_DIR, SONG_CACHE_DIR
 
 STEM_FILENAMES = ("01_Instrumental.wav", "02_Main_Vocal.wav", "03_Backing_Vocal.wav")
 _STEM_BASES = ("01_Instrumental", "02_Main_Vocal", "03_Backing_Vocal")
@@ -66,6 +69,11 @@ class SongPaths:
 
     @property
     def cache_dir(self):
+        return os.path.join(SONG_CACHE_DIR, self.song_name)
+
+    @property
+    def legacy_cache_dir(self):
+        """舊版放在輸出資料夾裡的快取。"""
         return os.path.join(self.song_dir, ".cache")
 
     @property
@@ -139,14 +147,18 @@ class SongPaths:
 # ---------------------------------------------------------------------------
 # meta.json
 # ---------------------------------------------------------------------------
-def load_meta(paths):
-    if os.path.exists(paths.meta_path):
+def _read_json(path):
+    if os.path.exists(path):
         try:
-            with open(paths.meta_path, encoding="utf-8") as f:
+            with open(path, encoding="utf-8") as f:
                 return json.load(f)
         except Exception:
             pass
     return {}
+
+
+def load_meta(paths):
+    return _read_json(paths.meta_path)
 
 
 def save_meta(paths, meta):
@@ -155,9 +167,47 @@ def save_meta(paths, meta):
         json.dump(meta, f, ensure_ascii=False, indent=2)
 
 
+def remember_output_dir(paths, meta):
+    """記下這首歌輸出到哪裡，之後「只重做 MIDI」會輸出回同一個地方。"""
+    meta["output_dir"] = os.path.dirname(os.path.abspath(paths.song_dir))
+
+
+def cached_song_paths(song_name, output_dir=None):
+    """已處理過的歌：輸出位置用呼叫端指定的，否則用上次記下的（不存在時退回預設資料夾）。"""
+    paths = SongPaths(song_name, base_dir=output_dir)
+    migrate_output_cache(paths)
+    if output_dir is None:
+        remembered = load_meta(paths).get("output_dir")
+        if remembered and os.path.isdir(remembered):
+            paths = SongPaths(song_name, base_dir=remembered)
+            migrate_output_cache(paths)
+    return paths
+
+
 # ---------------------------------------------------------------------------
 # 舊版資料夾相容
 # ---------------------------------------------------------------------------
+def migrate_output_cache(paths):
+    """
+    舊版的快取在輸出資料夾的 .cache 裡：搬進資料夾的快取。
+    資料夾裡已經有同一個來源的快取時，輸出資料夾那份是重複的，直接刪掉；
+    來源不同（同名的另一首歌）就不動它。
+    """
+    legacy = paths.legacy_cache_dir
+    if not os.path.isdir(legacy) or os.path.abspath(legacy) == os.path.abspath(paths.cache_dir):
+        return
+    if not os.path.isdir(paths.cache_dir):
+        os.makedirs(os.path.dirname(paths.cache_dir), exist_ok=True)
+        try:
+            shutil.move(legacy, paths.cache_dir)
+        except OSError:
+            pass
+        return
+    legacy_id = _read_json(os.path.join(legacy, "meta.json")).get("source_id")
+    if legacy_id is not None and legacy_id == load_meta(paths).get("source_id"):
+        shutil.rmtree(legacy, ignore_errors=True)
+
+
 def migrate_legacy_layout(paths):
     """
     舊版把「未補空白的原始分軌」直接放在歌曲資料夾根目錄、也沒有 .cache\\stems。
@@ -189,14 +239,15 @@ def _candidate_names(title):
 
 def resolve_song_paths(title, source_id, base_dir=None):
     """
-    依歌名與來源識別找出這首歌的資料夾：
-    - 已有相同 source_id 的資料夾 → 沿用
-    - 舊版資料夾沒有 source_id 紀錄 → 視為同一首，並補上紀錄
+    依歌名與來源識別找出這首歌（快取一律在資料夾裡，所以換輸出資料夾也找得到同一份）：
+    - 已有相同 source_id 的快取 → 沿用
+    - 有快取但沒有 source_id 紀錄（舊版） → 視為同一首，並補上紀錄
     - 都不是 → 用下一個沒被占用的流水編號
     """
     for name in _candidate_names(title):
         paths = SongPaths(name, base_dir=base_dir)
-        if not os.path.isdir(paths.song_dir):
+        migrate_output_cache(paths)
+        if not os.path.isdir(paths.cache_dir):
             return paths  # 第一個空位：新歌
         meta = load_meta(paths)
         existing_id = meta.get("source_id")
@@ -210,17 +261,22 @@ def resolve_song_paths(title, source_id, base_dir=None):
 
 
 def list_cached_songs():
-    """列出 outputs 中已完成分離、可以「只重做 MIDI」的資料夾名稱（新到舊）。"""
-    if not os.path.exists(BASE_OUTPUT_DIR):
-        return []
-    songs = []
-    for name in os.listdir(BASE_OUTPUT_DIR):
-        paths = SongPaths(name)
-        if not os.path.isdir(paths.song_dir):
-            continue
-        legacy_ready = all(os.path.exists(p) for p in (paths.out_inst, paths.out_main, paths.out_backing))
-        if paths.has_raw_stems() or legacy_ready:
-            songs.append(name)
-    songs.sort(key=lambda n: os.path.getmtime(os.path.join(BASE_OUTPUT_DIR, n)), reverse=True)
-    return songs
-
+    """列出已完成分離、可以「只重做 MIDI」的歌名（新到舊）。"""
+    stamps = {}
+    if os.path.isdir(BASE_OUTPUT_DIR):
+        for name in os.listdir(BASE_OUTPUT_DIR):
+            paths = SongPaths(name)
+            if not os.path.isdir(paths.song_dir):
+                continue
+            migrate_output_cache(paths)
+            # 很舊的版本：原始分軌直接放在歌曲資料夾、沒有快取
+            if not os.path.isdir(paths.cache_dir) and all(
+                os.path.exists(p) for p in (paths.out_inst, paths.out_main, paths.out_backing)
+            ):
+                stamps[name] = os.path.getmtime(paths.song_dir)
+    if os.path.isdir(SONG_CACHE_DIR):
+        for name in os.listdir(SONG_CACHE_DIR):
+            paths = SongPaths(name)
+            if paths.has_raw_stems():
+                stamps[name] = os.path.getmtime(paths.cache_dir)
+    return sorted(stamps, key=stamps.get, reverse=True)

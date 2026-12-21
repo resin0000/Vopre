@@ -153,8 +153,8 @@ fn preset_label(mode: SepMode) -> String {
 
 /// Column widths (rem). The name takes the rest.
 const COL_CHECK: f32 = 2.0;
-const COL_ARCH: f32 = 5.0;
-const COL_STEMS: f32 = 10.0;
+const COL_ARCH: f32 = 5.5;
+const COL_STEMS: f32 = 12.0;
 const COL_SDR: f32 = 5.5;
 const COL_SIZE: f32 = 6.0;
 const COL_STATUS: f32 = 8.5;
@@ -169,29 +169,35 @@ impl Render for ModelsView {
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::on_back))
             .size_full()
+            .items_center()
             .child(
                 v_flex()
-                    .flex_none()
-                    .gap_4()
-                    .px_6()
-                    .pt_4()
-                    .pb_3()
-                    .child(self.render_top(cx))
-                    .child(self.render_filters(cx)),
+                    .size_full()
+                    .max_w(rems(88.))
+                    .child(
+                        v_flex()
+                            .flex_none()
+                            .gap_4()
+                            .px_6()
+                            .pt_4()
+                            .pb_3()
+                            .child(self.render_top(cx))
+                            .child(self.render_filters(cx)),
+                    )
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_h_0()
+                            .mx_6()
+                            .mb_4()
+                            .border_1()
+                            .border_color(border)
+                            .rounded(radius)
+                            .overflow_hidden()
+                            .child(self.render_header_row(cx))
+                            .child(self.render_list(cx)),
+                    )
+                    .child(self.render_footer(cx)),
             )
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_h_0()
-                    .mx_6()
-                    .mb_4()
-                    .border_1()
-                    .border_color(border)
-                    .rounded(radius)
-                    .overflow_hidden()
-                    .child(self.render_header_row(cx))
-                    .child(self.render_list(cx)),
-            )
-            .child(self.render_footer(cx))
     }
 }

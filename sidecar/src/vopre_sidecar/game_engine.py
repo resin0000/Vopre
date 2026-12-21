@@ -306,9 +306,6 @@ class GameExtractor:
             results.append((scores[idx][valid], durations[idx][valid], presence[idx][valid].astype(bool)))
         return results
 
-    def _infer_chunk(self, waveform):
-        return self.infer_batch([waveform])[0]
-
     def extract(self, wav_path, on_progress=None):
         """
         回傳 [(start_sec, end_sec, midi_pitch_float)]，不含休止符，依時間排序。

@@ -145,24 +145,147 @@ impl JobView {
     }
 
     pub(super) fn render_idle(&self, cx: &mut Context<Self>) -> AnyElement {
+        let flow = self.render_idle_flow(cx);
+        let compute = self.render_compute_card(cx);
+        let is_mmo = self.mode == JobMode::Mmo;
+        let title = if is_mmo {
+            t!("job.mmo.idle_title")
+        } else {
+            t!("job.idle.title")
+        };
+        let body = if is_mmo {
+            t!("job.mmo.idle_body")
+        } else {
+            t!("job.idle.body")
+        };
         let theme = cx.theme();
         v_flex()
             .size_full()
             .items_center()
             .justify_center()
-            .gap_2()
+            .gap_3()
             .child(
                 Icon::new(IconName::Inbox)
                     .size(rems(2.5))
                     .text_color(theme.muted_foreground),
             )
-            .child(Label::new(t!("job.idle.title")).text_lg().font_semibold())
+            .child(Label::new(title).text_lg().font_semibold())
             .child(
-                Label::new(t!("job.idle.body"))
+                Label::new(body)
                     .text_sm()
                     .text_color(crate::theme::secondary_text(cx)),
             )
+            .child(div().pt_2().w_full().max_w(rems(28.)).child(flow))
+            .child(compute)
             .into_any_element()
+    }
+
+    fn render_idle_flow(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme();
+        let row = |label: SharedString, badge: SharedString, active: bool| {
+            h_flex()
+                .justify_between()
+                .gap_2()
+                .py_1p5()
+                .border_t_1()
+                .border_color(theme.border)
+                .child(
+                    Label::new(label)
+                        .text_xs()
+                        .when(!active, |l| l.text_color(theme.muted_foreground)),
+                )
+                .child(Tag::secondary().xsmall().child(badge))
+        };
+        let mut card = v_flex()
+            .p_3()
+            .rounded(theme.radius)
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.group_box);
+        if self.mode == JobMode::Mmo {
+            card = card
+                .child(
+                    h_flex()
+                        .justify_between()
+                        .pb_2()
+                        .child(Label::new(t!("job.flow.title")).text_xs().font_semibold())
+                        .child(
+                            Label::new(t!("job.flow.mmo_tag"))
+                                .text_xs()
+                                .text_color(theme.muted_foreground),
+                        ),
+                )
+                .child(row(
+                    t!("job.flow.mmo_1").into_owned().into(),
+                    t!("job.flow.active").into_owned().into(),
+                    true,
+                ))
+                .child(row(
+                    t!("job.flow.mmo_2").into_owned().into(),
+                    t!("job.flow.active").into_owned().into(),
+                    true,
+                ))
+                .child(row(
+                    t!("job.flow.mmo_3").into_owned().into(),
+                    t!("job.flow.only_file").into_owned().into(),
+                    true,
+                ))
+                .child(row(
+                    t!("job.flow.mmo_4").into_owned().into(),
+                    t!("job.flow.skip").into_owned().into(),
+                    false,
+                ));
+        } else {
+            let main_on = self.options.effective_main_midi();
+            let back_on = self.options.effective_backing_midi();
+            let tag = match (main_on, back_on) {
+                (true, true) => t!("job.flow.tag_both"),
+                (true, false) => t!("job.flow.tag_main"),
+                (false, true) => t!("job.flow.tag_back"),
+                (false, false) => t!("job.flow.tag_stems"),
+            };
+            card = card
+                .child(
+                    h_flex()
+                        .justify_between()
+                        .pb_2()
+                        .child(Label::new(t!("job.flow.title")).text_xs().font_semibold())
+                        .child(Label::new(tag).text_xs().text_color(theme.muted_foreground)),
+                )
+                .child(row(
+                    t!("job.flow.sep_1").into_owned().into(),
+                    t!("job.flow.required").into_owned().into(),
+                    true,
+                ))
+                .child(row(
+                    t!("job.flow.sep_2").into_owned().into(),
+                    if main_on {
+                        t!("job.flow.active")
+                    } else {
+                        t!("job.flow.skip")
+                    }
+                    .into_owned()
+                    .into(),
+                    main_on,
+                ))
+                .child(row(
+                    t!("job.flow.sep_3").into_owned().into(),
+                    if back_on {
+                        t!("job.flow.active")
+                    } else {
+                        t!("job.flow.skip")
+                    }
+                    .into_owned()
+                    .into(),
+                    back_on,
+                ))
+                .child(row(
+                    t!("job.flow.sep_4").into_owned().into(),
+                    t!("job.flow.output").into_owned().into(),
+                    true,
+                ));
+        }
+        card.into_any_element()
     }
 
     pub(super) fn render_cancel(
@@ -395,6 +518,7 @@ impl JobView {
         } else {
             result.backing_voices.to_string().into()
         };
+        let has_facts = result.mode == JobMode::Separate && !result.bpm.is_empty();
         v_flex()
             .gap_5()
             .child(
@@ -424,31 +548,33 @@ impl JobView {
                     )
                     .child(Label::new(result.song.clone()).text_xl().font_semibold()),
             )
-            .child(
-                h_flex()
-                    .gap_8()
-                    .flex_wrap()
-                    .child(fact(
-                        "fact-bpm",
-                        t!("job.done.bpm").into_owned().into(),
-                        result.bpm.clone().into(),
-                    ))
-                    .child(fact(
-                        "fact-key",
-                        t!("job.done.key").into_owned().into(),
-                        result.key.get(language).to_owned().into(),
-                    ))
-                    .child(fact(
-                        "fact-harmony",
-                        t!("job.done.harmony").into_owned().into(),
-                        harmony,
-                    ))
-                    .child(fact(
-                        "fact-lead-in",
-                        t!("job.done.lead_in").into_owned().into(),
-                        format!("{:.2} s", result.pad_sec).into(),
-                    )),
-            )
+            .when(has_facts, |el| {
+                el.child(
+                    h_flex()
+                        .gap_8()
+                        .flex_wrap()
+                        .child(fact(
+                            "fact-bpm",
+                            t!("job.done.bpm").into_owned().into(),
+                            result.bpm.clone().into(),
+                        ))
+                        .child(fact(
+                            "fact-key",
+                            t!("job.done.key").into_owned().into(),
+                            result.key.get(language).to_owned().into(),
+                        ))
+                        .child(fact(
+                            "fact-harmony",
+                            t!("job.done.harmony").into_owned().into(),
+                            harmony,
+                        ))
+                        .child(fact(
+                            "fact-lead-in",
+                            t!("job.done.lead_in").into_owned().into(),
+                            format!("{:.2} s", result.pad_sec).into(),
+                        )),
+                )
+            })
             .child(
                 h_flex().gap_2().flex_wrap().child(
                     Button::new("open-song-folder")

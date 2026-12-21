@@ -32,7 +32,9 @@ pub fn apply_font(language: Language, cx: &mut App) {
 fn ui_font(language: Language) -> &'static str {
     match language {
         Language::ZhTw => "Microsoft JhengHei UI",
+        Language::ZhCn => "Microsoft YaHei UI",
         Language::Ja => "Yu Gothic UI",
+        Language::Ko => "Malgun Gothic",
         Language::En => ".SystemUIFont",
     }
 }
@@ -44,11 +46,7 @@ fn ui_font(_: Language) -> &'static str {
 
 /// Name shown in the language picker: always in the language itself.
 pub fn native_name(language: Language) -> &'static str {
-    match language {
-        Language::ZhTw => "繁體中文",
-        Language::En => "English",
-        Language::Ja => "日本語",
-    }
+    language.native_name()
 }
 
 #[cfg(test)]
@@ -66,7 +64,10 @@ mod tests {
     #[test]
     fn system_locale_is_used_when_nothing_is_saved() {
         assert_eq!(initial_language(None, Some("zh-Hant-TW")), Language::ZhTw);
+        assert_eq!(initial_language(None, Some("zh-CN")), Language::ZhCn);
+        assert_eq!(initial_language(None, Some("zh-Hans-SG")), Language::ZhCn);
         assert_eq!(initial_language(None, Some("ja-JP")), Language::Ja);
+        assert_eq!(initial_language(None, Some("ko-KR")), Language::Ko);
         assert_eq!(initial_language(None, Some("en-GB")), Language::En);
     }
 

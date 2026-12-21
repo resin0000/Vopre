@@ -73,7 +73,7 @@ class PolishFeaturesTest(unittest.TestCase):
                 export_formats=["dawproject", "rpp"], backing_voices_used=2,
             )
             # One summary per language, so the app can follow a language switch.
-            self.assertEqual(set(summary), {"zhtw", "en", "ja"})
+            self.assertEqual(set(summary), {"zhtw", "zhcn", "en", "ja", "ko"})
             self.assertIn("**Key**: C Major", summary["en"])
             self.assertIn("150 (detected, half-time 75)", summary["en"])
             self.assertIn("自動偵測", summary["zhtw"])
@@ -84,8 +84,9 @@ class PolishFeaturesTest(unittest.TestCase):
             song_cache.BASE_OUTPUT_DIR = orig_base
 
     def test_flac_cache_roundtrip(self):
-        orig_base = song_cache.BASE_OUTPUT_DIR
+        orig_base, orig_cache = song_cache.BASE_OUTPUT_DIR, song_cache.SONG_CACHE_DIR
         song_cache.BASE_OUTPUT_DIR = self.tmp
+        song_cache.SONG_CACHE_DIR = os.path.join(self.tmp, "cache")
         try:
             src_wav = os.path.join(self.tmp, "src.wav")
             t = np.linspace(0, 0.2, 8820, dtype=np.float32)
@@ -109,7 +110,7 @@ class PolishFeaturesTest(unittest.TestCase):
             self.assertEqual(sf.info(out_pad).frames, 8820 + 4410)
 
         finally:
-            song_cache.BASE_OUTPUT_DIR = orig_base
+            song_cache.BASE_OUTPUT_DIR, song_cache.SONG_CACHE_DIR = orig_base, orig_cache
 
     def test_detected_bpm_rounds_to_the_nearest_integer(self):
         self.assertEqual(pack_export.resolve_midi_tempo(149.92), (150.0, "bpm.source.detected"))

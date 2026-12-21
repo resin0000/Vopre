@@ -81,10 +81,6 @@ class Request:
     def notify(self, method: str, params: dict) -> None:
         self.conn.notify(method, params)
 
-    def check_cancelled(self, stage: str | None = None) -> None:
-        if self.cancel.is_set():
-            raise RpcError(REQUEST_CANCELLED, "cancelled", {"stage": stage})
-
 
 @dataclass
 class Method:

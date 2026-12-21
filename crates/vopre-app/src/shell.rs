@@ -7,30 +7,43 @@ use std::time::Duration;
 
 use gpui_kit::component::StyledExt as _;
 use gpui_kit::component::{
-    ActiveTheme as _, IconName, IndexPath, Sizable as _, Theme, ThemeMode, TitleBar,
+    ActiveTheme as _, Disableable as _, IconName, IndexPath, Sizable as _, Theme, ThemeMode,
+    TitleBar,
     alert::Alert,
     button::{Button, ButtonVariants as _},
     h_flex,
     label::Label,
-    select::{Select, SelectEvent, SelectState},
-    tag::Tag,
+    select::{SelectEvent, SelectState},
     v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rust_i18n::t;
-use vopre_protocol::{DeviceStatus, Language, LanguageParams, Notification, SetLanguage};
+use vopre_protocol::{JobMode, Language, LanguageParams, Notification, SetLanguage};
 use vopre_sidecar::Event;
 
 use crate::Launch;
 use crate::activity::Activity;
-use crate::engine::{self, Engine};
+use crate::engine::Engine;
 use crate::first_run::{FirstRunEvent, FirstRunView};
 use crate::job::{JobEvent, JobView};
 use crate::locale;
 use crate::models::{ModelsEvent, ModelsView};
 use crate::settings::{Settings, ThemeChoice};
+use crate::settings_view::{SettingsEvent, SettingsView};
 use crate::setup::{SetupEvent, SetupView};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum AppTab {
+    #[default]
+    Separate,
+    Mmo,
+    Settings,
+}
+
+impl AppTab {
+    const ALL: [Self; 3] = [Self::Separate, Self::Mmo, Self::Settings];
+}
 
 enum Screen {
     /// Only while the shell is being built.
@@ -54,6 +67,8 @@ pub struct AppShell {
     activity: Option<Entity<Activity>>,
     /// The model library, kept while the engine runs so its download survives going back.
     models: Option<Entity<ModelsView>>,
+    settings_view: Option<Entity<SettingsView>>,
+    active_tab: AppTab,
     showing_models: bool,
     language_select: Entity<SelectState<Vec<SharedString>>>,
     update: Option<vopre_env::ReleaseUpdate>,
@@ -75,7 +90,7 @@ impl AppShell {
         let language =
             locale::initial_language(settings.language(), locale::system_locale().as_deref());
         gpui_kit::component::set_locale(language.locale());
-        apply_theme(settings.theme, language, window, cx);
+        apply_theme(settings.theme, language, settings.ui_scale_pct, window, cx);
         // The custom title bar shows no title; the taskbar and Alt+Tab still need one.
         window.set_window_title("Vopre");
 
@@ -116,6 +131,8 @@ impl AppShell {
             engine_stopped: false,
             activity: None,
             models: None,
+            settings_view: None,
+            active_tab: AppTab::Separate,
             showing_models: false,
             language_select,
             update: None,
@@ -175,7 +192,13 @@ impl AppShell {
         if let Some(lang) = self.settings.language() {
             self.apply_language(lang, window, cx);
         }
-        apply_theme(self.settings.theme, self.language, window, cx);
+        apply_theme(
+            self.settings.theme,
+            self.language,
+            self.settings.ui_scale_pct,
+            window,
+            cx,
+        );
         if let Err(err) = self.settings.save(&root) {
             log::warn!("could not save settings: {err}");
         }
@@ -230,17 +253,99 @@ impl AppShell {
         self._engine_subscriptions = vec![cx.observe(&activity, |_, _, cx| cx.notify())];
         self.activity = Some(activity.clone());
         let options = self.settings.job.clone();
-        let view = cx.new(|cx| JobView::new(engine, options, activity, window, cx));
+        let view = cx.new(|cx| {
+            JobView::new(
+                engine.clone(),
+                options.clone(),
+                self.settings.use_gpu,
+                self.settings.gpu_limit_pct,
+                activity.clone(),
+                window,
+                cx,
+            )
+        });
+        let settings_view = cx.new(|cx| {
+            crate::settings_view::SettingsView::new(
+                crate::settings_view::SettingsInit {
+                    engine,
+                    activity,
+                    language: self.language,
+                    language_select: self.language_select.clone(),
+                    theme: self.settings.theme,
+                    sound: options.sound,
+                    ui_scale_pct: self.settings.ui_scale_pct,
+                    gpu_limit_pct: self.settings.gpu_limit_pct,
+                    default_output_dir: options.output_dir.clone(),
+                    update: self.update.clone(),
+                },
+                window,
+                cx,
+            )
+        });
+        self._engine_subscriptions.push(cx.subscribe_in(
+            &settings_view,
+            window,
+            |this, _, event: &SettingsEvent, window, cx| match event {
+                SettingsEvent::ToggleTheme => this.toggle_theme(window, cx),
+                SettingsEvent::SetSound(sound) => {
+                    this.settings.job.sound = *sound;
+                    if let Screen::Job(job) = &this.screen {
+                        job.update(cx, |job, cx| job.set_sound(*sound, cx));
+                    }
+                    this.save_settings_later(cx);
+                }
+                SettingsEvent::SetUiScale(pct) => {
+                    this.settings.ui_scale_pct = *pct;
+                    apply_ui_scale(*pct, window, cx);
+                    this.save_settings_later(cx);
+                    cx.refresh_windows();
+                }
+                SettingsEvent::SetGpuLimit(pct) => {
+                    this.settings.gpu_limit_pct = *pct;
+                    if let Screen::Job(job) = &this.screen {
+                        job.update(cx, |job, cx| job.sync_gpu_limit_slider(*pct, window, cx));
+                    }
+                    this.save_settings_later(cx);
+                }
+                SettingsEvent::SetDefaultOutputDir(dir) => {
+                    this.settings.job.output_dir = dir.clone();
+                    if let Screen::Job(job) = &this.screen {
+                        job.update(cx, |job, cx| job.set_default_output_dir(dir.clone(), cx));
+                    }
+                    this.save_settings_later(cx);
+                }
+                SettingsEvent::OpenModelsLibrary => this.open_models(None, window, cx),
+                SettingsEvent::ChangeDataFolder => {
+                    let current = this
+                        .data_root
+                        .clone()
+                        .unwrap_or_else(vopre_env::location::default_data_dir);
+                    this.show_first_run(current, window, cx);
+                }
+            },
+        ));
         self._screen_subscription = Some(cx.subscribe_in(
             &view,
             window,
-            |this, _, event: &JobEvent, _, cx| match event {
+            |this, _, event: &JobEvent, window, cx| match event {
                 JobEvent::OptionsChanged(options) => {
-                    this.settings.job = options.clone();
+                    this.settings.job = (**options).clone();
+                    this.sync_settings_view(window, cx);
+                    this.save_settings_later(cx);
+                }
+                JobEvent::ComputeChanged {
+                    use_gpu,
+                    gpu_limit_pct,
+                } => {
+                    this.settings.use_gpu = *use_gpu;
+                    this.settings.gpu_limit_pct = *gpu_limit_pct;
+                    this.sync_settings_view(window, cx);
                     this.save_settings_later(cx);
                 }
             },
         ));
+        self.settings_view = Some(settings_view);
+        self.active_tab = AppTab::Separate;
         self.screen = Screen::Job(view);
         cx.notify();
     }
@@ -292,6 +397,7 @@ impl AppShell {
     fn stop_engine(&mut self) {
         // Dropping the library cancels its download and size lookups.
         self.models = None;
+        self.settings_view = None;
         self.showing_models = false;
         self.activity = None;
         self._engine_subscriptions.clear();
@@ -364,6 +470,28 @@ impl AppShell {
         if let Some(models) = &self.models {
             models.update(cx, |models, cx| models.refresh_language(window, cx));
         }
+        self.sync_settings_view(window, cx);
+    }
+
+    fn sync_settings_view(&self, window: &mut Window, cx: &mut App) {
+        let Some(sv) = &self.settings_view else {
+            return;
+        };
+        sv.update(cx, |sv, cx| {
+            sv.sync_state(
+                crate::settings_view::SettingsSync {
+                    language: self.language,
+                    theme: self.settings.theme,
+                    sound: self.settings.job.sound,
+                    ui_scale_pct: self.settings.ui_scale_pct,
+                    gpu_limit_pct: self.settings.gpu_limit_pct,
+                    default_output_dir: self.settings.job.output_dir.clone(),
+                    update: self.update.clone(),
+                },
+                window,
+                cx,
+            );
+        });
     }
 
     fn set_language(&mut self, language: Language, window: &mut Window, cx: &mut Context<Self>) {
@@ -381,7 +509,14 @@ impl AppShell {
             ThemeChoice::Light => ThemeChoice::Dark,
             ThemeChoice::Dark => ThemeChoice::Light,
         };
-        apply_theme(self.settings.theme, self.language, window, cx);
+        apply_theme(
+            self.settings.theme,
+            self.language,
+            self.settings.ui_scale_pct,
+            window,
+            cx,
+        );
+        self.sync_settings_view(window, cx);
         self.save_settings_later(cx);
         cx.refresh_windows();
     }
@@ -405,40 +540,26 @@ impl AppShell {
 
     // -- rendering ----------------------------------------------------------------------
 
-    /// The window's title bar (no OS one): app name and device on the left, then the app's
-    /// own controls, then the window buttons `TitleBar` draws. Empty space drags the window.
+    /// The window's title bar (no OS one): clean app logo + title on the left, then the app's
+    /// own controls, then window buttons. Empty space drags the window.
     fn render_title_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let dark = self.settings.theme == ThemeChoice::Dark;
-        let device = self.engine.as_ref().map(|engine| {
-            let text = engine::device_text(&engine.info.device);
-            match engine.info.device.status {
-                DeviceStatus::Cuda => Tag::success().xsmall().child(text),
-                DeviceStatus::NoGpu => Tag::warning().xsmall().child(text),
-                _ => Tag::secondary().xsmall().child(text),
-            }
-        });
         TitleBar::new()
             .child(
                 h_flex()
-                    .gap_3()
-                    .min_w_0()
+                    .gap_2()
+                    .items_center()
                     .child(
-                        h_flex()
-                            .gap_2()
-                            .items_center()
-                            .child(
-                                gpui_kit::gpui::img(std::sync::Arc::new(
-                                    gpui_kit::gpui::Image::from_bytes(
-                                        gpui_kit::gpui::ImageFormat::Png,
-                                        include_bytes!("../../../assets/icon-36.png").to_vec(),
-                                    ),
-                                ))
-                                .w(px(18.0))
-                                .h(px(18.0)),
-                            )
-                            .child(Label::new("Vopre").text_sm().font_semibold()),
+                        gpui_kit::gpui::img(std::sync::Arc::new(
+                            gpui_kit::gpui::Image::from_bytes(
+                                gpui_kit::gpui::ImageFormat::Png,
+                                include_bytes!("../../../assets/icon-36.png").to_vec(),
+                            ),
+                        ))
+                        .w(px(18.0))
+                        .h(px(18.0)),
                     )
-                    .children(device),
+                    .child(Label::new("Vopre").text_sm().font_semibold()),
             )
             .child(
                 // `occlude`: the whole bar is a drag (caption) area, and on Windows the
@@ -485,14 +606,6 @@ impl AppShell {
                         },
                     )
                     .child(
-                        div().w(rems(8.5)).child(
-                            Select::new(&self.language_select)
-                                .xsmall()
-                                .icon(IconName::Globe)
-                                .accessibility_label(t!("app.language").into_owned()),
-                        ),
-                    )
-                    .child(
                         Button::new("toggle-theme")
                             .ghost()
                             .xsmall()
@@ -505,6 +618,105 @@ impl AppShell {
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.toggle_theme(window, cx)),
                             ),
+                    ),
+            )
+    }
+
+    fn is_job_busy(&self, cx: &App) -> bool {
+        matches!(&self.screen, Screen::Job(job) if job.read(cx).is_busy())
+    }
+
+    fn select_tab(&mut self, tab: AppTab, cx: &mut Context<Self>) {
+        let busy = self.is_job_busy(cx);
+        if busy && matches!(tab, AppTab::Separate | AppTab::Mmo) {
+            let active_mode = match &self.screen {
+                Screen::Job(job) => job.read(cx).mode(),
+                _ => JobMode::Separate,
+            };
+            let target_mode = if tab == AppTab::Mmo {
+                JobMode::Mmo
+            } else {
+                JobMode::Separate
+            };
+            if target_mode != active_mode {
+                return;
+            }
+        }
+        self.active_tab = tab;
+        match tab {
+            AppTab::Separate => {
+                if let Screen::Job(job) = &self.screen {
+                    job.update(cx, |job, cx| job.set_mode(JobMode::Separate, cx));
+                }
+            }
+            AppTab::Mmo => {
+                if let Screen::Job(job) = &self.screen {
+                    job.update(cx, |job, cx| job.set_mode(JobMode::Mmo, cx));
+                }
+            }
+            AppTab::Settings => {
+                if let Some(sv) = &self.settings_view {
+                    sv.update(cx, |sv, cx| sv.scan_cache_size(cx));
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    fn render_tabs_and_intro(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let busy = self.is_job_busy(cx);
+        let running_mode = match &self.screen {
+            Screen::Job(job) if busy => Some(job.read(cx).mode()),
+            _ => None,
+        };
+        let intro = match self.active_tab {
+            AppTab::Separate => t!("tabs.intro.separate"),
+            AppTab::Mmo => t!("tabs.intro.mmo"),
+            AppTab::Settings => t!("tabs.intro.settings"),
+        };
+        v_flex()
+            .flex_none()
+            .child(
+                h_flex()
+                    .px_4()
+                    .pt_1()
+                    .gap_1()
+                    .bg(theme.tab_bar)
+                    .border_b_1()
+                    .border_color(theme.border)
+                    .children(AppTab::ALL.into_iter().map(|tab| {
+                        let active = tab == self.active_tab;
+                        let blocked = matches!(
+                            (running_mode, tab),
+                            (Some(JobMode::Separate), AppTab::Mmo)
+                                | (Some(JobMode::Mmo), AppTab::Separate)
+                        );
+                        let (id, label) = match tab {
+                            AppTab::Separate => ("app-tab-sep", t!("tabs.separate")),
+                            AppTab::Mmo => ("app-tab-mmo", t!("tabs.mmo")),
+                            AppTab::Settings => ("app-tab-settings", t!("tabs.settings")),
+                        };
+                        Button::new(id)
+                            .small()
+                            .label(label)
+                            .disabled(blocked)
+                            .when(active, |b| b.primary())
+                            .when(!active, |b| b.ghost())
+                            .on_click(cx.listener(move |this, _, _, cx| this.select_tab(tab, cx)))
+                    })),
+            )
+            .child(
+                h_flex()
+                    .px_4()
+                    .py_2()
+                    .bg(theme.group_box)
+                    .border_b_1()
+                    .border_color(theme.border)
+                    .child(
+                        Label::new(intro)
+                            .text_xs()
+                            .text_color(crate::theme::secondary_text(cx)),
                     ),
             )
     }
@@ -529,9 +741,29 @@ impl AppShell {
     }
 }
 
-fn apply_theme(choice: ThemeChoice, language: Language, window: &mut Window, cx: &mut App) {
+fn apply_theme(
+    choice: ThemeChoice,
+    language: Language,
+    ui_scale_pct: u32,
+    window: &mut Window,
+    cx: &mut App,
+) {
     Theme::change(theme_mode(choice), Some(window), cx);
     locale::apply_font(language, cx);
+    apply_ui_scale(ui_scale_pct, window, cx);
+}
+
+fn apply_ui_scale(ui_scale_pct: u32, window: &mut Window, cx: &mut App) {
+    let scale = ui_scale_pct.clamp(
+        crate::settings::MIN_UI_SCALE_PCT,
+        crate::settings::MAX_UI_SCALE_PCT,
+    ) as f32
+        / 100.0;
+    let rem = px(16.0 * scale);
+    let theme = Theme::global_mut(cx);
+    theme.font_size = rem;
+    theme.mono_font_size = px(13.0 * scale);
+    window.set_rem_size(rem);
 }
 
 fn theme_mode(choice: ThemeChoice) -> ThemeMode {
@@ -543,12 +775,18 @@ fn theme_mode(choice: ThemeChoice) -> ThemeMode {
 
 impl Render for AppShell {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let show_tabs = matches!(self.screen, Screen::Job(_)) && !self.showing_models;
         let body = match &self.screen {
             Screen::Blank => div().into_any_element(),
             Screen::FirstRun(view) => view.clone().into_any_element(),
             Screen::Setup(view) => view.clone().into_any_element(),
             Screen::Job(view) => match (&self.models, self.showing_models) {
                 (Some(models), true) => models.clone().into_any_element(),
+                _ if self.active_tab == AppTab::Settings => self
+                    .settings_view
+                    .as_ref()
+                    .map(|sv| sv.clone().into_any_element())
+                    .unwrap_or_else(|| view.clone().into_any_element()),
                 _ => view.clone().into_any_element(),
             },
         };
@@ -558,6 +796,7 @@ impl Render for AppShell {
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .child(self.render_title_bar(cx))
+            .when(show_tabs, |el| el.child(self.render_tabs_and_intro(cx)))
             .when(stopped, |el| el.child(self.render_engine_stopped(cx)))
             .child(div().flex_1().min_h_0().child(body))
     }

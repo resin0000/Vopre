@@ -105,11 +105,18 @@ impl ModelsView {
                 t!("models.col.name").into_owned().into(),
                 SortBy::Name,
             )))
-            .child(div().w(rems(COL_ARCH)).flex_none().child(head(
-                "arch",
-                t!("models.col.arch").into_owned().into(),
-                SortBy::Arch,
-            )))
+            .child(
+                h_flex()
+                    .w(rems(COL_ARCH))
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .child(head(
+                        "arch",
+                        t!("models.col.arch").into_owned().into(),
+                        SortBy::Arch,
+                    )),
+            )
             .child(div().w(rems(COL_STEMS)).flex_none().child(head(
                 "stems",
                 t!("models.col.stems").into_owned().into(),
@@ -299,26 +306,50 @@ impl ModelsView {
                     })),
             )
             .child(
-                div().w(rems(COL_ARCH)).flex_none().child(
-                    Label::new(row.arch.clone())
-                        .id(lid("arch"))
-                        .text_sm()
-                        .text_color(muted),
-                ),
-            )
-            .child(
-                div()
-                    .w(rems(COL_STEMS))
+                h_flex()
+                    .w(rems(COL_ARCH))
                     .flex_none()
-                    .overflow_hidden()
+                    .items_center()
+                    .justify_center()
                     .child(
-                        Label::new(row.stems.clone())
-                            .id(lid("stems"))
-                            .text_sm()
-                            .text_color(muted)
-                            .truncate(),
+                        Tag::secondary()
+                            .small()
+                            .outline()
+                            .flex_none()
+                            .child(row.arch.clone()),
                     ),
             )
+            .child({
+                let stems: Vec<&str> = row
+                    .stems
+                    .as_ref()
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .collect();
+                let extra = stems.len().saturating_sub(2);
+                h_flex()
+                    .w(rems(COL_STEMS))
+                    .flex_none()
+                    .gap_1()
+                    .overflow_hidden()
+                    .children(stems.into_iter().take(2).map(|stem| {
+                        Tag::secondary()
+                            .small()
+                            .outline()
+                            .flex_none()
+                            .child(stem.to_string())
+                    }))
+                    .when(extra > 0, |el| {
+                        el.child(
+                            Tag::secondary()
+                                .small()
+                                .outline()
+                                .flex_none()
+                                .child(format!("+{extra}")),
+                        )
+                    })
+            })
             .child(div().w(rems(COL_SDR)).flex_none().child(sdr))
             .child(div().w(rems(COL_SIZE)).flex_none().child(size))
             .child(div().w(rems(COL_STATUS)).flex_none().child(status))

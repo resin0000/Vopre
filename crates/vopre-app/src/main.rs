@@ -30,6 +30,7 @@ mod model_picker;
 mod model_query;
 mod models;
 mod settings;
+mod settings_view;
 mod setup;
 mod shell;
 mod sound;

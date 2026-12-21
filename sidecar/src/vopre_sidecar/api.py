@@ -55,9 +55,9 @@ def register(server: Server) -> None:
 
     @server.method("songs.list")
     def songs_list(_req: Request):
-        from .song_cache import SongPaths, list_cached_songs
+        from .song_cache import cached_song_paths, list_cached_songs
 
-        return {"songs": [{"name": n, "dir": SongPaths(n).song_dir} for n in list_cached_songs()]}
+        return {"songs": [{"name": n, "dir": cached_song_paths(n).song_dir} for n in list_cached_songs()]}
 
     @server.method("job.run", exclusive=True)
     def job_run(req: Request):
@@ -66,6 +66,18 @@ def register(server: Server) -> None:
         source = req.params.get("source")
         if not isinstance(source, dict) or len(source) != 1 or next(iter(source)) not in ("file", "url", "song"):
             raise InvalidParams('source must be exactly one of {"file": path}, {"url": url}, {"song": name}')
+        mode = str(req.params.get("mode", "separate")).strip().lower()
+        if mode not in ("separate", "mmo"):
+            raise InvalidParams(f"mode must be 'separate' or 'mmo', got {mode!r}")
+        run_main_midi = bool(req.params.get("run_main_midi", True)) if mode == "separate" else False
+        run_backing_midi = bool(req.params.get("run_backing_midi", True)) if mode == "separate" else False
+        mmo_backing_gain_db = float(req.params.get("mmo_backing_gain_db", 0.0))
+        mmo_format = str(req.params.get("mmo_format", "wav")).strip().lower()
+        if mmo_format not in ("wav", "flac", "mp3"):
+            raise InvalidParams(f"mmo_format must be 'wav', 'flac', or 'mp3', got {mmo_format!r}")
+        use_gpu_pref = bool(req.params.get("use_gpu", True))
+        gpu_limit_pct = max(25, min(100, int(req.params.get("gpu_limit_pct", 100))))
+
         settings = _midi_settings(pipeline.MidiSettings, req.params.get("midi") or {})
         sep_mode = req.params.get("sep_mode", "fast")
         sep_modes = [*config.SEP_MODES, "custom"]
@@ -75,18 +87,28 @@ def register(server: Server) -> None:
             raise InvalidParams(f"midi.game_model_size must be one of {sorted(game_engine.GAME_MODEL_VARIANTS)}")
         custom_sep = req.params.get("custom_sep")
         if "song" in source:
-            sep_mode = custom_sep = None  # MIDI only, from the stems cached before
+            sep_mode = custom_sep = None  # MIDI/MMO only, from the stems cached before
         elif sep_mode == "custom":
             custom_sep = _custom_sep(models, custom_sep)
         else:
             custom_sep = None
         # Missing: the default model (as before de-reverb was optional); null: off
         dereverb = req.params.get("dereverb", config.DEFAULT_DEREVERB)
-        if dereverb is not None:
+        if mode == "mmo" or not run_main_midi:
+            dereverb = None
+        elif dereverb is not None:
             dereverb = _dereverb(models, dereverb)
         lyric_raw = req.params.get("lyric")
-        needed = models.required(sep_mode, settings.game_model_size, custom_sep, dereverb)
-        if isinstance(lyric_raw, dict) and lyric_raw.get("enabled"):
+        needed = models.required(
+            sep_mode,
+            settings.game_model_size,
+            custom_sep,
+            dereverb,
+            mode=mode,
+            run_main_midi=run_main_midi,
+            run_backing_midi=run_backing_midi,
+        )
+        if mode == "separate" and run_main_midi and isinstance(lyric_raw, dict) and lyric_raw.get("enabled"):
             from .lyric_mapping import LyricOptions
 
             lang = str(lyric_raw.get("language") or "ja").strip().lower()
@@ -117,13 +139,9 @@ def register(server: Server) -> None:
                 raise InvalidParams("output_dir must be a non-empty path string")
             output_dir = output_dir.strip()
 
+        reuse_stem_cache = bool(req.params.get("reuse_stem_cache", True))
         temp_dir = tempfile.mkdtemp(prefix="vopre_job_")
         try:
-            if "song" in source:
-                return pipeline.run_midi_only_pipeline(
-                    source["song"], settings, temp_dir, progress, req.cancel,
-                    dereverb=dereverb, output_dir=output_dir,
-                )
             source_file = source.get("file")
             if source_file is not None and not os.path.isfile(source_file):
                 raise InvalidParams(f"file not found: {source_file}")
@@ -131,11 +149,43 @@ def register(server: Server) -> None:
             if inst_file is not None:
                 if not isinstance(inst_file, str) or not os.path.isfile(inst_file):
                     raise InvalidParams(f"inst_file not found: {inst_file}")
+            if mode == "mmo":
+                return pipeline.run_mmo_pipeline(
+                    source.get("url"),
+                    source_file,
+                    source.get("song"),
+                    sep_mode,
+                    temp_dir,
+                    progress,
+                    req.cancel,
+                    custom_sep=custom_sep,
+                    inst_file=inst_file,
+                    output_dir=output_dir,
+                    backing_gain_db=mmo_backing_gain_db,
+                    mmo_format=mmo_format,
+                    use_gpu_pref=use_gpu_pref,
+                    gpu_limit_pct=gpu_limit_pct,
+                    reuse_stem_cache=reuse_stem_cache,
+                )
+            if "song" in source:
+                return pipeline.run_midi_only_pipeline(
+                    source["song"],
+                    settings,
+                    temp_dir,
+                    progress,
+                    req.cancel,
+                    dereverb=dereverb,
+                    output_dir=output_dir,
+                    run_main_midi=run_main_midi,
+                    run_backing_midi=run_backing_midi,
+                    use_gpu_pref=use_gpu_pref,
+                    gpu_limit_pct=gpu_limit_pct,
+                )
             return pipeline.run_full_pipeline(
                 source.get("url"),
                 source_file,
                 sep_mode,
-                bool(req.params.get("reuse_stem_cache", True)),
+                reuse_stem_cache,
                 settings,
                 temp_dir,
                 progress,
@@ -144,6 +194,10 @@ def register(server: Server) -> None:
                 dereverb=dereverb,
                 inst_file=inst_file,
                 output_dir=output_dir,
+                run_main_midi=run_main_midi,
+                run_backing_midi=run_backing_midi,
+                use_gpu_pref=use_gpu_pref,
+                gpu_limit_pct=gpu_limit_pct,
             )
         except pipeline.PipelineCancelled as exc:
             raise RpcError(REQUEST_CANCELLED, "cancelled", {"after_stage": exc.stage}) from None

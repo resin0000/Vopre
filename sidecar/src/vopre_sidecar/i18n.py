@@ -15,9 +15,21 @@ from contextvars import ContextVar
 from functools import lru_cache
 from importlib import resources
 
-LANGUAGES = {"zhtw": "繁體中文", "en": "English", "ja": "日本語"}
+LANGUAGES = {
+    "zhtw": "繁體中文",
+    "zhcn": "简体中文",
+    "en": "English",
+    "ja": "日本語",
+    "ko": "한국어",
+}
 # Wire code → locale in messages.yml
-LOCALES = {"zhtw": "zh-TW", "en": "en", "ja": "ja"}
+LOCALES = {
+    "zhtw": "zh-TW",
+    "zhcn": "zh-CN",
+    "en": "en",
+    "ja": "ja",
+    "ko": "ko",
+}
 FALLBACK_LOCALE = "zh-TW"
 _current = None
 # Set by using(): text for one language without switching the session (and other threads) over.
@@ -34,13 +46,20 @@ def _system_language():
             code = os.environ.get("LANG") or locale.getlocale()[0] or ""
     except Exception:
         return "zhtw"
-    if code.startswith("zh"):
+    low = code.lower().replace("_", "-")
+    if low.startswith(("zh-cn", "zh-hans", "zh-sg")):
+        return "zhcn"
+    if low.startswith("zh"):
         return "zhtw"
-    return "ja" if code.startswith("ja") else "en"
+    if low.startswith("ja"):
+        return "ja"
+    if low.startswith("ko"):
+        return "ko"
+    return "en"
 
 
 def language():
-    """The current language code (zhtw, en, ja)."""
+    """The current language code (zhtw, zhcn, en, ja, ko)."""
     global _current
     override = _override.get()
     if override is not None:

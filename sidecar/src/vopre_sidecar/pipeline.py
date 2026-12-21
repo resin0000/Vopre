@@ -2,8 +2,10 @@
 處理流程協調（無介面）。由 server.py 在背景執行緒呼叫。
 
 兩個入口共用同一段「產出」流程（_produce_outputs）：
-- 新歌曲：讀取來源 → 三軌分離 → 產出
+- 新歌曲：讀取來源 → 三軌分離（快取裡有同一來源、同一分離設定的分軌就直接沿用）→ 產出
 - 已處理的歌曲：直接用快取裡的原始分軌 → 產出
+MMO 也共用同一份分軌快取（_prepare_stems），只是最後改成混出 Inst + Backing。
+快取放在資料夾裡（song_cache.SONG_CACHE_DIR），輸出資料夾只放成品。
 
 產出流程：去混響（可關閉）→ 拍點／調性分析 → 決定 BPM 與前置空白 → 輸出補好空白的分軌
           → 主唱 MIDI → 和聲 MIDI → 各格式匯出與打包
@@ -42,13 +44,15 @@ from .config import (
 )
 from .i18n import in_each_language, tr
 from .midi_transcribe import transcribe_backing_vocal, transcribe_main_vocal
+from .mmo_export import mix_mmo_audio
 from .music_key import estimate_key, estimate_key_segments, format_key_modulations
 from .pack_export import resolve_midi_tempo, write_exports_and_info
 from .progress import StepProgress, report_stage
 from .song_cache import (
-    SongPaths,
+    cached_song_paths,
     load_meta,
     migrate_legacy_layout,
+    remember_output_dir,
     resolve_song_paths,
     save_cached_audio,
     save_meta,
@@ -67,9 +71,6 @@ class MidiSettings:
     quantize_grid_div: int = 4  # 4 = 1/16, 8 = 1/32, 16 = 1/64 拍格線
     export_formats: list = field(default_factory=list)
     lyric_options: object = None  # lyric_mapping.LyricOptions；前端還沒有這個選項
-
-
-GPU_LIMIT_PCT = 80  # 有 GPU 就用 GPU；CPU 上限見 runtime_env
 
 
 class PipelineCancelled(Exception):
@@ -131,21 +132,57 @@ def _dry_stems_ready(paths, meta, model):
 
 
 def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems, cancel_event, badge=None,
-                     dereverb=DEFAULT_DEREVERB):
+                     dereverb=DEFAULT_DEREVERB, run_main_midi=True, run_backing_midi=True):
     """
     從快取裡的原始分軌產出所有成品，回傳結果 dict。
     dereverb：去混響模型 id；None = 不去混響，直接用原始分軌轉 MIDI。
     """
     meta = load_meta(paths)
+    remember_output_dir(paths, meta)
+    save_meta(paths, meta)
+    any_midi = bool(run_main_midi or run_backing_midi)
+    if not any_midi:
+        report_stage(progress, "pad_stems")
+        for raw, out in ((paths.raw_inst, paths.out_inst), (paths.raw_main, paths.out_main), (paths.raw_backing, paths.out_backing)):
+            write_padded_wav(raw, out, 0.0)
+        _checkpoint(cancel_event, "pad_stems")
+        report_stage(progress, "export")
+        summary_md, _ = write_exports_and_info(
+            paths,
+            paths.song_name,
+            bpm=None,
+            bpm_source="bpm.source.default",
+            key_info=None,
+            pad_sec=0.0,
+            badge=badge or ("badge.reused_stems" if reused_stems else "badge.stems_only"),
+            export_formats=(),
+            backing_voices_used=None,
+        )
+        _checkpoint(cancel_event, "export")
+        return {
+            "song": paths.song_name,
+            "song_dir": paths.song_dir,
+            "mode": "separate",
+            "reused_stems": reused_stems,
+            "summary_md": summary_md,
+            "bpm": "",
+            "key": {},
+            "pad_sec": 0.0,
+            "backing_voices": 0,
+            "stems": {"instrumental": paths.out_inst, "main_vocal": paths.out_main, "backing_vocal": paths.out_backing},
+            "midi": {},
+        }
+
+    effective_dereverb = dereverb if run_main_midi else None
 
     # 1. 只跟原始分軌有關的分析：算過就記在 meta.json，下次重做 MIDI 直接沿用
     with ThreadPoolExecutor(max_workers=1) as pool:
         chroma_job = None
         if meta.get("inst_chroma") is None or meta.get("inst_chroma_blocks") is None:
             chroma_job = pool.submit(analyze_harmonic_chroma_with_blocks, paths.raw_inst)  # 純 CPU，和去混響同時跑
-        if dereverb is not None and not _dry_stems_ready(paths, meta, dereverb):
+        if effective_dereverb is not None and not _dry_stems_ready(paths, meta, effective_dereverb):
             report_stage(progress, "dereverb")
-            _make_dry_stems(paths, temp_dir, dereverb, meta, progress, use_gpu)
+            _make_dry_stems(paths, temp_dir, effective_dereverb, meta, progress, use_gpu)
             _checkpoint(cancel_event, "dereverb")
         if meta.get("tempo_analysis_version") != TEMPO_ANALYSIS_VERSION:
             report_stage(progress, "beat_grid")
@@ -168,7 +205,7 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
     report_stage(progress, "pad_stems")
     for raw, out in ((paths.raw_inst, paths.out_inst), (paths.raw_main, paths.out_main), (paths.raw_backing, paths.out_backing)):
         write_padded_wav(raw, out, pad_sec)
-    if dereverb is not None:
+    if effective_dereverb is not None:
         dry_main = os.path.join(temp_dir, "dry_main_padded.wav")
         write_padded_wav(paths.dry_main, dry_main, pad_sec)
     else:
@@ -177,49 +214,55 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
     _checkpoint(cancel_event, "pad_stems")
 
     # 3. 主唱 MIDI（先用伴奏估全曲調性與轉調區段，讓轉譜在半音間優先選該段調內音）
-    report_stage(progress, "main_midi")
     prelim_key = estimate_key(meta["inst_chroma"])
     prelim_mod_segs = estimate_key_segments(meta.get("inst_chroma_blocks"), prelim_key, pad_sec=pad_sec)
-    overlap_warnings, f0_curve = transcribe_main_vocal(
-        dry_main,
-        paths.main_mid,
-        midi_tempo=bpm,
-        backing_audio_path=backing_wav,
-        use_gpu=use_gpu,
-        scale_pitch_classes=prelim_key.scale_pitch_classes,
-        scale_segments=[(s, e, k.scale_pitch_classes) for s, e, k in prelim_mod_segs],
-        quantize_strength=settings.quantize_strength,
-        quantize_mode=settings.quantize_mode,
-        quantize_grid_div=settings.quantize_grid_div,
-        game_model_size=settings.game_model_size,
-        return_f0_curve=True,
-        lyric_options=settings.lyric_options,
-        step=StepProgress(progress, "main_midi"),
-    )
-    key_info = estimate_key(meta["inst_chroma"], paths.main_mid)  # 再結合主唱音符確認一次
-    final_mod_segs = estimate_key_segments(meta.get("inst_chroma_blocks"), key_info, pad_sec=pad_sec)
+    if run_main_midi:
+        report_stage(progress, "main_midi")
+        overlap_warnings, f0_curve = transcribe_main_vocal(
+            dry_main,
+            paths.main_mid,
+            midi_tempo=bpm,
+            backing_audio_path=backing_wav,
+            use_gpu=use_gpu,
+            scale_pitch_classes=prelim_key.scale_pitch_classes,
+            scale_segments=[(s, e, k.scale_pitch_classes) for s, e, k in prelim_mod_segs],
+            quantize_strength=settings.quantize_strength,
+            quantize_mode=settings.quantize_mode,
+            quantize_grid_div=settings.quantize_grid_div,
+            game_model_size=settings.game_model_size,
+            return_f0_curve=True,
+            lyric_options=settings.lyric_options,
+            step=StepProgress(progress, "main_midi"),
+        )
+        key_info = estimate_key(meta["inst_chroma"], paths.main_mid)  # 再結合主唱音符確認一次
+        final_mod_segs = estimate_key_segments(meta.get("inst_chroma_blocks"), key_info, pad_sec=pad_sec)
+        _checkpoint(cancel_event, "main_midi")
+    else:
+        overlap_warnings, f0_curve = [], None
+        key_info, final_mod_segs = prelim_key, prelim_mod_segs
     meta["key"] = key_info.label
     save_meta(paths, meta)
-    _checkpoint(cancel_event, "main_midi")
 
     # 4. 和聲 MIDI（共用相同的轉調區段與節奏對齊強度）
-    report_stage(progress, "backing_midi")
-    used_voices = transcribe_backing_vocal(
-        backing_wav,
-        paths.backing_mid,
-        midi_tempo=bpm,
-        backing_voices=settings.backing_voices,
-        auto_voices=settings.auto_backing_voices,
-        main_audio_path=dry_main,
-        main_mid_path=paths.main_mid,
-        scale_pitch_classes=key_info.scale_pitch_classes,
-        scale_segments=[(s, e, k.scale_pitch_classes) for s, e, k in final_mod_segs],
-        quantize_strength=settings.quantize_strength,
-        quantize_mode=settings.quantize_mode,
-        quantize_grid_div=settings.quantize_grid_div,
-        use_gpu=use_gpu,
-    )
-    _checkpoint(cancel_event, "backing_midi")
+    used_voices = None
+    if run_backing_midi:
+        report_stage(progress, "backing_midi")
+        used_voices = transcribe_backing_vocal(
+            backing_wav,
+            paths.backing_mid,
+            midi_tempo=bpm,
+            backing_voices=settings.backing_voices,
+            auto_voices=settings.auto_backing_voices,
+            main_audio_path=dry_main,
+            main_mid_path=paths.main_mid if run_main_midi else None,
+            scale_pitch_classes=key_info.scale_pitch_classes,
+            scale_segments=[(s, e, k.scale_pitch_classes) for s, e, k in final_mod_segs],
+            quantize_strength=settings.quantize_strength,
+            quantize_mode=settings.quantize_mode,
+            quantize_grid_div=settings.quantize_grid_div,
+            use_gpu=use_gpu,
+        )
+        _checkpoint(cancel_event, "backing_midi")
 
     # 5. 匯出（不再打包 ZIP，避免多佔一份硬碟空間）
     report_stage(progress, "export")
@@ -238,77 +281,171 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
         key_modulations=format_key_modulations(final_mod_segs),
         f0_curve=f0_curve,
         synth_language=getattr(settings.lyric_options, "language", "ja") if getattr(settings.lyric_options, "enabled", False) else "ja",
-        lyric_options=settings.lyric_options,
+        lyric_options=settings.lyric_options if run_main_midi else None,
     )
     if cancel_event.is_set():
         raise PipelineCancelled("export")
+    midi_out = {}
+    if run_main_midi and os.path.exists(paths.main_mid):
+        midi_out["main_vocal"] = paths.main_mid
+    if run_backing_midi and os.path.exists(paths.backing_mid):
+        midi_out["backing_vocal"] = paths.backing_mid
     return {
         "song": paths.song_name,
         "song_dir": paths.song_dir,
+        "mode": "separate",
         "reused_stems": reused_stems,
         "summary_md": summary_md,
         "bpm": fmt_bpm(bpm),
         "key": in_each_language(lambda: key_info.label),
         "pad_sec": pad_sec,
-        "backing_voices": used_voices,
+        "backing_voices": used_voices or 0,
         "stems": {"instrumental": paths.out_inst, "main_vocal": paths.out_main, "backing_vocal": paths.out_backing},
-        "midi": {"main_vocal": paths.main_mid, "backing_vocal": paths.backing_mid},
+        "midi": midi_out,
     }
 
 
 # ---------------------------------------------------------------------------
-# 兩條流程
+# 流程入口
 # ---------------------------------------------------------------------------
+def _effective_gpu_choice(use_gpu_pref):
+    return resolve_compute_device("auto" if use_gpu_pref else "cpu")
+
+
+def _effective_throttle(use_gpu, gpu_limit_pct):
+    if not use_gpu:
+        return 100
+    return max(25, min(100, int(gpu_limit_pct or 100)))
+
+
+def _prepare_stems(url, source_file, sep_mode, custom_sep, inst_file, reuse_stem_cache, output_dir,
+                   use_gpu, device_label, temp_dir, progress, cancel_event):
+    """
+    找出（或建立）這首歌的快取，需要時才重新分離三軌。回傳 (SongPaths, 是否沿用了快取的分軌)。
+    快取在資料夾裡，所以換輸出資料夾、或改做 MMO，同一來源都會沿用同一份分軌。
+    """
+    mode_info = resolve_sep_mode(sep_mode, custom_sep)
+    inst_source_id = probe_source(None, inst_file)[1] if inst_file else None
+    report_stage(progress, "probe_source")
+    title, source_id = probe_source(url, source_file)
+    _checkpoint(cancel_event, "probe_source")
+    paths = resolve_song_paths(title, source_id, base_dir=output_dir)  # 同名不同來源會自動加流水編號
+    migrate_legacy_layout(paths)
+    meta = load_meta(paths)
+    if not meta:
+        meta = {"source_id": source_id}
+        save_meta(paths, meta)
+
+    stems_ready = bool(
+        reuse_stem_cache
+        and meta.get("sep_quality") == mode_info["quality_name"]
+        and meta.get("inst_source_id") == inst_source_id
+        and paths.has_raw_stems()
+    )
+    if not stems_ready:
+        _separate_new_stems(
+            paths, source_id, url, source_file, use_gpu, device_label, temp_dir, progress,
+            mode_info=mode_info, cancel_event=cancel_event,
+            inst_file=inst_file, inst_source_id=inst_source_id,
+        )
+    return paths, stems_ready
+
+
 def run_full_pipeline(url, source_file, sep_mode, reuse_stem_cache, settings, temp_dir, progress, cancel_event,
-                      custom_sep=None, dereverb=DEFAULT_DEREVERB, inst_file=None, output_dir=None):
+                      custom_sep=None, dereverb=DEFAULT_DEREVERB, inst_file=None, output_dir=None,
+                      run_main_midi=True, run_backing_midi=True, use_gpu_pref=True, gpu_limit_pct=100):
     """
     sep_mode: "fast" / "quality", or "custom" with custom_sep = {"vocals": model id, "karaoke": model id}.
     dereverb: the de-reverb model id, or None to make MIDI from the stems as separated.
     inst_file: optional path to an official high-quality instrumental file to align and use.
     """
-    use_gpu, device_label = resolve_compute_device()
-    mode_info = resolve_sep_mode(sep_mode, custom_sep)
-    inst_source_id = probe_source(None, inst_file)[1] if inst_file else None
-    with compute_device_context(use_gpu), gpu_throttle(GPU_LIMIT_PCT if use_gpu else 100):
-        report_stage(progress, "probe_source")
-        title, source_id = probe_source(url, source_file)
-        _checkpoint(cancel_event, "probe_source")
-        paths = resolve_song_paths(title, source_id, base_dir=output_dir)  # 同名不同來源會自動加流水編號
-        os.makedirs(paths.song_dir, exist_ok=True)
-        migrate_legacy_layout(paths)
-        if not load_meta(paths):
-            save_meta(paths, {"source_id": source_id})
-
-        meta = load_meta(paths)
-        stems_ready = (
-            reuse_stem_cache
-            and meta.get("sep_quality") == mode_info["quality_name"]
-            and meta.get("inst_source_id") == inst_source_id
-            and paths.has_raw_stems()
+    use_gpu, device_label = _effective_gpu_choice(use_gpu_pref)
+    with compute_device_context(use_gpu), gpu_throttle(_effective_throttle(use_gpu, gpu_limit_pct)):
+        paths, stems_ready = _prepare_stems(
+            url, source_file, sep_mode, custom_sep, inst_file, reuse_stem_cache, output_dir,
+            use_gpu, device_label, temp_dir, progress, cancel_event,
         )
-        if not stems_ready:
-            _separate_new_stems(
-                paths, source_id, url, source_file, use_gpu, device_label, temp_dir, progress,
-                mode_info=mode_info, cancel_event=cancel_event,
-                inst_file=inst_file, inst_source_id=inst_source_id,
-            )
-
+        os.makedirs(paths.song_dir, exist_ok=True)
         return _produce_outputs(
             paths, settings, use_gpu, temp_dir, progress, reused_stems=stems_ready, cancel_event=cancel_event,
-            dereverb=dereverb,
+            dereverb=dereverb, run_main_midi=run_main_midi, run_backing_midi=run_backing_midi,
         )
 
 
 def run_midi_only_pipeline(song_name, settings, temp_dir, progress, cancel_event, dereverb=DEFAULT_DEREVERB,
-                           output_dir=None):
-    paths = SongPaths(song_name, base_dir=output_dir)
+                           output_dir=None, run_main_midi=True, run_backing_midi=True,
+                           use_gpu_pref=True, gpu_limit_pct=100):
+    paths = cached_song_paths(song_name, output_dir)
     migrate_legacy_layout(paths)
     if not paths.has_raw_stems():
         raise FileNotFoundError(tr("error.song_stems_missing"))
 
-    use_gpu, _ = resolve_compute_device()
-    with compute_device_context(use_gpu), gpu_throttle(GPU_LIMIT_PCT if use_gpu else 100):
+    use_gpu, _ = _effective_gpu_choice(use_gpu_pref)
+    with compute_device_context(use_gpu), gpu_throttle(_effective_throttle(use_gpu, gpu_limit_pct)):
+        os.makedirs(paths.song_dir, exist_ok=True)
         return _produce_outputs(
             paths, settings, use_gpu, temp_dir, progress, reused_stems=True, cancel_event=cancel_event,
             badge="badge.midi_only", dereverb=dereverb,
+            run_main_midi=run_main_midi, run_backing_midi=run_backing_midi,
         )
+
+
+def run_mmo_pipeline(url, source_file, song_name, sep_mode, temp_dir, progress, cancel_event,
+                     custom_sep=None, inst_file=None, output_dir=None, backing_gain_db=0.0,
+                     mmo_format="wav", use_gpu_pref=True, gpu_limit_pct=100, reuse_stem_cache=True):
+    """
+    Music Minus One：只混出 Inst + Backing 單一音檔，輸出資料夾不放 Main_Vocal 與 MIDI。
+    分軌和「分離＋MIDI」共用資料夾裡的同一份快取：做過的歌不必再分離一次。
+    """
+    use_gpu, device_label = _effective_gpu_choice(use_gpu_pref)
+    ext = mmo_format if mmo_format in ("wav", "flac", "mp3") else "wav"
+
+    with compute_device_context(use_gpu), gpu_throttle(_effective_throttle(use_gpu, gpu_limit_pct)):
+        if song_name is not None:
+            paths = cached_song_paths(song_name, output_dir)
+            migrate_legacy_layout(paths)
+            if not paths.has_raw_stems():
+                raise FileNotFoundError(tr("error.song_stems_missing"))
+            reused = True
+        else:
+            paths, reused = _prepare_stems(
+                url, source_file, sep_mode, custom_sep, inst_file, reuse_stem_cache, output_dir,
+                use_gpu, device_label, temp_dir, progress, cancel_event,
+            )
+        title = paths.song_name
+        out_dir = paths.song_dir
+        inst_wav, backing_wav = paths.raw_inst, paths.raw_backing
+        meta = load_meta(paths)
+        remember_output_dir(paths, meta)
+        save_meta(paths, meta)
+
+        report_stage(progress, "mix_mmo")
+        os.makedirs(out_dir, exist_ok=True)
+        out_name = f"{title}_MMO.{ext}"
+        mmo_out_path = os.path.join(out_dir, out_name)
+        mix_mmo_audio(inst_wav, backing_wav, mmo_out_path, backing_gain_db=backing_gain_db, audio_format=ext)
+        _checkpoint(cancel_event, "mix_mmo")
+
+        report_stage(progress, "export")
+        gain_txt = f"{backing_gain_db:+.1f} dB" if abs(backing_gain_db) >= 0.05 else "0 dB"
+
+        def _summary():
+            return "\n".join([
+                "### " + title + tr("punct.parenthesized", value=tr("badge.mmo")),
+                tr("summary.mmo_file", name=out_name),
+                tr("summary.mmo_gain", gain=gain_txt),
+            ])
+
+        return {
+            "song": title,
+            "song_dir": out_dir,
+            "mode": "mmo",
+            "reused_stems": reused,
+            "summary_md": in_each_language(_summary),
+            "bpm": "",
+            "key": {},
+            "pad_sec": 0.0,
+            "backing_voices": 0,
+            "stems": {"mmo": mmo_out_path},
+            "midi": {},
+        }

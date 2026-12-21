@@ -9,92 +9,126 @@
 recommended = true
 en = "Kim's MelBand vocals model: among the highest scores here, full and natural vocals; slow"
 zh-TW = "Kim 的 MelBand 人聲模型：分數名列前茅，人聲飽滿自然，速度較慢"
+zh-CN = "Kim 的 MelBand 人声模型：评分名列前茅，人声饱满自然，速度较慢"
 ja = "Kim の MelBand ボーカルモデル。スコアは最上位クラスで、声が自然で厚い。遅い"
+ko = "Kim의 MelBand 보컬 모델: 최상위권 점수, 풍성하고 자연스러운 보컬, 속도 느림"
 
 ["mel_band_roformer_kim_ft_unwa.ckpt"]
 recommended = true
 en = "A fine-tune of Kim's model: fuller vocals, a little more instrument bleed"
 zh-TW = "Kim 模型的微調版：人聲更完整，伴奏殘留略多"
+zh-CN = "Kim 模型的微调版：人声更完整，伴奏残留略多"
 ja = "Kim モデルの微調整版。声がより厚く、伴奏の残りが少し増える"
+ko = "Kim 모델 미세 조정판: 더 꽉 찬 보컬, 반주 유입이 약간 증가"
 
 ["melband_roformer_big_beta4.ckpt"]
 en = "Large fine-tune of Kim's model: more detail, very slow and needs a lot of GPU memory"
 zh-TW = "Kim 模型的大型微調版：細節更豐富，但速度很慢，且需大量顯示記憶體"
+zh-CN = "Kim 模型的大型微调版：细节更丰富，但速度很慢且需要大量显存"
 ja = "Kim モデルの大型微調整版。細部は多いが非常に遅く、VRAM を多く使う"
+ko = "Kim 모델 대형 미세 조정판: 디테일이 높지만 매우 느리고 VRAM을 많이 사용"
 
 ["melband_roformer_big_beta5e.ckpt"]
 en = "A later Big Beta version: similar to Beta 4, very slow"
 zh-TW = "Big Beta 系列的較新版本：表現與 Beta 4 相近，速度很慢"
+zh-CN = "Big Beta 系列的较新版本：表现与 Beta 4 相近，速度很慢"
 ja = "Big Beta の新しい版。Beta 4 に近く、非常に遅い"
+ko = "Big Beta 후속 버전: Beta 4와 유사한 성능, 속도 매우 느림"
 
 ["model_bs_roformer_ep_317_sdr_12.9755.ckpt"]
 recommended = true
 en = "The quality tier's model: clean vocals and instrumental, medium speed"
 zh-TW = "品質檔使用：人聲與伴奏皆分離乾淨，速度中等"
+zh-CN = "品质档使用：人声与伴奏分离都很干净，速度中等"
 ja = "品質モードで使用。ボーカルも伴奏もきれいに分かれる。速度は中程度"
+ko = "품질 등급 모델: 보컬과 반주 모두 깔끔하게 분리, 속도 보통"
 
 ["model_bs_roformer_ep_368_sdr_12.9628.ckpt"]
 en = "Sister model of Viperx-1297 from the same training; nearly the same results"
 zh-TW = "與 Viperx-1297 同系列，結果幾乎相同"
+zh-CN = "与 Viperx-1297 同系列，结果几乎相同"
 ja = "Viperx-1297 と同系列のモデル。結果はほぼ同じ"
+ko = "Viperx-1297의 자매 모델: 동일 계열 학습으로 결과가 거의 같음"
 
 ["model_mel_band_roformer_ep_3005_sdr_11.4360.ckpt"]
 en = "An early MelBand vocals model; newer MelBand models score higher"
 zh-TW = "較早期的 MelBand 人聲模型，新版 MelBand 分數更高"
+zh-CN = "较早期的 MelBand 人声模型，新版 MelBand 评分更高"
 ja = "初期の MelBand ボーカルモデル。新しい MelBand の方がスコアは高い"
+ko = "초기 MelBand 보컬 모델: 최신 MelBand 모델의 점수가 더 높음"
 
 ["melband_roformer_instvox_duality_v2.ckpt"]
 recommended = true
 en = "Built to keep both vocals and instrumental good; pick it when you use both stems"
 zh-TW = "兼顧人聲與伴奏，適合兩軌皆需使用的情況"
+zh-CN = "兼顾人声与伴奏，适合两轨都需要使用的情况"
 ja = "ボーカルと伴奏の両方を重視。両方のステムを使うときに向く"
+ko = "보컬과 반주 균형을 맞춘 모델: 두 트랙을 모두 활용할 때 적합"
 
 ["mel_band_roformer_instrumental_becruily.ckpt"]
 en = "Made for the instrumental: a cleaner backing track, vocals may sound thinner"
 zh-TW = "以伴奏為主：伴奏更乾淨，人聲可能較單薄"
+zh-CN = "偏向伴奏：伴奏更干净，人声可能略单薄"
 ja = "伴奏重視。伴奏はきれいだが、声は薄くなることがある"
+ko = "반주 특화 모델: MR이 더 깔끔하지만 보컬은 다소 얇아질 수 있음"
 
 ["bs_roformer_vocals_gabox.ckpt"]
 en = "BS-RoFormer vocals model by Gabox: keeps more of the vocal, a little more bleed"
 zh-TW = "Gabox 的 BS-RoFormer 人聲模型：人聲保留較多，伴奏殘留亦略多"
+zh-CN = "Gabox 的 BS-RoFormer 人声模型：人声保留较多，伴奏残留也略多"
 ja = "Gabox の BS-RoFormer ボーカルモデル。声を多く残すが、伴奏の残りも少し多い"
+ko = "Gabox BS-RoFormer 보컬 모델: 보컬 보존이 많지만 반주 잔여물이 다소 있음"
 
 ["MDX23C-8KFFT-InstVoc_HQ.ckpt"]
 en = "MDX23C vocals/instrumental model: steady quality, faster than the RoFormers"
 zh-TW = "MDX23C 的人聲／伴奏模型：品質穩定，速度快於 RoFormer 系列"
+zh-CN = "MDX23C 的人声／伴奏模型：品质稳定，速度快于 RoFormer 系列"
 ja = "MDX23C のボーカル／伴奏モデル。品質が安定し、RoFormer より速い"
+ko = "MDX23C 보컬/반주 모델: 안정적인 품질, RoFormer 계열보다 빠름"
 
 ["Kim_Vocal_2.onnx"]
 recommended = true
 en = "The efficient tier's model: fast and small, among the best MDX-Net vocal models"
 zh-TW = "效率檔使用：速度快、檔案小，於 MDX-Net 人聲模型中表現居前"
+zh-CN = "效率档使用：速度快、体积小，在 MDX-Net 人声模型中表现领先"
 ja = "効率モードで使用。高速で小さく、MDX-Net のボーカルモデルでは上位"
+ko = "효율 등급 모델: 빠르고 가벼우며 MDX-Net 보컬 모델 중 최상위권"
 
 ["Kim_Vocal_1.onnx"]
 en = "The earlier version of Kim Vocal 2; use version 2 instead"
 zh-TW = "Kim Vocal 2 的前一版，建議改用第 2 版"
+zh-CN = "Kim Vocal 2 的前一版，建议改用第 2 版"
 ja = "Kim Vocal 2 の前の版。2 を使う方がよい"
+ko = "Kim Vocal 2의 이전 버전: 버전 2 사용 권장"
 
 ["UVR-MDX-NET-Voc_FT.onnx"]
 recommended = true
 en = "The balanced tier's model: a long-standing, dependable vocals model"
 zh-TW = "平衡檔使用：歷史悠久、表現穩定的人聲模型"
+zh-CN = "平衡档使用：久经考验、表现稳定的人声模型"
 ja = "バランスモードで使用。定番で安定したボーカルモデル"
+ko = "균형 등급 모델: 오랫동안 검증된 안정적인 보컬 모델"
 
 ["UVR_MDXNET_Main.onnx"]
 en = "General MDX-Net model: fast, scores close to Kim Vocal 2"
 zh-TW = "通用型 MDX-Net 模型：速度快，分數接近 Kim Vocal 2"
+zh-CN = "通用型 MDX-Net 模型：速度快，评分接近 Kim Vocal 2"
 ja = "汎用の MDX-Net モデル。高速で、スコアは Kim Vocal 2 に近い"
+ko = "범용 MDX-Net 모델: 빠르며 Kim Vocal 2에 근접한 점수"
 
 ["UVR-MDX-NET-Inst_HQ_3.onnx"]
 en = "Instrumental-focused MDX-Net model: good when you mainly want the backing track"
 zh-TW = "偏重伴奏的 MDX-Net 模型：適合以取得伴奏為主要目的時使用"
+zh-CN = "偏重伴奏的 MDX-Net 模型：适合以获取伴奏为主的场景"
 ja = "伴奏重視の MDX-Net モデル。主に伴奏が欲しいときに向く"
+ko = "반주 중심 MDX-Net 모델: 주로 MR 트랙이 필요할 때 적합"
 
 ["UVR-MDX-NET-Inst_HQ_4.onnx"]
 en = "A later Inst HQ version: instrumental-focused, similar to HQ 3"
 zh-TW = "Inst HQ 的較新版：偏重伴奏，表現與 HQ 3 相近"
+zh-CN = "Inst HQ 的较新版：偏重伴奏，表现与 HQ 3 相近"
 ja = "Inst HQ の新しい版。伴奏重視で HQ 3 に近い"
+ko = "Inst HQ 후속 버전: 반주 중심이며 HQ 3과 유사한 성능"
 
 # ---- Step 2: lead + backing --------------------------------------------------------------
 
@@ -102,49 +136,67 @@ ja = "Inst HQ の新しい版。伴奏重視で HQ 3 に近い"
 recommended = true
 en = "The quality tier's model: the cleanest split of lead and harmony; takes over twice as long"
 zh-TW = "品質檔使用：主唱與和聲分離最乾淨，處理時間約為兩倍以上"
+zh-CN = "品质档使用：主唱与和声分离最干净，耗时约为两倍以上"
 ja = "品質モードで使用。メインとハモリが最もきれいに分かれる。時間は 2 倍強"
+ko = "품질 등급 모델: 리드와 화음을 가장 깔끔하게 분리, 처리 시간 2배 이상 소요"
 
 ["UVR_MDXNET_KARA_2.onnx"]
 recommended = true
 en = "The efficient and balanced tiers' model: fast; some harmony may stay in the lead"
 zh-TW = "效率檔與平衡檔使用：速度快，主唱中可能殘留部分和聲"
+zh-CN = "效率档与平衡档使用：速度快，主唱中可能残留少量和声"
 ja = "効率・バランスモードで使用。高速だが、メインに少しハモリが残ることがある"
+ko = "효율·균형 등급 모델: 빠르지만 메인 보컬에 화음이 일부 남을 수 있음"
 
 ["UVR_MDXNET_KARA.onnx"]
 en = "The earlier version of Karaoke 2; use version 2 instead"
 zh-TW = "Karaoke 2 的前一版，建議改用第 2 版"
+zh-CN = "Karaoke 2 的前一版，建议改用第 2 版"
 ja = "Karaoke 2 の前の版。2 を使う方がよい"
+ko = "Karaoke 2의 이전 버전: 버전 2 사용 권장"
 
 ["mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt"]
 recommended = true
 en = "A widely used RoFormer karaoke model: clean split, slower than MDX-Net"
 zh-TW = "常用的 RoFormer 和聲分離模型：分離乾淨，速度慢於 MDX-Net"
+zh-CN = "常用的 RoFormer 和声分离模型：分离干净，速度慢于 MDX-Net"
 ja = "よく使われる RoFormer のカラオケモデル。きれいに分かれるが MDX-Net より遅い"
+ko = "널리 쓰이는 RoFormer 카라오케 모델: 깔끔한 분리, MDX-Net보다 느림"
 
 ["mel_band_roformer_karaoke_gabox.ckpt"]
 en = "RoFormer karaoke model by Gabox: the highest score here among karaoke models"
 zh-TW = "Gabox 的 RoFormer 和聲分離模型：於和聲分離模型中分數最高"
+zh-CN = "Gabox 的 RoFormer 和声分离模型：在和声分离模型中评分最高"
 ja = "Gabox の RoFormer カラオケモデル。カラオケモデルの中でスコアが最も高い"
+ko = "Gabox RoFormer 카라오케 모델: 카라오케 모델 중 최고 점수"
 
 ["mel_band_roformer_karaoke_gabox_v2.ckpt"]
 en = "Second version of Gabox's karaoke model (no published score yet)"
 zh-TW = "Gabox 和聲分離模型的第 2 版（尚無公開分數）"
+zh-CN = "Gabox 和声分离模型的第 2 版（暂无公开评分）"
 ja = "Gabox のカラオケモデル第 2 版（スコア未公開）"
+ko = "Gabox 카라오케 모델 2판 (공개 점수 없음)"
 
 ["mel_band_roformer_karaoke_becruily.ckpt"]
 en = "RoFormer karaoke model by becruily (no published score yet)"
 zh-TW = "becruily 的 RoFormer 和聲分離模型（尚無公開分數）"
+zh-CN = "becruily 的 RoFormer 和声分离模型（暂无公开评分）"
 ja = "becruily の RoFormer カラオケモデル（スコア未公開）"
+ko = "becruily RoFormer 카라오케 모델 (공개 점수 없음)"
 
 ["5_HP-Karaoke-UVR.pth"]
 en = "Old VR karaoke model: fast but a rough split"
 zh-TW = "早期的 VR 和聲分離模型：速度快，但分離較粗略"
+zh-CN = "早期的 VR 和声分离模型：速度快，但分离较粗糙"
 ja = "古い VR のカラオケモデル。高速だが分離は粗い"
+ko = "구형 VR 카라오케 모델: 빠르지만 분리가 거침"
 
 ["UVR-BVE-4B_SN-44100-1.pth"]
 en = "Made to pull out backing vocals; worth a try when harmonies are dense"
 zh-TW = "專門擷取和聲的模型，適用於和聲較多的歌曲"
+zh-CN = "专门提取和声的模型，适合和声较多的歌曲"
 ja = "コーラスを抜き出す専用モデル。ハモリが多い曲で試す価値あり"
+ko = "화음 추출 전용 모델: 코러스가 많은 곡에서 시도해 볼 만함"
 
 # ---- Step 3: de-reverb -------------------------------------------------------------------
 
@@ -152,47 +204,65 @@ ja = "コーラスを抜き出す専用モデル。ハモリが多い曲で試�
 recommended = true
 en = "\"Balanced\" in the balanced and quality tiers: keeps a little room and the breaths"
 zh-TW = "平衡檔與品質檔的「平衡」：保留些許空間感，氣音較完整"
+zh-CN = "平衡档与品质档的“少量”：保留少许空间感，气声更完整"
 ja = "バランス・品質モードの「バランス」。少し空気感と息の音を残す"
+ko = "균형·품질 등급의 '약하게': 약간의 공간감과 호흡음을 유지"
 
 ["dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt"]
 recommended = true
 en = "\"Heavy\" in the balanced and quality tiers: takes out the most reverb; breaths may go with it"
 zh-TW = "平衡檔與品質檔的「大量」：最大程度去除殘響，偶爾會一併削弱氣音"
+zh-CN = "平衡档与品质档的“强力”：最大程度去除混响，偶尔会一并削弱气声"
 ja = "バランス・品質モードの「強め」。残響を最も取り除くが、息の音も削れることがある"
+ko = "균형·품질 등급의 '강하게': 잔향을 최대한 제거하지만 숨소리도 함께 약해질 수 있음"
 
 ["dereverb_mel_band_roformer_mono_anvuew.ckpt"]
 en = "anvuew's de-reverb for mono recordings"
 zh-TW = "anvuew 的單聲道錄音專用去混響"
+zh-CN = "anvuew 的单声道录音专用去混响"
 ja = "anvuew のモノラル録音向けリバーブ除去"
+ko = "anvuew 모노 녹음 전용 잔향 제거 모델"
 
 ["UVR-De-Reverb-aufr33-jarredou.pth"]
 recommended = true
 en = "\"Balanced\" in the efficient tier: a small model that removes reverb only"
 zh-TW = "效率檔的「平衡」：僅去除殘響的小型模型"
+zh-CN = "效率档的“少量”：仅去除混响的小型模型"
 ja = "効率モードの「バランス」。残響だけを取り除く小さなモデル"
+ko = "효율 등급의 '약하게': 잔향만 제거하는 소형 모델"
 
 ["UVR-DeEcho-DeReverb.pth"]
 recommended = true
 en = "\"Heavy\" in the efficient tier: a small model that removes reverb and echo together"
 zh-TW = "效率檔的「大量」：同時去除殘響與回音的小型模型"
+zh-CN = "效率档的“强力”：同时去除混响与回声的小型模型"
 ja = "効率モードの「強め」。残響とエコーをまとめて取り除く小さなモデル"
+ko = "효율 등급의 '강하게': 잔향과 에코를 함께 제거하는 소형 모델"
 
 ["MDX23C-De-Reverb-aufr33-jarredou.ckpt"]
 en = "MDX23C de-reverb: between the small VR models and the RoFormers in quality and speed"
 zh-TW = "MDX23C 去混響：品質與速度介於 VR 小型模型與 RoFormer 之間"
+zh-CN = "MDX23C 去混响：品质与速度介于 VR 小型模型与 RoFormer 之间"
 ja = "MDX23C のリバーブ除去。品質と速度は VR と RoFormer の中間"
+ko = "MDX23C 잔향 제거: 품질과 속도가 VR 소형 모델과 RoFormer의 중간"
 
 ["dereverb-echo_mel_band_roformer_sdr_13.4843_v2.ckpt"]
 en = "Removes reverb and echo together; for vocals with a lot of delay"
 zh-TW = "同時處理殘響與回音，適用於延遲效果較多的人聲"
+zh-CN = "同时处理混响与回声，适合延迟效果较多的人声"
 ja = "残響とエコーをまとめて処理。ディレイの多いボーカルに向く"
+ko = "잔향과 에코 동시 제거: 딜레이가 많은 보컬에 적합"
 
 ["dereverb_big_mbr_ep_362.ckpt"]
 en = "Large de-reverb model by Sucial: thorough, very slow"
 zh-TW = "Sucial 的大型去混響模型：處理徹底，但速度很慢"
+zh-CN = "Sucial 的大型去混响模型：处理彻底，但速度很慢"
 ja = "Sucial の大型リバーブ除去モデル。徹底的だが非常に遅い"
+ko = "Sucial 대형 잔향 제거 모델: 처리가 철저하지만 매우 느림"
 
 ["UVR-De-Echo-Normal.pth"]
 en = "Mainly removes echo (delay); does little for room reverb"
 zh-TW = "主要去除回音（延遲），對空間殘響的效果有限"
+zh-CN = "主要去除回声（延迟），对空间混响效果有限"
 ja = "主にエコー（ディレイ）を除去。部屋の残響にはあまり効かない"
+ko = "주로 에코(딜레이)를 제거하며 공간 잔향에는 효과가 적음"

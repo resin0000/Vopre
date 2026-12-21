@@ -105,12 +105,18 @@ def catalog(allow_network: bool = True) -> dict:
 
 
 def required(
-    sep_mode: str | None, game_size: str, custom_sep: dict | None = None, dereverb: str | None = None
+    sep_mode: str | None,
+    game_size: str,
+    custom_sep: dict | None = None,
+    dereverb: str | None = None,
+    mode: str = "separate",
+    run_main_midi: bool = True,
+    run_backing_midi: bool = True,
 ) -> list[str]:
     """
-    Model ids a job needs, in download order. sep_mode=None: no separation (MIDI from cached
+    Model ids a job needs, in download order. sep_mode=None: no separation (MIDI/MMO from cached
     stems). sep_mode="custom" takes the two models from custom_sep ({"vocals": id, "karaoke": id}).
-    dereverb is the de-reverb model id, None when de-reverb is off.
+    dereverb is the de-reverb model id, None when de-reverb is off or Main MIDI is skipped.
     """
     ids = []
     if sep_mode == "custom":
@@ -118,10 +124,20 @@ def required(
     elif sep_mode is not None:
         info = SEP_MODES[sep_mode]
         ids += [info["stage1"], info["stage2"]]
-    if dereverb is not None:
+    is_mmo = mode == "mmo"
+    if not is_mmo and run_main_midi and dereverb is not None:
         ids.append(dereverb)
-    ids.append(f"game:{game_size}")
-    ids += _shared()
+    if not is_mmo and run_main_midi:
+        ids.append(f"game:{game_size}")
+    any_midi = not is_mmo and (run_main_midi or run_backing_midi)
+    for model_id in _shared():
+        if model_id == SEPARATOR_LISTS:
+            ids.append(model_id)
+        elif model_id == backing_dettato.DETTATO_MODEL_ID:
+            if not is_mmo and run_backing_midi:
+                ids.append(model_id)
+        elif any_midi:
+            ids.append(model_id)
     return list(dict.fromkeys(ids))
 
 

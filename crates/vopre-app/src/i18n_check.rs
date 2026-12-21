@@ -7,17 +7,24 @@ use serde_yaml::Value;
 
 use crate::stage_text::{self, MESSAGES_PER_STAGE};
 
-const LOCALES: [&str; 3] = ["en", "zh-TW", "ja"];
+const LOCALES: [&str; 5] = ["en", "zh-TW", "zh-CN", "ja", "ko"];
 
-const SOURCES: [(&str, &str); 22] = [
+const SOURCES: [(&str, &str); 29] = [
     ("model_list.rs", include_str!("model_list.rs")),
     ("main.rs", include_str!("main.rs")),
     ("shell.rs", include_str!("shell.rs")),
     ("first_run.rs", include_str!("first_run.rs")),
     ("setup.rs", include_str!("setup.rs")),
+    ("settings_view.rs", include_str!("settings_view.rs")),
     ("job/mod.rs", include_str!("job/mod.rs")),
     ("job/actions.rs", include_str!("job/actions.rs")),
     ("job/sidebar.rs", include_str!("job/sidebar.rs")),
+    ("job/source_panel.rs", include_str!("job/source_panel.rs")),
+    ("job/sep_panel.rs", include_str!("job/sep_panel.rs")),
+    ("job/midi_panel.rs", include_str!("job/midi_panel.rs")),
+    ("job/mmo_panel.rs", include_str!("job/mmo_panel.rs")),
+    ("job/models_panel.rs", include_str!("job/models_panel.rs")),
+    ("job/compute_card.rs", include_str!("job/compute_card.rs")),
     ("job/status.rs", include_str!("job/status.rs")),
     ("engine.rs", include_str!("engine.rs")),
     ("download_progress.rs", include_str!("download_progress.rs")),
@@ -185,10 +192,19 @@ fn runtime_lookup_switches_language() {
     let ja = stage_text::label(Stage::Dereverb);
     rust_i18n::set_locale("zh-TW");
     let zh = stage_text::label(Stage::Dereverb);
+    rust_i18n::set_locale("zh-CN");
+    let zh_cn = stage_text::label(Stage::Dereverb);
+    rust_i18n::set_locale("ko");
+    let ko = stage_text::label(Stage::Dereverb);
+    assert_ne!(ja, zh);
+    assert_ne!(ja, zh_cn);
+    assert_ne!(zh, ko);
     rust_i18n::set_locale("en");
     let en = stage_text::label(Stage::Dereverb);
     assert_eq!(en, "Removing reverb");
     assert_eq!(zh, "人聲去混響");
+    assert_eq!(zh_cn, "人声去混响");
     assert_eq!(ja, "リバーブ除去");
+    assert_eq!(ko, "잔향 제거");
     assert!(stage_text::message(Stage::Export, 50).is_some_and(|m| !m.starts_with("progress.")));
 }

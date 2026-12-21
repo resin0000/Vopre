@@ -14,14 +14,19 @@ struct Note {
     en: String,
     #[serde(rename = "zh-TW")]
     zh_tw: String,
+    #[serde(rename = "zh-CN")]
+    zh_cn: String,
     ja: String,
+    ko: String,
 }
 
 impl Note {
     fn text(&self, locale: &str) -> &str {
         match locale {
             "zh-TW" => &self.zh_tw,
+            "zh-CN" => &self.zh_cn,
             "ja" => &self.ja,
+            "ko" => &self.ko,
             _ => &self.en,
         }
     }
@@ -69,11 +74,11 @@ pub fn note(id: &str, info: Option<&SeparatorInfo>) -> String {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn every_note_has_all_three_languages() {
+    fn every_note_has_all_five_languages() {
         let notes = super::notes();
         assert!(notes.len() > 20);
         for (id, note) in notes {
-            for locale in ["en", "zh-TW", "ja"] {
+            for locale in ["en", "zh-TW", "zh-CN", "ja", "ko"] {
                 assert!(!note.text(locale).trim().is_empty(), "{id}: empty {locale}");
             }
         }

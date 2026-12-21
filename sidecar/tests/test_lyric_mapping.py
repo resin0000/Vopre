@@ -5,7 +5,6 @@ import unittest
 import xml.etree.ElementTree as ET
 
 import pretty_midi
-import yaml
 
 from vopre_sidecar.lyric_mapping import (
     SUSTAIN_LYRIC,

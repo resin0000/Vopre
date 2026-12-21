@@ -32,21 +32,21 @@ use gpui_kit::*;
 use rust_i18n::t;
 use vopre_env::CancelToken;
 use vopre_protocol::{
-    Empty, GameSize, JobProgress, JobResult, JobRun, JobRunParams, Language, LyricLanguage,
-    LyricSettings, MidiSettings, ModelsMissing, QuantizeGrid, QuantizeMode, SepMode, SepStep, Song,
-    SongsList, Source, Stage, error_code,
+    DeviceStatus, Empty, GameSize, JobMode, JobProgress, JobResult, JobRun, JobRunParams, Language,
+    LyricLanguage, LyricSettings, MidiSettings, MmoFormat, ModelsMissing, QuantizeGrid,
+    QuantizeMode, SepMode, SepStep, Song, SongsList, Source, Stage, error_code,
 };
 use vopre_sidecar::RequestId;
 
 use crate::activity::Activity;
 use crate::download_progress::DownloadProgress;
 use crate::engine::{self, Engine};
-use crate::job_steps::{JobSteps, StepState};
+use crate::job_steps::{JobSteps, PlanSpec, StepState};
 use crate::model_list::{ModelList, ModelRow, ModelState, ModelStatus};
 use crate::model_picker::{ModelPicker, PickerEvent};
 use crate::settings::{
-    DereverbLevel, GameChoice, JobOptions, MAX_BPM, MAX_HARMONY_VOICES, MAX_QUANTIZE, SepMethod,
-    Tier,
+    DereverbLevel, GameChoice, JobOptions, MAX_BPM, MAX_GPU_LIMIT_PCT, MAX_HARMONY_VOICES,
+    MAX_MMO_GAIN_DB, MAX_QUANTIZE, MIN_GPU_LIMIT_PCT, MIN_MMO_GAIN_DB, SepMethod, Tier,
 };
 use crate::sound;
 use crate::stage_text::{self, MessageRotator};
@@ -57,7 +57,8 @@ const MESSAGE_SECONDS: u64 = 4;
 const AUDIO_EXTENSIONS: [&str; 3] = ["wav", "flac", "mp3"];
 
 pub enum JobEvent {
-    OptionsChanged(JobOptions),
+    OptionsChanged(Box<JobOptions>),
+    ComputeChanged { use_gpu: bool, gpu_limit_pct: u32 },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -175,7 +176,10 @@ pub fn is_supported_audio(path: &std::path::Path) -> bool {
 
 pub struct JobView {
     engine: Arc<Engine>,
+    mode: JobMode,
     options: JobOptions,
+    use_gpu: bool,
+    gpu_limit_pct: u32,
     source_kind: SourceKind,
     file: Option<PathBuf>,
     inst_file: Option<PathBuf>,
@@ -188,6 +192,8 @@ pub struct JobView {
     lyric_text: Entity<TextareaState>,
     voices: Entity<SliderState>,
     quantize: Entity<SliderState>,
+    mmo_gain: Entity<SliderState>,
+    gpu_limit: Entity<SliderState>,
     /// Shown under the source when Start was pressed without a usable one.
     source_error: Option<SharedString>,
     /// Model ids not downloaded yet (checked on start and after each download).
@@ -204,6 +210,8 @@ pub struct JobView {
     rotator: MessageRotator,
     ticks: u64,
     show_detail: bool,
+    /// "Vocal to MIDI" detail drawer is expanded.
+    show_midi_drawer: bool,
     /// "Models for this job" is expanded.
     show_job_models: bool,
     focus: FocusHandle,
@@ -225,7 +233,13 @@ impl Drop for JobView {
 }
 
 mod actions;
+mod compute_card;
+mod midi_panel;
+mod mmo_panel;
+mod models_panel;
+mod sep_panel;
 mod sidebar;
+mod source_panel;
 mod status;
 
 fn format_bpm(bpm: f64) -> String {
@@ -276,7 +290,13 @@ impl Render for JobView {
                     .min_w_0()
                     .h_full()
                     .overflow_y_scrollbar()
-                    .child(div().size_full().p_6().max_w(rems(52.)).child(status)),
+                    .child(
+                        div()
+                            .size_full()
+                            .flex()
+                            .justify_center()
+                            .child(div().size_full().p_6().max_w(rems(52.)).child(status)),
+                    ),
             )
     }
 }

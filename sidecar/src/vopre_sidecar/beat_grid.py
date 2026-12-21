@@ -9,13 +9,12 @@
 import os
 import shutil
 from dataclasses import dataclass
-from functools import lru_cache
 
 import librosa
 import numpy as np
 import soundfile as sf
 
-from .config import BEAT_THIS_CHECKPOINT, HAS_TORCH
+from .config import BEAT_THIS_CHECKPOINT, HAS_TORCH, clear_memory
 from .i18n import tr
 
 if HAS_TORCH:
@@ -40,8 +39,8 @@ class TempoGrid:
 # ---------------------------------------------------------------------------
 # 偵測
 # ---------------------------------------------------------------------------
-@lru_cache(maxsize=2)
-def _get_beat_model(device):
+def _load_beat_model(device):
+    """每首歌只用一次：用完就釋放（見 _detect_beats），不常駐佔用 VRAM 到後面的 MIDI 階段。"""
     from beat_this.inference import Audio2Beats
 
     # 只用 models 資料夾裡的檔案：傳 "final0" 給 beat_this 會讓它自己去下載
@@ -65,14 +64,20 @@ def _load_mix(stem_paths):
 
 def _detect_beats(mix, use_gpu):
     """回傳 (拍點秒數陣列, 強拍秒數陣列)。beat_this 失敗時改用 librosa（就沒有強拍資訊）。"""
+    model = None
     try:
         device = "cuda" if (use_gpu and HAS_TORCH and torch.cuda.is_available()) else "cpu"
-        beats, downbeats = _get_beat_model(device)(mix, ANALYSIS_SR)
+        model = _load_beat_model(device)
+        beats, downbeats = model(mix, ANALYSIS_SR)
         return np.asarray(beats, dtype=float), np.asarray(downbeats, dtype=float)
     except Exception as exc:
         print(f"[警告] beat_this 拍點偵測失敗，改用 librosa：{exc}")
         _, beat_frames = librosa.beat.beat_track(y=mix, sr=ANALYSIS_SR)
         return librosa.frames_to_time(beat_frames, sr=ANALYSIS_SR), np.array([])
+    finally:
+        if model is not None:
+            del model
+            clear_memory()
 
 
 def _grid_fit_scores(beats, bpms):

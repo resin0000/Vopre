@@ -65,7 +65,10 @@ except ImportError:
 APP_HOME = os.environ.get("VOPRE_DATA_DIR") or os.getcwd()
 BASE_OUTPUT_DIR = os.environ.get("VOPRE_SONGS_DIR") or os.path.join(APP_HOME, "songs")
 MODEL_DIR = os.environ.get("VOPRE_MODELS_DIR") or os.path.join(APP_HOME, "models")
+# 每首歌的快取（原始分軌、去混響、meta.json）一律放在資料夾裡，不跟著輸出資料夾走
+SONG_CACHE_DIR = os.environ.get("VOPRE_SONG_CACHE_DIR") or os.path.join(APP_HOME, "cache", "songs")
 os.makedirs(BASE_OUTPUT_DIR, exist_ok=True)
+os.makedirs(SONG_CACHE_DIR, exist_ok=True)
 os.makedirs(MODEL_DIR, exist_ok=True)
 
 
@@ -316,7 +319,13 @@ def gpu_throttle(limit_pct=100):
 
     def _patched_ort_init(self, *args, **kwargs):
         orig_ort_init(self, *args, **kwargs)
-        _wrap_ort_session_run(self)
+        # 只限速真的跑在 CUDA 上的 session；純 CPU 的 session 不該被拖慢
+        try:
+            on_cuda = "CUDAExecutionProvider" in self.get_providers()
+        except Exception:
+            on_cuda = False
+        if on_cuda:
+            _wrap_ort_session_run(self)
 
     torch.nn.Module.__init__ = _patched_module_init
     ort.InferenceSession.__init__ = _patched_ort_init

@@ -387,9 +387,8 @@ def test_beat_this_never_downloads(monkeypatch, tmp_path):
     from vopre_sidecar import beat_grid
 
     monkeypatch.setattr(beat_grid, "BEAT_THIS_CHECKPOINT", str(tmp_path / "beat_this-final0.ckpt"))
-    beat_grid._get_beat_model.cache_clear()
     with pytest.raises(FileNotFoundError):
-        beat_grid._get_beat_model("cpu")
+        beat_grid._load_beat_model("cpu")
 
 
 def test_game_never_downloads(tmp_path):

@@ -4,6 +4,8 @@ impl JobView {
     pub fn new(
         engine: Arc<Engine>,
         options: JobOptions,
+        use_gpu: bool,
+        gpu_limit_pct: u32,
         activity: Entity<Activity>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -40,6 +42,20 @@ impl JobView {
                 .step(0.1)
                 .default_value(options.quantize as f32)
         });
+        let mmo_gain = cx.new(|_| {
+            SliderState::new()
+                .min(MIN_MMO_GAIN_DB as f32)
+                .max(MAX_MMO_GAIN_DB as f32)
+                .step(0.5)
+                .default_value(options.mmo_backing_gain_db as f32)
+        });
+        let gpu_limit = cx.new(|_| {
+            SliderState::new()
+                .min(MIN_GPU_LIMIT_PCT as f32)
+                .max(MAX_GPU_LIMIT_PCT as f32)
+                .step(5.)
+                .default_value(gpu_limit_pct as f32)
+        });
 
         let mut subscriptions = vec![
             cx.subscribe_in(
@@ -70,6 +86,17 @@ impl JobView {
                 let (SliderEvent::Change(value) | SliderEvent::Release(value)) = event;
                 let q = (f64::from(value.start()) * 10.0).round() / 10.0;
                 this.update_options(cx, |o| o.quantize = q);
+            }),
+            cx.subscribe(&mmo_gain, |this, _, event: &SliderEvent, cx| {
+                let (SliderEvent::Change(value) | SliderEvent::Release(value)) = event;
+                let db = (f64::from(value.start()) * 2.0).round() / 2.0;
+                this.update_options(cx, |o| o.mmo_backing_gain_db = db);
+            }),
+            cx.subscribe(&gpu_limit, |this, _, event: &SliderEvent, cx| {
+                let (SliderEvent::Change(value) | SliderEvent::Release(value)) = event;
+                let pct =
+                    (value.start().round() as u32).clamp(MIN_GPU_LIMIT_PCT, MAX_GPU_LIMIT_PCT);
+                this.set_compute(this.use_gpu, pct, cx);
             }),
             cx.subscribe_in(
                 &song_select,
@@ -106,7 +133,10 @@ impl JobView {
         window.focus(&focus, cx);
         let mut this = Self {
             engine,
+            mode: JobMode::Separate,
             options,
+            use_gpu,
+            gpu_limit_pct,
             source_kind: SourceKind::File,
             file: None,
             inst_file: None,
@@ -118,6 +148,8 @@ impl JobView {
             lyric_text,
             voices,
             quantize,
+            mmo_gain,
+            gpu_limit,
             source_error: None,
             missing: HashSet::new(),
             known_sizes: BTreeMap::new(),
@@ -129,6 +161,7 @@ impl JobView {
             rotator: MessageRotator::default(),
             ticks: 0,
             show_detail: false,
+            show_midi_drawer: false,
             show_job_models: false,
             focus,
             window: window.window_handle(),
@@ -189,6 +222,51 @@ impl JobView {
         });
     }
 
+    pub fn set_sound(&mut self, sound: bool, cx: &mut Context<Self>) {
+        self.update_options(cx, |o| o.sound = sound);
+    }
+
+    pub(crate) fn mode(&self) -> JobMode {
+        self.mode
+    }
+
+    pub(crate) fn set_default_output_dir(&mut self, dir: Option<PathBuf>, cx: &mut Context<Self>) {
+        self.update_options(cx, |o| o.output_dir = dir);
+    }
+
+    pub(crate) fn set_mode(&mut self, mode: JobMode, cx: &mut Context<Self>) {
+        if !self.is_busy() && self.mode != mode {
+            self.mode = mode;
+            cx.notify();
+        }
+    }
+
+    pub fn set_compute(&mut self, use_gpu: bool, gpu_limit_pct: u32, cx: &mut Context<Self>) {
+        let clamped = gpu_limit_pct.clamp(MIN_GPU_LIMIT_PCT, MAX_GPU_LIMIT_PCT);
+        if self.use_gpu != use_gpu || self.gpu_limit_pct != clamped {
+            self.use_gpu = use_gpu;
+            self.gpu_limit_pct = clamped;
+            cx.emit(JobEvent::ComputeChanged {
+                use_gpu,
+                gpu_limit_pct: clamped,
+            });
+            cx.notify();
+        }
+    }
+
+    pub fn sync_gpu_limit_slider(
+        &mut self,
+        gpu_limit_pct: u32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let clamped = gpu_limit_pct.clamp(MIN_GPU_LIMIT_PCT, MAX_GPU_LIMIT_PCT);
+        self.gpu_limit_pct = clamped;
+        self.gpu_limit
+            .update(cx, |s, cx| s.set_value(clamped as f32, window, cx));
+        cx.notify();
+    }
+
     pub(super) fn update_options(
         &mut self,
         cx: &mut Context<Self>,
@@ -197,7 +275,7 @@ impl JobView {
         let before = self.options.clone();
         edit(&mut self.options);
         if self.options != before {
-            cx.emit(JobEvent::OptionsChanged(self.options.clone()));
+            cx.emit(JobEvent::OptionsChanged(Box::new(self.options.clone())));
             cx.notify();
         }
     }
@@ -237,15 +315,16 @@ impl JobView {
         let catalog = &self.engine.catalog;
         let sep_unset =
             self.source_kind != SourceKind::Song && self.options.sep_request(catalog).is_none();
-        if sep_unset || self.options.dereverb_request(catalog).is_none() {
+        let derev_unset = self.mode == JobMode::Separate
+            && self.options.effective_main_midi()
+            && self.options.dereverb_request(catalog).is_none();
+        if sep_unset || derev_unset {
             return Some(t!("job.need_model").into_owned().into());
         }
         None
     }
 
-    /// The models the current options use, in download order (as `ModelCatalog::required`).
-    /// Redoing MIDI keeps the stems, so it needs no separation models; de-reverb applies to
-    /// every source while it's on.
+    /// The models the current options use, in download order (as `ModelCatalog::required_for`).
     pub(super) fn job_models(&self) -> Vec<(String, ModelRole)> {
         let catalog = &self.engine.catalog;
         let mut out: Vec<(String, ModelRole)> = Vec::new();
@@ -261,25 +340,39 @@ impl JobView {
                 }
             }
         }
-        if let Some(Some(id)) = self.options.dereverb_request(catalog) {
+        let is_mmo = self.mode == JobMode::Mmo;
+        let run_main = !is_mmo && self.options.effective_main_midi();
+        let run_backing = !is_mmo && self.options.effective_backing_midi();
+        if run_main && let Some(Some(id)) = self.options.dereverb_request(catalog) {
             push(&id, ModelRole::Step(SepStep::Dereverb));
         }
-        let game: GameSize = self.options.game().into();
-        for id in catalog.game_sizes.get(game.as_str()).into_iter().flatten() {
-            push(id, ModelRole::Transcription);
-        }
-        if self.options.lyric_enabled {
-            for id in catalog.lyric_required(self.options.lyric_language) {
-                let role = match id {
-                    "lyric:tifa" => ModelRole::LyricAlign,
-                    "lyric:pinyin_asr" | "lyric:romaji_asr" => ModelRole::LyricAsr,
-                    "lyric:kashi_g2p" => ModelRole::LyricG2p,
-                    _ => ModelRole::LyricAlign,
-                };
-                push(id, role);
+        if run_main {
+            let game: GameSize = self.options.game().into();
+            for id in catalog.game_sizes.get(game.as_str()).into_iter().flatten() {
+                push(id, ModelRole::Transcription);
+            }
+            if self.options.lyric_enabled {
+                for id in catalog.lyric_required(self.options.lyric_language) {
+                    let role = match id {
+                        "lyric:tifa" => ModelRole::LyricAlign,
+                        "lyric:pinyin_asr" | "lyric:romaji_asr" => ModelRole::LyricAsr,
+                        "lyric:kashi_g2p" => ModelRole::LyricG2p,
+                        _ => ModelRole::LyricAlign,
+                    };
+                    push(id, role);
+                }
             }
         }
+        let any_midi = run_main || run_backing;
         for id in &catalog.shared {
+            let include = match id.as_str() {
+                "audio-separator:lists" => true,
+                "dettato" => run_backing,
+                _ => any_midi,
+            };
+            if !include {
+                continue;
+            }
             let role = match id.as_str() {
                 "audio-separator:lists" => ModelRole::SepLists,
                 "beat_this" => ModelRole::BeatDetection,
@@ -386,17 +479,8 @@ impl JobView {
         .detach();
     }
 
-    pub(super) fn choose_output_dir(
-        &mut self,
-        set_as_default: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let prompt = if set_as_default {
-            t!("job.output_dir.pick_default_prompt")
-        } else {
-            t!("job.output_dir.pick_once_prompt")
-        };
+    pub(super) fn choose_output_dir(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let prompt = t!("job.output_dir.pick_once_prompt");
         let rx = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
@@ -411,13 +495,8 @@ impl JobView {
                 return;
             };
             let _ = this.update(cx, |this, cx| {
-                if set_as_default {
-                    this.output_dir_override = None;
-                    this.update_options(cx, |o| o.output_dir = Some(path));
-                } else {
-                    this.output_dir_override = Some(path);
-                    cx.notify();
-                }
+                this.output_dir_override = Some(path);
+                cx.notify();
             });
         })
         .detach();
@@ -482,7 +561,7 @@ impl JobView {
 
     // -- running ------------------------------------------------------------------------
 
-    pub(super) fn is_busy(&self) -> bool {
+    pub(crate) fn is_busy(&self) -> bool {
         matches!(self.run, Run::Downloading { .. } | Run::Running { .. })
     }
 
@@ -501,18 +580,33 @@ impl JobView {
             Source::Url(_) | Source::File(_) => self.effective_output_dir(),
             Source::Song(_) => None,
         };
-        let lyric = o.lyric_enabled.then(|| LyricSettings {
+        let is_mmo = self.mode == JobMode::Mmo;
+        let run_main = !is_mmo && o.effective_main_midi();
+        let run_backing = !is_mmo && o.effective_backing_midi();
+        let lyric = (run_main && o.lyric_enabled).then(|| LyricSettings {
             enabled: true,
             language: o.lyric_language,
             include_romanization: o.lyric_romanization,
             reference_lyrics: self.lyric_text.read(cx).value().to_string(),
         });
         JobRunParams {
-            reuse_stem_cache: o.reuse_stems,
+            mode: self.mode,
+            // Matching cached stems are always reused (the sidecar checks source and models).
+            reuse_stem_cache: true,
             sep_mode,
             custom_sep,
             // Start is blocked while de-reverb is on with no model.
-            dereverb: o.dereverb_request(&self.engine.catalog).flatten(),
+            dereverb: if run_main {
+                o.dereverb_request(&self.engine.catalog).flatten()
+            } else {
+                None
+            },
+            run_main_midi: run_main,
+            run_backing_midi: run_backing,
+            mmo_backing_gain_db: o.mmo_backing_gain_db,
+            mmo_format: o.mmo_format,
+            use_gpu: self.use_gpu,
+            gpu_limit_pct: self.gpu_limit_pct,
             inst_file,
             output_dir,
             lyric,
@@ -645,10 +739,13 @@ impl JobView {
                 return;
             }
         };
-        let steps = JobSteps::planned(
-            matches!(params.source, Source::Song(_)),
-            params.dereverb.is_some(),
-        );
+        let steps = JobSteps::from_plan(PlanSpec {
+            mode: params.mode,
+            cached_song: matches!(params.source, Source::Song(_)),
+            dereverb: params.dereverb.is_some(),
+            run_main_midi: params.run_main_midi,
+            run_backing_midi: params.run_backing_midi,
+        });
         self.set_run(
             Run::Running {
                 id: pending.id(),

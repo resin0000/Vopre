@@ -1,12 +1,9 @@
 """和聲聲部數估計與束搜尋分軌演算法。"""
 import math
-import os
 from itertools import combinations
 
 import numpy as np
 import pretty_midi
-import soundfile as sf
-from scipy.signal import butter, sosfiltfilt
 
 from .backing_filter import _bandpass_stereo_lr, _clean_polyphony_grid
 

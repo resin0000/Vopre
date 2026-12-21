@@ -20,8 +20,9 @@ use clap::{Parser, Subcommand, ValueEnum};
 use vopre_env::{CancelToken, DataDir, Progress, Ready, SourceMode, Variant};
 use vopre_protocol::{
     CustomSep, DereverbStrength, Empty, ExportFormat, GameSize, Initialize, InitializeParams,
-    JobRun, JobRunParams, Language, MidiSettings, ModelCatalog, ModelsCatalog, Notification,
-    QuantizeGrid, QuantizeMode, SepMode, SepStep, SeparatorInfo, SongsList, Source, Stage,
+    JobMode, JobRun, JobRunParams, Language, MidiSettings, MmoFormat, ModelCatalog, ModelsCatalog,
+    Notification, QuantizeGrid, QuantizeMode, SepMode, SepStep, SeparatorInfo, SongsList, Source,
+    Stage,
 };
 use vopre_sidecar::{Event, RequestId, Sidecar};
 
@@ -266,8 +267,10 @@ enum VariantArg {
 #[derive(Clone, Copy, ValueEnum)]
 enum LanguageArg {
     Zhtw,
+    Zhcn,
     En,
     Ja,
+    Ko,
 }
 #[derive(Clone, Copy, ValueEnum)]
 enum SepArg {
@@ -351,8 +354,10 @@ impl From<LanguageArg> for Language {
     fn from(a: LanguageArg) -> Self {
         match a {
             LanguageArg::Zhtw => Language::ZhTw,
+            LanguageArg::Zhcn => Language::ZhCn,
             LanguageArg::En => Language::En,
             LanguageArg::Ja => Language::Ja,
+            LanguageArg::Ko => Language::Ko,
         }
     }
 }
@@ -516,6 +521,13 @@ fn run(cli: Cli) -> Result<()> {
                 output_dir: None,
                 lyric: None,
                 reuse_stem_cache: !no_cache,
+                mode: JobMode::Separate,
+                run_main_midi: true,
+                run_backing_midi: true,
+                mmo_backing_gain_db: 0.0,
+                mmo_format: MmoFormat::Wav,
+                use_gpu: true,
+                gpu_limit_pct: 100,
                 midi: MidiSettings {
                     game_model_size: game.into(),
                     quantize_strength: quantize,
@@ -987,6 +999,7 @@ fn stage_label(stage: Stage) -> &'static str {
         Stage::PadStems => "Aligning stems to the bar grid",
         Stage::MainMidi => "Lead vocal → MIDI",
         Stage::BackingMidi => "Harmony → MIDI",
+        Stage::MixMmo => "Mixing MMO audio",
         Stage::Export => "Exporting files",
         Stage::Unknown => "Working",
     }

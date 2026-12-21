@@ -25,6 +25,7 @@ STAGES = (
     "pad_stems",
     "main_midi",
     "backing_midi",
+    "mix_mmo",
     "export",
 )
 
@@ -40,6 +41,7 @@ STAGE_START = {
     "pad_stems": 0.72,
     "main_midi": 0.76,
     "backing_midi": 0.86,
+    "mix_mmo": 0.92,
     "export": 0.95,
 }
 

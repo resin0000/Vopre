@@ -60,6 +60,10 @@ def test_tr_languages_placeholders_and_fallbacks():
     assert i18n.tr("summary.key", value="A") == "- **キー**：A"
     i18n.set_language("zhtw")
     assert i18n.tr("summary.key", value="A") == "- **調性**：A"
+    i18n.set_language("zhcn")
+    assert i18n.tr("summary.key", value="A") == "- **调性**：A"
+    i18n.set_language("ko")
+    assert i18n.tr("summary.key", value="A") == "- **조성**: A"
     assert i18n.tr("no.such.key") == "no.such.key"
 
 
@@ -79,7 +83,13 @@ def test_using_switches_only_inside_the_block():
     with i18n.using("en"):
         assert i18n.tr("badge.done") == "Done"
     assert i18n.language() == "zhtw"
-    assert i18n.in_each_language(lambda: i18n.tr("badge.done")) == {"zhtw": "完成", "en": "Done", "ja": "完了"}
+    assert i18n.in_each_language(lambda: i18n.tr("badge.done")) == {
+        "zhtw": "完成",
+        "zhcn": "完成",
+        "en": "Done",
+        "ja": "完了",
+        "ko": "완료",
+    }
     with pytest.raises(ValueError):
         with i18n.using("zh-TW"):
             pass

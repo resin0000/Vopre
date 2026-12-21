@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 
 use vopre_env::{DataDir, SourceMode, Variant};
 use vopre_protocol::{
-    Initialize, InitializeParams, JobRun, JobRunParams, MidiSettings, Notification, Ping, SepMode,
-    Source,
+    Initialize, InitializeParams, JobMode, JobRun, JobRunParams, MidiSettings, MmoFormat,
+    Notification, Ping, SepMode, Source,
 };
 use vopre_sidecar::{Error, Event, Sidecar};
 
@@ -52,6 +52,13 @@ fn job(song: PathBuf) -> JobRunParams {
         inst_file: None,
         output_dir: None,
         lyric: None,
+        mode: JobMode::Separate,
+        run_main_midi: true,
+        run_backing_midi: true,
+        mmo_backing_gain_db: 0.0,
+        mmo_format: MmoFormat::Wav,
+        use_gpu: true,
+        gpu_limit_pct: 100,
     }
 }
 

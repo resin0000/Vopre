@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use vopre_protocol::{
-    CustomSep, DereverbStrength, ExportFormat, GameSize, Language, LyricLanguage, ModelCatalog,
-    QuantizeGrid, QuantizeMode, SepMode, SepStep,
+    CustomSep, DereverbStrength, ExportFormat, GameSize, Language, LyricLanguage, MmoFormat,
+    ModelCatalog, QuantizeGrid, QuantizeMode, SepMode, SepStep,
 };
 
 pub const FILE_NAME: &str = "settings.toml";
@@ -194,6 +194,16 @@ pub struct JobOptions {
     /// The saved preset the manual setup was loaded from or saved as.
     pub preset: Option<String>,
     pub presets: Vec<SepPreset>,
+    #[serde(default = "default_true")]
+    pub midi_enabled: bool,
+    #[serde(default = "default_true")]
+    pub run_main_midi: bool,
+    #[serde(default = "default_true")]
+    pub run_backing_midi: bool,
+    #[serde(default)]
+    pub mmo_backing_gain_db: f64,
+    #[serde(default)]
+    pub mmo_format: MmoFormat,
     pub auto_harmony: bool,
     pub harmony_voices: u32,
     pub bpm: f64,
@@ -203,7 +213,6 @@ pub struct JobOptions {
     pub dawproject: bool,
     pub rpp: bool,
     pub musicxml: bool,
-    pub reuse_stems: bool,
     /// Custom default base folder for outputs (`<output_dir>/<song>`). `None` uses `<data>/songs`.
     #[serde(default)]
     pub output_dir: Option<PathBuf>,
@@ -242,6 +251,11 @@ impl Default for JobOptions {
             manual: ManualSep::default(),
             preset: None,
             presets: Vec::new(),
+            midi_enabled: true,
+            run_main_midi: true,
+            run_backing_midi: true,
+            mmo_backing_gain_db: 0.0,
+            mmo_format: MmoFormat::Wav,
             auto_harmony: true,
             harmony_voices: 1,
             bpm: 0.0,
@@ -251,7 +265,6 @@ impl Default for JobOptions {
             dawproject: true,
             rpp: false,
             musicxml: false,
-            reuse_stems: true,
             output_dir: None,
             lyric_enabled: false,
             lyric_language: LyricLanguage::Ja,
@@ -271,6 +284,22 @@ impl Default for JobOptions {
 pub const MAX_HARMONY_VOICES: u32 = 4;
 pub const MAX_BPM: f64 = 400.0;
 pub const MAX_QUANTIZE: f64 = 0.8;
+pub const MIN_MMO_GAIN_DB: f64 = -6.0;
+pub const MAX_MMO_GAIN_DB: f64 = 6.0;
+pub const MIN_GPU_LIMIT_PCT: u32 = 25;
+pub const MAX_GPU_LIMIT_PCT: u32 = 100;
+pub const MIN_UI_SCALE_PCT: u32 = 80;
+pub const MAX_UI_SCALE_PCT: u32 = 150;
+pub const DEFAULT_UI_SCALE_PCT: u32 = 100;
+pub const UI_SCALE_STEP_PCT: u32 = 5;
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_100() -> u32 {
+    100
+}
 
 impl JobOptions {
     /// Clamp values a hand-edited file could put out of range, and move the choices of older
@@ -278,6 +307,12 @@ impl JobOptions {
     pub fn sanitized(mut self) -> Self {
         self.migrate_legacy();
         self.harmony_voices = self.harmony_voices.min(MAX_HARMONY_VOICES);
+        self.mmo_backing_gain_db = if self.mmo_backing_gain_db.is_finite() {
+            self.mmo_backing_gain_db
+                .clamp(MIN_MMO_GAIN_DB, MAX_MMO_GAIN_DB)
+        } else {
+            0.0
+        };
         self.bpm = if self.bpm.is_finite() {
             self.bpm.clamp(0.0, MAX_BPM)
         } else {
@@ -369,7 +404,22 @@ impl JobOptions {
         }
     }
 
+    pub fn effective_main_midi(&self) -> bool {
+        self.midi_enabled && self.run_main_midi
+    }
+
+    pub fn effective_backing_midi(&self) -> bool {
+        self.midi_enabled && self.run_backing_midi
+    }
+
+    pub fn any_midi(&self) -> bool {
+        self.effective_main_midi() || self.effective_backing_midi()
+    }
+
     pub fn dereverb_on(&self) -> bool {
+        if !self.effective_main_midi() {
+            return false;
+        }
         if self.is_manual() {
             self.manual.dereverb
         } else {
@@ -480,13 +530,32 @@ impl JobOptions {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     /// BCP 47 tag (`zh-TW`, `en`, `ja`); `None` follows the system language.
     pub language: Option<String>,
     pub theme: ThemeChoice,
+    #[serde(default = "default_true")]
+    pub use_gpu: bool,
+    #[serde(default = "default_100")]
+    pub gpu_limit_pct: u32,
+    #[serde(default = "default_100")]
+    pub ui_scale_pct: u32,
     pub job: JobOptions,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            language: None,
+            theme: ThemeChoice::default(),
+            use_gpu: true,
+            gpu_limit_pct: MAX_GPU_LIMIT_PCT,
+            ui_scale_pct: DEFAULT_UI_SCALE_PCT,
+            job: JobOptions::default(),
+        }
+    }
 }
 
 impl Settings {
@@ -502,6 +571,12 @@ impl Settings {
         };
         match toml::from_str::<Self>(&text) {
             Ok(mut settings) => {
+                settings.gpu_limit_pct = settings
+                    .gpu_limit_pct
+                    .clamp(MIN_GPU_LIMIT_PCT, MAX_GPU_LIMIT_PCT);
+                settings.ui_scale_pct = settings
+                    .ui_scale_pct
+                    .clamp(MIN_UI_SCALE_PCT, MAX_UI_SCALE_PCT);
                 settings.job = settings.job.sanitized();
                 settings
             }
@@ -581,13 +656,15 @@ mod tests {
             dawproject: false,
             rpp: true,
             musicxml: true,
-            reuse_stems: false,
             ..JobOptions::default()
         };
         job.save_preset("J-pop");
         let settings = Settings {
             language: Some("ja".into()),
             theme: ThemeChoice::Dark,
+            use_gpu: false,
+            gpu_limit_pct: 75,
+            ui_scale_pct: 115,
             job,
         };
         settings.save(&dir).unwrap();
@@ -626,7 +703,7 @@ mod tests {
         assert_eq!(s.job.tier, Tier::Quality);
         assert_eq!(s.job.game(), GameChoice::Large);
         assert_eq!(s.job.dereverb_level, DereverbLevel::Heavy);
-        assert!(!s.job.reuse_stems);
+        // `reuse_stems` (a removed option) is ignored: cached stems are always reused.
         assert_eq!(s.job.sep_vocals, None);
     }
 
@@ -765,5 +842,48 @@ mod tests {
             job.export_formats(),
             vec![ExportFormat::Dawproject, ExportFormat::Musicxml]
         );
+    }
+
+    #[test]
+    fn midi_and_mmo_options_round_trip_and_gate_dereverb() {
+        let dir =
+            std::env::temp_dir().join(format!("vopre-settings-mmo-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let mut s = Settings {
+            use_gpu: false,
+            gpu_limit_pct: 85,
+            ui_scale_pct: 120,
+            ..Settings::default()
+        };
+        s.job.midi_enabled = false;
+        s.job.run_main_midi = true;
+        s.job.run_backing_midi = false;
+        s.job.mmo_backing_gain_db = -2.5;
+        s.job.mmo_format = vopre_protocol::MmoFormat::Flac;
+
+        assert!(!s.job.effective_main_midi());
+        assert!(!s.job.effective_backing_midi());
+        assert!(!s.job.any_midi());
+        assert!(!s.job.dereverb_on());
+
+        s.save(&dir).unwrap();
+        let loaded = Settings::load(&dir);
+        assert!(!loaded.use_gpu);
+        assert_eq!(loaded.gpu_limit_pct, 85);
+        assert_eq!(loaded.ui_scale_pct, 120);
+
+        let clamped = load_text("ui-scale-clamp", "ui_scale_pct = 999\n");
+        assert_eq!(clamped.ui_scale_pct, MAX_UI_SCALE_PCT);
+        let clamped_low = load_text("ui-scale-clamp-low", "ui_scale_pct = 10\n");
+        assert_eq!(clamped_low.ui_scale_pct, MIN_UI_SCALE_PCT);
+        assert!(!loaded.job.midi_enabled);
+        assert!(loaded.job.run_main_midi);
+        assert!(!loaded.job.run_backing_midi);
+        assert_eq!(loaded.job.mmo_backing_gain_db, -2.5);
+        assert_eq!(loaded.job.mmo_format, vopre_protocol::MmoFormat::Flac);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
