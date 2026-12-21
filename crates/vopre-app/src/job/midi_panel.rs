@@ -72,7 +72,7 @@ impl JobView {
                     .gap_2()
                     .border_l_1()
                     .border_color(border)
-                    .child(
+                    .child(crate::theme::with_hint(
                         Checkbox::new("midi-main-enabled")
                             .label(t!("job.midi.main_sub").into_owned())
                             .checked(o.run_main_midi)
@@ -81,7 +81,10 @@ impl JobView {
                                 let v = *v;
                                 this.update_options(cx, |o| o.run_main_midi = v);
                             })),
-                    )
+                        "midi-main-hint",
+                        t!("job.midi.main_sub_hint"),
+                        cx,
+                    ))
                     .child(
                         Checkbox::new("midi-backing-enabled")
                             .label(t!("job.midi.backing_sub").into_owned())
