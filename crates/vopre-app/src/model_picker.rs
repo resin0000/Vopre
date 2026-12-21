@@ -486,7 +486,21 @@ impl Render for ModelPicker {
                             .text_color(theme.muted_foreground)
                             .child(div().flex_1().child(head_name))
                             .child(div().w(rems(4.5)).child(head_arch))
-                            .child(div().w(rems(3.5)).child(head_sdr))
+                            .child(
+                                // What SDR means, on hover: the column head is the one
+                                // place that number is named.
+                                div()
+                                    .id("picker-sdr-head")
+                                    .w(rems(3.5))
+                                    .tooltip(|window, cx| {
+                                        crate::theme::hint_tooltip(
+                                            t!("picker.sdr_hint").into_owned().into(),
+                                            window,
+                                            cx,
+                                        )
+                                    })
+                                    .child(head_sdr),
+                            )
                             .child(div().w(rems(7.5)).child(head_status)),
                     )
                     .child(
@@ -507,37 +521,26 @@ impl Render for ModelPicker {
                     ),
             )
             .child(
-                h_flex()
-                    .gap_4()
-                    .justify_between()
-                    .child(
-                        // Wraps onto two lines rather than pushing the buttons out.
-                        div().flex_1().min_w_0().child(
-                            Label::new(t!("picker.sdr_hint"))
-                                .text_xs()
-                                .text_color(theme.muted_foreground),
+                h_flex().justify_end().child(
+                    h_flex()
+                        .flex_none()
+                        .gap_2()
+                        .child(
+                            Button::new("picker-cancel")
+                                .outline()
+                                .label(t!("picker.cancel"))
+                                .on_click(
+                                    cx.listener(|_, _, _, cx| cx.emit(PickerEvent::Cancelled)),
+                                ),
+                        )
+                        .child(
+                            Button::new("picker-use")
+                                .primary()
+                                .label(t!("picker.use"))
+                                .disabled(!can_use)
+                                .on_click(cx.listener(|this, _, _, cx| this.confirm(cx))),
                         ),
-                    )
-                    .child(
-                        h_flex()
-                            .flex_none()
-                            .gap_2()
-                            .child(
-                                Button::new("picker-cancel")
-                                    .outline()
-                                    .label(t!("picker.cancel"))
-                                    .on_click(
-                                        cx.listener(|_, _, _, cx| cx.emit(PickerEvent::Cancelled)),
-                                    ),
-                            )
-                            .child(
-                                Button::new("picker-use")
-                                    .primary()
-                                    .label(t!("picker.use"))
-                                    .disabled(!can_use)
-                                    .on_click(cx.listener(|this, _, _, cx| this.confirm(cx))),
-                            ),
-                    ),
+                ),
             )
     }
 }

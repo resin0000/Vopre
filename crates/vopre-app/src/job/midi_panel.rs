@@ -145,11 +145,6 @@ impl JobView {
         let busy = self.is_busy();
         let level = self.options.dereverb_level;
         let muted = crate::theme::secondary_text(cx);
-        let level_hint = match level {
-            DereverbLevel::Off => t!("job.sep.dereverb_off_hint"),
-            DereverbLevel::Balanced => t!("job.dereverb.balanced_hint"),
-            DereverbLevel::Heavy => t!("job.dereverb.heavy_hint"),
-        };
         v_flex()
             .gap_1p5()
             .child(
@@ -172,14 +167,24 @@ impl JobView {
                     .w_full()
                     .disabled(busy)
                     .children(DereverbLevel::ALL.into_iter().map(|l| {
-                        let (id, label) = match l {
-                            DereverbLevel::Off => ("dereverb-off", t!("job.dereverb.off")),
-                            DereverbLevel::Balanced => {
-                                ("dereverb-balanced", t!("job.dereverb.balanced"))
-                            }
-                            DereverbLevel::Heavy => ("dereverb-heavy", t!("job.dereverb.heavy")),
+                        let (id, label, hint) = match l {
+                            DereverbLevel::Off => (
+                                "dereverb-off",
+                                t!("job.dereverb.off"),
+                                t!("job.sep.dereverb_off_hint"),
+                            ),
+                            DereverbLevel::Balanced => (
+                                "dereverb-balanced",
+                                t!("job.dereverb.balanced"),
+                                t!("job.dereverb.balanced_hint"),
+                            ),
+                            DereverbLevel::Heavy => (
+                                "dereverb-heavy",
+                                t!("job.dereverb.heavy"),
+                                t!("job.dereverb.heavy_hint"),
+                            ),
                         };
-                        segment(id, label, l == level)
+                        segment(id, label, l == level).tooltip(hint)
                     }))
                     .on_click(cx.listener(|this, picked: &Vec<usize>, _, cx| {
                         if let Some(level) =
@@ -190,7 +195,6 @@ impl JobView {
                         }
                     })),
             )
-            .child(Label::new(level_hint).text_xs().text_color(muted))
     }
 
     fn render_harmony_controls(
@@ -253,10 +257,16 @@ impl JobView {
             format!("{:.1}", o.quantize).into()
         };
         let q_disabled = busy || o.quantize <= 0.0;
-        let hint = match o.quantize_mode {
-            QuantizeMode::Smart => t!("job.quantize.smart_hint"),
-            QuantizeMode::Soft => t!("job.quantize.soft_hint"),
-        };
+        // The mode buttons are disabled while quantizing is off, and disabled buttons show no
+        // tooltip, so every mode is described next to the strength label instead.
+        let quantize_hint = format!(
+            "{}\n\n{}: {}\n{}: {}",
+            t!("job.quantize.default_hint"),
+            t!("job.quantize.smart"),
+            t!("job.quantize.smart_hint"),
+            t!("job.quantize.soft"),
+            t!("job.quantize.soft_hint"),
+        );
         let row = |label: SharedString, control: ButtonGroup| {
             h_flex()
                 .gap_3()
@@ -292,7 +302,15 @@ impl JobView {
             .child(
                 h_flex()
                     .gap_3()
-                    .child(Label::new(t!("job.quantize.label")).text_sm().flex_none())
+                    .child(
+                        crate::theme::with_hint(
+                            Label::new(t!("job.quantize.label")).text_sm(),
+                            "quantize-hint",
+                            quantize_hint,
+                            cx,
+                        )
+                        .flex_none(),
+                    )
                     .child(
                         div().flex_1().min_w_0().child(
                             Slider::new(&self.quantize)
@@ -308,11 +326,6 @@ impl JobView {
                                 .text_color(theme.muted_foreground),
                         ),
                     ),
-            )
-            .child(
-                Label::new(t!("job.quantize.default_hint"))
-                    .text_xs()
-                    .text_color(crate::theme::secondary_text(cx)),
             )
             .child(row(
                 t!("job.quantize.mode").into_owned().into(),
@@ -355,11 +368,6 @@ impl JobView {
                         }
                     })),
             ))
-            .child(
-                Label::new(hint)
-                    .text_xs()
-                    .text_color(crate::theme::secondary_text(cx)),
-            )
     }
 
     fn render_lyrics(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -389,7 +397,7 @@ impl JobView {
             .gap_2p5()
             .border_t_1()
             .border_color(theme.border)
-            .child(
+            .child(crate::theme::with_hint(
                 Switch::new("lyric-enabled")
                     .label(t!("job.lyric.enable").into_owned())
                     .checked(o.lyric_enabled)
@@ -398,7 +406,10 @@ impl JobView {
                         let checked = *checked;
                         this.update_options(cx, |o| o.lyric_enabled = checked);
                     })),
-            )
+                "lyric-hint",
+                t!("job.lyric.hint"),
+                cx,
+            ))
             .when(o.lyric_enabled, |el| {
                 el.child(lang_group)
                     .child(
@@ -417,23 +428,13 @@ impl JobView {
                             .disabled(busy)
                             .aria_label(t!("job.lyric.title")),
                     )
-                    .child(
-                        Label::new(t!("job.lyric.hint"))
-                            .text_xs()
-                            .text_color(crate::theme::secondary_text(cx)),
-                    )
             })
     }
 
     pub(super) fn render_export_box(&self, cx: &mut Context<Self>) -> AnyElement {
-        let (radius, border, group_box, muted) = {
+        let (radius, border, group_box) = {
             let theme = cx.theme();
-            (
-                theme.radius,
-                theme.border,
-                theme.group_box,
-                crate::theme::secondary_text(cx),
-            )
+            (theme.radius, theme.border, theme.group_box)
         };
         let busy = self.is_busy();
         let o = &self.options;
@@ -449,14 +450,19 @@ impl JobView {
                     .justify_between()
                     .items_center()
                     .gap_2()
-                    .child(Label::new(t!("job.export.title")).text_xs().font_semibold())
+                    .child(crate::theme::with_hint(
+                        Label::new(t!("job.export.title")).text_xs().font_semibold(),
+                        "export-hint",
+                        t!("job.export.hint"),
+                        cx,
+                    ))
                     .child(
                         Tag::secondary()
                             .xsmall()
                             .child(t!("job.export.optional_tag").into_owned()),
                     ),
             )
-            .child(
+            .child(crate::theme::with_hint(
                 Checkbox::new("export-dawproject")
                     .label(t!("job.export.dawproject").into_owned())
                     .checked(o.dawproject)
@@ -465,7 +471,10 @@ impl JobView {
                         let v = *v;
                         this.update_options(cx, |o| o.dawproject = v);
                     })),
-            )
+                "export-dawproject-hint",
+                t!("job.export.dawproject_hosts"),
+                cx,
+            ))
             .child(
                 Checkbox::new("export-rpp")
                     .label(t!("job.export.rpp").into_owned())
@@ -485,11 +494,6 @@ impl JobView {
                         let v = *v;
                         this.update_options(cx, |o| o.musicxml = v);
                     })),
-            )
-            .child(
-                Label::new(t!("job.export.hint"))
-                    .text_xs()
-                    .text_color(muted),
             )
             .into_any_element()
     }

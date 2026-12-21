@@ -19,13 +19,14 @@ impl JobView {
             .gap_2()
             .items_center()
             .child(
-                v_flex()
+                h_flex()
                     .flex_1()
                     .min_w_0()
+                    .gap_1()
                     .overflow_hidden()
                     .child(
                         crate::theme::full_text_on_hover(
-                            div(),
+                            div().min_w_0(),
                             "inst-file-hover",
                             self.inst_file
                                 .as_ref()
@@ -40,12 +41,11 @@ impl JobView {
                         ),
                     )
                     .when(self.inst_file.is_none(), |el| {
-                        el.child(
-                            Label::new(t!("job.source.inst_hint"))
-                                .id("inst-file-hint")
-                                .text_xs()
-                                .text_color(crate::theme::secondary_text(cx)),
-                        )
+                        el.child(crate::theme::info_hint(
+                            "inst-file-hint",
+                            t!("job.source.inst_hint"),
+                            cx,
+                        ))
                     }),
             )
             .when(self.inst_file.is_some(), |el| {
@@ -123,9 +123,37 @@ impl JobView {
             SourceKind::Url => v_flex()
                 .gap_2()
                 .child(
-                    Input::new(&self.url)
-                        .disabled(busy)
-                        .aria_label(t!("job.source.url")),
+                    // Right-click pastes straight away, as in a terminal, instead of opening
+                    // the Cut/Copy/Paste menu. The box holds one link, so the pasted one
+                    // replaces whatever is there.
+                    div()
+                        .capture_any_mouse_down(cx.listener(
+                            |this, ev: &MouseDownEvent, window, cx| {
+                                if ev.button != MouseButton::Right || this.is_busy() {
+                                    return;
+                                }
+                                cx.stop_propagation();
+                                let Some(text) = cx.read_from_clipboard().and_then(|c| c.text())
+                                else {
+                                    return;
+                                };
+                                let link = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                                if link.is_empty() {
+                                    return;
+                                }
+                                this.url.update(cx, |s, cx| {
+                                    s.set_value(link, window, cx);
+                                    s.focus(window, cx);
+                                });
+                                this.source_error = None;
+                                cx.notify();
+                            },
+                        ))
+                        .child(
+                            Input::new(&self.url)
+                                .disabled(busy)
+                                .aria_label(t!("job.source.url")),
+                        ),
                 )
                 .child(self.render_inst_row(cx))
                 .into_any_element(),
@@ -173,14 +201,23 @@ impl JobView {
                     .into_any_element()
             }
         };
-        let hint = match self.source_kind {
-            SourceKind::File => t!("job.source.file_hint"),
-            SourceKind::Url => t!("job.source.url_hint"),
-            SourceKind::Song => t!("job.source.song_hint"),
-        };
+        let hint = format!(
+            "{}: {}\n{}: {}\n{}: {}",
+            t!("job.source.file"),
+            t!("job.source.file_hint"),
+            t!("job.source.url"),
+            t!("job.source.url_hint"),
+            t!("job.source.song"),
+            t!("job.source.song_hint"),
+        );
         v_flex()
             .gap_2()
-            .child(section_title(t!("job.source.title")))
+            .child(crate::theme::with_hint(
+                section_title(t!("job.source.title")),
+                "source-hint",
+                hint,
+                cx,
+            ))
             .child(
                 RadioGroup::horizontal("source-kind")
                     .children([
@@ -197,11 +234,8 @@ impl JobView {
                     })),
             )
             .child(body)
-            .child(match &self.source_error {
-                Some(err) => Label::new(err.clone()).text_xs().text_color(danger_fg),
-                None => Label::new(hint)
-                    .text_xs()
-                    .text_color(crate::theme::secondary_text(cx)),
+            .when_some(self.source_error.clone(), |el, err| {
+                el.child(Label::new(err).text_xs().text_color(danger_fg))
             })
     }
 }

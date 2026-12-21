@@ -1821,11 +1821,17 @@ job:
       ja: "書き出し形式"
       ko: "내보내기 형식"
     dawproject:
-      en: "DAW project (.dawproject): Bitwig, Studio One, Cubase 14+"
-      zh-TW: "DAW 專案檔 (.dawproject)：Bitwig、Studio One、Cubase 14+"
-      zh-CN: "DAW 工程文件 (.dawproject)：Bitwig、Studio One、Cubase 14+"
-      ja: "DAW プロジェクト (.dawproject)：Bitwig・Studio One・Cubase 14+"
-      ko: "DAW 프로젝트 (.dawproject): Bitwig, Studio One, Cubase 14+"
+      en: "DAW project (.dawproject)"
+      zh-TW: "DAW 專案檔 (.dawproject)"
+      zh-CN: "DAW 工程文件 (.dawproject)"
+      ja: "DAW プロジェクト (.dawproject)"
+      ko: "DAW 프로젝트 (.dawproject)"
+    dawproject_hosts:
+      en: "Opens in Bitwig, Studio One and Cubase 14+"
+      zh-TW: "可在 Bitwig、Studio One、Cubase 14+ 開啟"
+      zh-CN: "可在 Bitwig、Studio One、Cubase 14+ 打开"
+      ja: "Bitwig・Studio One・Cubase 14+ で開けます"
+      ko: "Bitwig, Studio One, Cubase 14+에서 열 수 있습니다"
     rpp:
       en: "REAPER project (.rpp)"
       zh-TW: "REAPER 專案檔 (.rpp)"
@@ -2348,6 +2354,12 @@ settings_tab:
       zh-CN: "存储与性能"
       ja: "保存先とパフォーマンス"
       ko: "저장소 및 성능"
+    folder_label:
+      en: "Data folder"
+      zh-TW: "資料存放位置"
+      zh-CN: "数据存放位置"
+      ja: "データフォルダー"
+      ko: "데이터 폴더"
     folder_hint:
       en: "Stores downloaded AI models, runtime environment, and settings."
       zh-TW: "存放下載的模型權重、執行環境與個人設定檔。"

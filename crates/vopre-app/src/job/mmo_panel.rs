@@ -10,11 +10,6 @@ impl JobView {
         let o = &self.options;
         let muted = crate::theme::secondary_text(cx);
         let tier = o.tier;
-        let tier_hint = match tier {
-            Tier::Fast => t!("job.tier.fast_hint"),
-            Tier::Balanced => t!("job.tier.balanced_hint"),
-            Tier::Quality => t!("job.tier.quality_hint"),
-        };
         let gain_text: SharedString = if o.mmo_backing_gain_db.abs() < 0.05 {
             "0 dB".into()
         } else {
@@ -43,7 +38,7 @@ impl JobView {
                                             ("mmo-tier-quality", t!("job.tier.quality"))
                                         }
                                     };
-                                    segment(id, label, t == tier)
+                                    segment(id, label, t == tier).tooltip(tier_hint(t))
                                 }))
                                 .on_click(cx.listener(|this, picked: &Vec<usize>, _, cx| {
                                     if let Some(tier) =
@@ -56,8 +51,7 @@ impl JobView {
                                         });
                                     }
                                 })),
-                        )
-                        .child(Label::new(tier_hint).text_xs().text_color(muted)),
+                        ),
                 )
             })
             .child(
@@ -99,43 +93,36 @@ impl JobView {
                             ),
                     )
                     .child(
-                        v_flex()
-                            .gap_1p5()
-                            .child(
-                                h_flex()
-                                    .gap_2()
-                                    .child(
-                                        Label::new(t!("job.mmo.gain_label")).text_xs().flex_none(),
+                        v_flex().gap_1p5().child(
+                            h_flex()
+                                .gap_2()
+                                .child(
+                                    crate::theme::with_hint(
+                                        Label::new(t!("job.mmo.gain_label")).text_xs(),
+                                        "mmo-gain-hint",
+                                        t!("job.mmo.gain_hint"),
+                                        cx,
                                     )
-                                    .child(
-                                        div().flex_1().min_w_0().child(
-                                            Slider::new(&self.mmo_gain)
-                                                .disabled(busy)
-                                                .accessibility_label(
-                                                    t!("job.mmo.gain_label").into_owned(),
-                                                ),
-                                        ),
-                                    )
-                                    .child(
-                                        div().w(rems(3.75)).flex_none().child(
-                                            Label::new(gain_text)
-                                                .text_xs()
-                                                .font_family(theme.mono_font_family.clone())
-                                                .text_color(theme.muted_foreground),
-                                        ),
+                                    .flex_none(),
+                                )
+                                .child(
+                                    div().flex_1().min_w_0().child(
+                                        Slider::new(&self.mmo_gain)
+                                            .disabled(busy)
+                                            .accessibility_label(
+                                                t!("job.mmo.gain_label").into_owned(),
+                                            ),
                                     ),
-                            )
-                            .child(
-                                div()
-                                    .p_2()
-                                    .rounded(theme.radius)
-                                    .bg(theme.background)
-                                    .child(
-                                        Label::new(t!("job.mmo.gain_hint"))
+                                )
+                                .child(
+                                    div().w(rems(3.75)).flex_none().child(
+                                        Label::new(gain_text)
                                             .text_xs()
-                                            .text_color(muted),
+                                            .font_family(theme.mono_font_family.clone())
+                                            .text_color(theme.muted_foreground),
                                     ),
-                            ),
+                                ),
+                        ),
                     )
                     .child(
                         v_flex()

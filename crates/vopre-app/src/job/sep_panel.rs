@@ -34,17 +34,12 @@ impl JobView {
         };
         v_flex()
             .gap_3()
-            .child(
-                h_flex()
-                    .gap_1p5()
-                    .items_baseline()
-                    .child(section_title(t!("job.sep.title")))
-                    .child(
-                        Label::new(t!("job.sep.three_stems_hint"))
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground),
-                    ),
-            )
+            .child(crate::theme::with_hint(
+                section_title(t!("job.sep.title")),
+                "sep-title-hint",
+                t!("job.sep.three_stems_hint"),
+                cx,
+            ))
             .child(selector)
             .child(body)
     }
@@ -62,7 +57,7 @@ impl JobView {
                     Tier::Balanced => ("tier-balanced", t!("job.tier.balanced")),
                     Tier::Quality => ("tier-quality", t!("job.tier.quality")),
                 };
-                segment(id, label, t == tier)
+                segment(id, label, t == tier).tooltip(tier_hint(t))
             }))
             .on_click(cx.listener(|this, picked: &Vec<usize>, _, cx| {
                 if let Some(tier) = picked.first().and_then(|ix| Tier::ALL.get(*ix)) {
@@ -70,21 +65,7 @@ impl JobView {
                     this.update_options(cx, |o| o.tier = tier);
                 }
             }));
-        let tier_hint = match tier {
-            Tier::Fast => t!("job.tier.fast_hint"),
-            Tier::Balanced => t!("job.tier.balanced_hint"),
-            Tier::Quality => t!("job.tier.quality_hint"),
-        };
-        v_flex()
-            .gap_2()
-            .child(tiers)
-            .child(
-                Label::new(tier_hint)
-                    .id("tier-hint")
-                    .text_xs()
-                    .text_color(crate::theme::secondary_text(cx)),
-            )
-            .into_any_element()
+        tiers.into_any_element()
     }
 
     pub(super) fn render_manual(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -455,11 +436,6 @@ impl JobView {
     pub(super) fn render_transcription(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let busy = self.is_busy();
         let game = self.options.manual.game;
-        let hint = match game {
-            GameChoice::Small => t!("job.game.small_hint"),
-            GameChoice::Medium => t!("job.game.medium_hint"),
-            GameChoice::Large => t!("job.game.large_hint"),
-        };
         let size: GameSize = game.into();
         let state = self.models_state(
             self.engine
@@ -474,12 +450,24 @@ impl JobView {
             .w_full()
             .disabled(busy)
             .children(GameChoice::ALL.into_iter().map(|g| {
-                let (id, label) = match g {
-                    GameChoice::Small => ("game-small", t!("job.game.small")),
-                    GameChoice::Medium => ("game-medium", t!("job.game.medium")),
-                    GameChoice::Large => ("game-large", t!("job.game.large")),
+                let (id, label, hint) = match g {
+                    GameChoice::Small => (
+                        "game-small",
+                        t!("job.game.small"),
+                        t!("job.game.small_hint"),
+                    ),
+                    GameChoice::Medium => (
+                        "game-medium",
+                        t!("job.game.medium"),
+                        t!("job.game.medium_hint"),
+                    ),
+                    GameChoice::Large => (
+                        "game-large",
+                        t!("job.game.large"),
+                        t!("job.game.large_hint"),
+                    ),
                 };
-                segment(id, label, g == game)
+                segment(id, label, g == game).tooltip(hint)
             }))
             .on_click(cx.listener(|this, picked: &Vec<usize>, _, cx| {
                 if let Some(game) = picked.first().and_then(|ix| GameChoice::ALL.get(*ix)) {
@@ -487,7 +475,6 @@ impl JobView {
                     this.update_options(cx, |o| o.manual.game = game);
                 }
             }));
-        let muted = crate::theme::secondary_text(cx);
         v_flex()
             .gap_2()
             .child(
@@ -499,19 +486,10 @@ impl JobView {
                             .text_sm()
                             .font_medium(),
                     )
-                    .child(Tag::secondary().small().outline().child("GAME")),
-            )
-            .child(selector)
-            .child(
-                h_flex()
-                    .gap_2()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(Label::new(hint).id("game-hint").text_xs().text_color(muted)),
-                    )
+                    .child(Tag::secondary().small().outline().child("GAME"))
+                    .child(div().flex_1())
                     .child(ModelStatus(state)),
             )
+            .child(selector)
     }
 }

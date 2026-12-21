@@ -271,6 +271,17 @@ fn segment(id: impl Into<SharedString>, label: impl Into<SharedString>, selected
         .when(!selected, |b| b.outline())
 }
 
+/// What a speed/quality tier trades off, shown when hovering its button.
+fn tier_hint(tier: Tier) -> SharedString {
+    match tier {
+        Tier::Fast => t!("job.tier.fast_hint"),
+        Tier::Balanced => t!("job.tier.balanced_hint"),
+        Tier::Quality => t!("job.tier.quality_hint"),
+    }
+    .into_owned()
+    .into()
+}
+
 impl Render for JobView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let status = self.render_status(cx);

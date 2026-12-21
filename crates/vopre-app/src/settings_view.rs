@@ -410,7 +410,6 @@ impl SettingsView {
 
     fn render_appearance_card(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
-        let muted = crate::theme::secondary_text(cx);
 
         self.card(t!("settings_tab.appearance.title").into_owned().into(), cx)
             .child(
@@ -418,15 +417,14 @@ impl SettingsView {
                     .justify_between()
                     .gap_3()
                     .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .child(Label::new(t!("app.language")).text_sm())
-                            .child(
-                                Label::new(t!("settings_tab.appearance.lang_hint"))
-                                    .text_xs()
-                                    .text_color(muted),
-                            ),
+                        crate::theme::with_hint(
+                            Label::new(t!("app.language")).text_sm(),
+                            "settings-appearance-lang-hint",
+                            t!("settings_tab.appearance.lang_hint"),
+                            cx,
+                        )
+                        .flex_1()
+                        .min_w_0(),
                     )
                     .child(
                         div().w(rems(10.5)).flex_none().child(
@@ -445,15 +443,14 @@ impl SettingsView {
                     .justify_between()
                     .gap_3()
                     .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .child(Label::new(t!("settings_tab.appearance.theme")).text_sm())
-                            .child(
-                                Label::new(t!("settings_tab.appearance.theme_hint"))
-                                    .text_xs()
-                                    .text_color(muted),
-                            ),
+                        crate::theme::with_hint(
+                            Label::new(t!("settings_tab.appearance.theme")).text_sm(),
+                            "settings-appearance-theme-hint",
+                            t!("settings_tab.appearance.theme_hint"),
+                            cx,
+                        )
+                        .flex_1()
+                        .min_w_0(),
                     )
                     .child(
                         Button::new("settings-theme-toggle")
@@ -482,15 +479,14 @@ impl SettingsView {
                     .justify_between()
                     .gap_3()
                     .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .child(Label::new(t!("job.sound")).text_sm())
-                            .child(
-                                Label::new(t!("settings_tab.appearance.sound_hint"))
-                                    .text_xs()
-                                    .text_color(muted),
-                            ),
+                        crate::theme::with_hint(
+                            Label::new(t!("job.sound")).text_sm(),
+                            "settings-appearance-sound-hint",
+                            t!("settings_tab.appearance.sound_hint"),
+                            cx,
+                        )
+                        .flex_1()
+                        .min_w_0(),
                     )
                     .child(Switch::new("settings-sound").checked(self.sound).on_change(
                         cx.listener(|this, v: &bool, _, cx| {
@@ -508,15 +504,14 @@ impl SettingsView {
                     .justify_between()
                     .gap_3()
                     .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .child(Label::new(t!("settings_tab.appearance.scale")).text_sm())
-                            .child(
-                                Label::new(t!("settings_tab.appearance.scale_hint"))
-                                    .text_xs()
-                                    .text_color(muted),
-                            ),
+                        crate::theme::with_hint(
+                            Label::new(t!("settings_tab.appearance.scale")).text_sm(),
+                            "settings-appearance-scale-hint",
+                            t!("settings_tab.appearance.scale_hint"),
+                            cx,
+                        )
+                        .flex_1()
+                        .min_w_0(),
                     )
                     .child(
                         h_flex()
@@ -604,11 +599,12 @@ impl SettingsView {
             .child(
                 v_flex()
                     .gap_2()
-                    .child(
-                        Label::new(t!("settings_tab.storage.folder_hint"))
-                            .text_xs()
-                            .text_color(muted),
-                    )
+                    .child(crate::theme::with_hint(
+                        Label::new(t!("settings_tab.storage.folder_label")).text_sm(),
+                        "settings-storage-folder-hint",
+                        t!("settings_tab.storage.folder_hint"),
+                        cx,
+                    ))
                     .child(
                         h_flex()
                             .gap_2()
@@ -671,18 +667,12 @@ impl SettingsView {
                     .border_t_1()
                     .border_color(theme.border)
                     .gap_2()
-                    .child(
-                        v_flex()
-                            .child(
-                                Label::new(t!("settings_tab.storage.default_output_label"))
-                                    .text_sm(),
-                            )
-                            .child(
-                                Label::new(t!("settings_tab.storage.default_output_hint"))
-                                    .text_xs()
-                                    .text_color(muted),
-                            ),
-                    )
+                    .child(crate::theme::with_hint(
+                        Label::new(t!("settings_tab.storage.default_output_label")).text_sm(),
+                        "settings-storage-default-output-hint",
+                        t!("settings_tab.storage.default_output_hint"),
+                        cx,
+                    ))
                     .child(
                         h_flex()
                             .gap_2()
@@ -781,15 +771,14 @@ impl SettingsView {
                         .border_color(theme.border)
                         .gap_3()
                         .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .child(Label::new(t!("job.compute.limit")).text_sm())
-                                .child(
-                                    Label::new(t!("settings_tab.storage.gpu_hint"))
-                                        .text_xs()
-                                        .text_color(muted),
-                                ),
+                            crate::theme::with_hint(
+                                Label::new(t!("job.compute.limit")).text_sm(),
+                                "settings-storage-gpu-hint",
+                                t!("settings_tab.storage.gpu_hint"),
+                                cx,
+                            )
+                            .flex_1()
+                            .min_w_0(),
                         )
                         .child(div().w(rems(9.)).child(Slider::new(&self.gpu_limit)))
                         .child(
@@ -1204,15 +1193,14 @@ impl SettingsView {
                     .justify_between()
                     .gap_3()
                     .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .child(Label::new(t!("settings_tab.about.contact_label")).text_sm())
-                            .child(
-                                Label::new(t!("settings_tab.about.contact_hint"))
-                                    .text_xs()
-                                    .text_color(muted),
-                            ),
+                        crate::theme::with_hint(
+                            Label::new(t!("settings_tab.about.contact_label")).text_sm(),
+                            "settings-about-contact-hint",
+                            t!("settings_tab.about.contact_hint"),
+                            cx,
+                        )
+                        .flex_1()
+                        .min_w_0(),
                     )
                     .child(
                         h_flex()
@@ -1246,15 +1234,14 @@ impl SettingsView {
                     .justify_between()
                     .gap_3()
                     .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .child(Label::new(t!("settings_tab.about.license_label")).text_sm())
-                            .child(
-                                Label::new(t!("settings_tab.about.license_hint"))
-                                    .text_xs()
-                                    .text_color(muted),
-                            ),
+                        crate::theme::with_hint(
+                            Label::new(t!("settings_tab.about.license_label")).text_sm(),
+                            "settings-about-license-hint",
+                            t!("settings_tab.about.license_hint"),
+                            cx,
+                        )
+                        .flex_1()
+                        .min_w_0(),
                     )
                     .child(
                         h_flex()

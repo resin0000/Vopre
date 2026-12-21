@@ -32,6 +32,61 @@ pub fn full_text_on_hover(
     })
 }
 
+/// Tooltip for a description: long text wraps at a width given in rems, so the box grows and
+/// shrinks with the UI scale like the rest of the window.
+pub fn hint_tooltip(
+    text: gpui_kit::SharedString,
+    window: &mut gpui_kit::Window,
+    cx: &mut App,
+) -> gpui_kit::AnyView {
+    use gpui_kit::{ParentElement as _, Styled as _};
+    gpui_kit::component::tooltip::Tooltip::element(move |_, _| {
+        gpui_kit::div()
+            .max_w(gpui_kit::rems(22.))
+            .child(text.clone())
+    })
+    .build(window, cx)
+}
+
+/// A small ⓘ icon that shows `text` when hovered: descriptions that would otherwise take a
+/// line of their own under a control. Warnings stay visible instead of using this.
+pub fn info_hint(
+    id: impl Into<gpui_kit::ElementId>,
+    text: impl Into<gpui_kit::SharedString>,
+    cx: &App,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    use gpui_kit::component::{Icon, IconName, Sizable as _};
+    use gpui_kit::{
+        InteractiveElement as _, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
+    };
+    let text: gpui_kit::SharedString = text.into();
+    gpui_kit::div()
+        .id(id)
+        .flex_none()
+        .child(
+            Icon::new(IconName::Info)
+                .xsmall()
+                .text_color(cx.theme().muted_foreground),
+        )
+        .tooltip(move |window, cx| hint_tooltip(text.clone(), window, cx))
+}
+
+/// `label` followed by an [`info_hint`] icon.
+pub fn with_hint(
+    label: impl gpui_kit::IntoElement,
+    id: impl Into<gpui_kit::ElementId>,
+    text: impl Into<gpui_kit::SharedString>,
+    cx: &App,
+) -> gpui_kit::Div {
+    use gpui_kit::component::h_flex;
+    use gpui_kit::{ParentElement as _, Styled as _};
+    h_flex()
+        .gap_1()
+        .items_center()
+        .child(label)
+        .child(info_hint(id, text, cx))
+}
+
 /// Text between `foreground` and `muted_foreground`: option descriptions, model notes, the
 /// body text under a title. The component library's theme has no slot for it.
 pub fn secondary_text(cx: &App) -> Hsla {
