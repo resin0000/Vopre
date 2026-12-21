@@ -221,7 +221,12 @@ impl JobView {
             .border_color(theme.input)
             .bg(theme.background)
             .child(
-                div().flex_1().min_w_0().overflow_hidden().child(
+                crate::theme::full_text_on_hover(
+                    div().flex_1().min_w_0().overflow_hidden(),
+                    SharedString::from(format!("manual-{key}-name-hover")),
+                    name.clone(),
+                )
+                .child(
                     Label::new(name)
                         .id(SharedString::from(format!("manual-{key}-name")))
                         .text_sm()

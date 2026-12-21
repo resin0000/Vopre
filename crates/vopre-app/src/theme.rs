@@ -18,6 +18,20 @@ fn configs() -> Vec<ThemeConfig> {
         .themes
 }
 
+/// A box whose text may not fit (names and paths cut off at the edge, `+N` tags): hovering it
+/// shows the whole text in a tooltip.
+pub fn full_text_on_hover(
+    el: gpui_kit::Div,
+    id: impl Into<gpui_kit::ElementId>,
+    text: impl Into<gpui_kit::SharedString>,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    use gpui_kit::{InteractiveElement as _, StatefulInteractiveElement as _};
+    let text: gpui_kit::SharedString = text.into();
+    el.id(id).tooltip(move |window, cx| {
+        gpui_kit::component::tooltip::Tooltip::new(text.clone()).build(window, cx)
+    })
+}
+
 /// Text between `foreground` and `muted_foreground`: option descriptions, model notes, the
 /// body text under a title. The component library's theme has no slot for it.
 pub fn secondary_text(cx: &App) -> Hsla {

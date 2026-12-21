@@ -87,11 +87,12 @@ impl RenderOnce for ModelList {
                     .id(("model-row", i))
                     .gap_2()
                     .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .child(div().text_sm().child(row.name)),
+                        crate::theme::full_text_on_hover(
+                            div().flex_1().min_w_0().overflow_hidden(),
+                            ("model-name", i),
+                            row.name.clone(),
+                        )
+                        .child(div().text_sm().child(row.name)),
                     )
                     .children(row.role.map(|role| {
                         div()

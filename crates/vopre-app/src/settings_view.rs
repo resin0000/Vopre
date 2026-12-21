@@ -624,9 +624,16 @@ impl SettingsView {
                                     .bg(theme.background)
                                     .overflow_hidden()
                                     .child(
-                                        Label::new(data_display)
-                                            .text_xs()
-                                            .font_family(theme.mono_font_family.clone()),
+                                        crate::theme::full_text_on_hover(
+                                            div(),
+                                            "settings-data-path",
+                                            data_display.clone(),
+                                        )
+                                        .child(
+                                            Label::new(data_display)
+                                                .text_xs()
+                                                .font_family(theme.mono_font_family.clone()),
+                                        ),
                                     ),
                             )
                             .child(
@@ -691,9 +698,16 @@ impl SettingsView {
                                     .bg(theme.background)
                                     .overflow_hidden()
                                     .child(
-                                        Label::new(output_display)
-                                            .text_xs()
-                                            .font_family(theme.mono_font_family.clone()),
+                                        crate::theme::full_text_on_hover(
+                                            div(),
+                                            "settings-output-path",
+                                            output_display.clone(),
+                                        )
+                                        .child(
+                                            Label::new(output_display)
+                                                .text_xs()
+                                                .font_family(theme.mono_font_family.clone()),
+                                        ),
                                     ),
                             )
                             .child(

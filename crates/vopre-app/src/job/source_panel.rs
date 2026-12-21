@@ -24,10 +24,20 @@ impl JobView {
                     .min_w_0()
                     .overflow_hidden()
                     .child(
-                        Label::new(inst_name)
-                            .id("inst-file-label")
-                            .text_xs()
-                            .when(self.inst_file.is_none(), |l| l.text_color(muted_fg)),
+                        crate::theme::full_text_on_hover(
+                            div(),
+                            "inst-file-hover",
+                            self.inst_file
+                                .as_ref()
+                                .map(|p| SharedString::from(p.display().to_string()))
+                                .unwrap_or_else(|| inst_name.clone()),
+                        )
+                        .child(
+                            Label::new(inst_name)
+                                .id("inst-file-label")
+                                .text_xs()
+                                .when(self.inst_file.is_none(), |l| l.text_color(muted_fg)),
+                        ),
                     )
                     .when(self.inst_file.is_none(), |el| {
                         el.child(
@@ -82,7 +92,15 @@ impl JobView {
                         h_flex()
                             .gap_2()
                             .child(
-                                div().flex_1().min_w_0().overflow_hidden().child(
+                                crate::theme::full_text_on_hover(
+                                    div().flex_1().min_w_0().overflow_hidden(),
+                                    "source-file-hover",
+                                    self.file
+                                        .as_ref()
+                                        .map(|p| SharedString::from(p.display().to_string()))
+                                        .unwrap_or_else(|| name.clone()),
+                                )
+                                .child(
                                     Label::new(name)
                                         .text_sm()
                                         .when(self.file.is_none(), |l| l.text_color(muted_fg)),

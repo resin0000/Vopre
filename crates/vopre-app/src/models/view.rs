@@ -290,7 +290,12 @@ impl ModelsView {
                     .min_w_0()
                     .gap_2()
                     .child(
-                        div().min_w_0().overflow_hidden().child(
+                        crate::theme::full_text_on_hover(
+                            div().min_w_0().overflow_hidden(),
+                            lid("name-hover"),
+                            row.name.clone(),
+                        )
+                        .child(
                             Label::new(row.name.clone())
                                 .id(lid("name"))
                                 .text_sm()
@@ -328,7 +333,8 @@ impl ModelsView {
                     .filter(|s| !s.is_empty())
                     .collect();
                 let extra = stems.len().saturating_sub(2);
-                h_flex()
+                let all_stems = stems.join(", ");
+                let cell = h_flex()
                     .w(rems(COL_STEMS))
                     .flex_none()
                     .gap_1()
@@ -348,7 +354,14 @@ impl ModelsView {
                                 .flex_none()
                                 .child(format!("+{extra}")),
                         )
-                    })
+                    });
+                // Only two stems fit: hovering the cell lists all of them.
+                if extra > 0 {
+                    crate::theme::full_text_on_hover(cell, lid("stems"), all_stems)
+                        .into_any_element()
+                } else {
+                    cell.into_any_element()
+                }
             })
             .child(div().w(rems(COL_SDR)).flex_none().child(sdr))
             .child(div().w(rems(COL_SIZE)).flex_none().child(size))

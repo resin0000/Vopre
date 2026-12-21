@@ -532,10 +532,17 @@ impl JobView {
                             .font_semibold(),
                     )
                     .child(
-                        Label::new(path_text)
-                            .id("output-dir-path")
-                            .text_xs()
-                            .text_color(crate::theme::secondary_text(cx)),
+                        crate::theme::full_text_on_hover(
+                            div(),
+                            "output-dir-path-hover",
+                            active_dir.display().to_string(),
+                        )
+                        .child(
+                            Label::new(path_text)
+                                .id("output-dir-path")
+                                .text_xs()
+                                .text_color(crate::theme::secondary_text(cx)),
+                        ),
                     ),
             )
             .child(
