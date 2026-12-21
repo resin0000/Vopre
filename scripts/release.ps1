@@ -45,6 +45,9 @@ Write-Host "Releasing $current -> $Version"
 $cargo = [regex]::new('(?m)^version = "[^"]+"').Replace($cargo, "version = `"$Version`"", 1)
 [IO.File]::WriteAllText((Resolve-Path Cargo.toml), $cargo)
 
+# uv.lock must match pyproject.toml, or the next `uv lock` changes it and forces every user
+# to rebuild the Python environment.
+Invoke-Step 'Check sidecar uv.lock is in sync' { uv lock --check --project sidecar }
 Invoke-Step 'Update Cargo.lock' { cargo update --workspace --offline }
 Invoke-Step 'Run tests' { cargo test -p vopre-app -p vopre-env }
 Invoke-Step 'Build release executable' { cargo build --release -p vopre-app }
