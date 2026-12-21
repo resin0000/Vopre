@@ -4,62 +4,85 @@
 use super::*;
 
 impl JobView {
+    /// Wraps an input so a right-click pastes straight away, as in a terminal, instead of
+    /// opening the Cut/Copy/Paste menu. Each box holds one link, so the pasted one replaces
+    /// whatever is there.
+    fn paste_on_right_click(&self, state: &Entity<InputState>, cx: &mut Context<Self>) -> Div {
+        let state = state.clone();
+        div().capture_any_mouse_down(cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+            if ev.button != MouseButton::Right || this.is_busy() {
+                return;
+            }
+            cx.stop_propagation();
+            let Some(text) = cx.read_from_clipboard().and_then(|c| c.text()) else {
+                return;
+            };
+            let link = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            if link.is_empty() {
+                return;
+            }
+            state.update(cx, |s, cx| {
+                s.set_value(link, window, cx);
+                s.focus(window, cx);
+            });
+            this.source_error = None;
+            cx.notify();
+        }))
+    }
+
+    /// The optional official instrumental: a YouTube link typed or pasted into the box, or a
+    /// local file. A chosen file takes the box's place until it is cleared.
     pub(super) fn render_inst_row(&self, cx: &mut Context<Self>) -> AnyElement {
-        let muted_fg = cx.theme().muted_foreground;
         let busy = self.is_busy();
-        let inst_name: SharedString = match &self.inst_file {
-            Some(path) => path
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_else(|| path.display().to_string())
-                .into(),
-            None => t!("job.source.inst_none").into(),
-        };
-        h_flex()
-            .gap_2()
-            .items_center()
-            .child(
+        let picked: AnyElement = match &self.inst_file {
+            Some(path) => {
+                let name: SharedString = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| path.display().to_string())
+                    .into();
                 h_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap_1()
-                    .overflow_hidden()
+                    .gap_2()
                     .child(
                         crate::theme::full_text_on_hover(
-                            div().min_w_0(),
+                            div().flex_1().min_w_0().overflow_hidden(),
                             "inst-file-hover",
-                            self.inst_file
-                                .as_ref()
-                                .map(|p| SharedString::from(p.display().to_string()))
-                                .unwrap_or_else(|| inst_name.clone()),
+                            path.display().to_string(),
                         )
-                        .child(
-                            Label::new(inst_name)
-                                .id("inst-file-label")
-                                .text_xs()
-                                .when(self.inst_file.is_none(), |l| l.text_color(muted_fg)),
-                        ),
+                        .child(Label::new(name).id("inst-file-label").text_xs()),
                     )
-                    .when(self.inst_file.is_none(), |el| {
-                        el.child(crate::theme::info_hint(
-                            "inst-file-hint",
-                            t!("job.source.inst_hint"),
-                            cx,
-                        ))
-                    }),
-            )
-            .when(self.inst_file.is_some(), |el| {
-                el.child(
-                    Button::new("clear-inst-file")
-                        .xsmall()
-                        .label(t!("job.source.inst_clear"))
+                    .child(
+                        Button::new("clear-inst-file")
+                            .xsmall()
+                            .label(t!("job.source.inst_clear"))
+                            .disabled(busy)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.inst_file = None;
+                                cx.notify();
+                            })),
+                    )
+                    .into_any_element()
+            }
+            None => self
+                .paste_on_right_click(&self.inst_url, cx)
+                .flex_1()
+                .min_w_0()
+                .child(
+                    Input::new(&self.inst_url)
+                        .small()
                         .disabled(busy)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.inst_file = None;
-                            cx.notify();
-                        })),
+                        .aria_label(t!("job.source.inst_url").into_owned()),
                 )
-            })
+                .into_any_element(),
+        };
+        // Fixed height, so picking or clearing a file doesn't nudge the panels below.
+        h_flex()
+            .h_6()
+            .gap_2()
+            .items_center()
+            .child(picked)
             .child(
                 Button::new("choose-inst-file")
                     .xsmall()
@@ -68,6 +91,11 @@ impl JobView {
                     .disabled(busy)
                     .on_click(cx.listener(|this, _, window, cx| this.choose_inst_file(window, cx))),
             )
+            .child(crate::theme::info_hint(
+                "inst-file-hint",
+                t!("job.source.inst_hint"),
+                cx,
+            ))
             .into_any_element()
     }
 
@@ -127,37 +155,11 @@ impl JobView {
             SourceKind::Url => v_flex()
                 .gap_2()
                 .child(
-                    // Right-click pastes straight away, as in a terminal, instead of opening
-                    // the Cut/Copy/Paste menu. The box holds one link, so the pasted one
-                    // replaces whatever is there.
-                    div()
-                        .capture_any_mouse_down(cx.listener(
-                            |this, ev: &MouseDownEvent, window, cx| {
-                                if ev.button != MouseButton::Right || this.is_busy() {
-                                    return;
-                                }
-                                cx.stop_propagation();
-                                let Some(text) = cx.read_from_clipboard().and_then(|c| c.text())
-                                else {
-                                    return;
-                                };
-                                let link = text.split_whitespace().collect::<Vec<_>>().join(" ");
-                                if link.is_empty() {
-                                    return;
-                                }
-                                this.url.update(cx, |s, cx| {
-                                    s.set_value(link, window, cx);
-                                    s.focus(window, cx);
-                                });
-                                this.source_error = None;
-                                cx.notify();
-                            },
-                        ))
-                        .child(
-                            Input::new(&self.url)
-                                .disabled(busy)
-                                .aria_label(t!("job.source.url")),
-                        ),
+                    self.paste_on_right_click(&self.url, cx).child(
+                        Input::new(&self.url)
+                            .disabled(busy)
+                            .aria_label(t!("job.source.url")),
+                    ),
                 )
                 .child(self.render_inst_row(cx))
                 .into_any_element(),

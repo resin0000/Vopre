@@ -149,6 +149,13 @@ def register(server: Server) -> None:
             if inst_file is not None:
                 if not isinstance(inst_file, str) or not os.path.isfile(inst_file):
                     raise InvalidParams(f"inst_file not found: {inst_file}")
+            inst_url = req.params.get("inst_url")
+            if inst_url is not None:
+                if not isinstance(inst_url, str) or not inst_url.strip().lower().startswith(("http://", "https://")):
+                    raise InvalidParams(f"inst_url must be an http(s) link: {inst_url}")
+                if inst_file is not None:
+                    raise InvalidParams("give inst_file or inst_url, not both")
+                inst_url = inst_url.strip()
             if mode == "mmo":
                 return pipeline.run_mmo_pipeline(
                     source.get("url"),
@@ -160,6 +167,7 @@ def register(server: Server) -> None:
                     req.cancel,
                     custom_sep=custom_sep,
                     inst_file=inst_file,
+                    inst_url=inst_url,
                     output_dir=output_dir,
                     backing_gain_db=mmo_backing_gain_db,
                     mmo_format=mmo_format,
@@ -193,6 +201,7 @@ def register(server: Server) -> None:
                 custom_sep=custom_sep,
                 dereverb=dereverb,
                 inst_file=inst_file,
+                inst_url=inst_url,
                 output_dir=output_dir,
                 run_main_midi=run_main_midi,
                 run_backing_midi=run_backing_midi,

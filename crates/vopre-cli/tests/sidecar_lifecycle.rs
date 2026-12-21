@@ -50,6 +50,7 @@ fn job(song: PathBuf) -> JobRunParams {
         reuse_stem_cache: false,
         midi: MidiSettings::default(),
         inst_file: None,
+        inst_url: None,
         output_dir: None,
         lyric: None,
         mode: JobMode::Separate,

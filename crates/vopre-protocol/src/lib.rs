@@ -721,6 +721,10 @@ pub struct JobRunParams {
     /// Optional path to an official high-quality instrumental file to align and use.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub inst_file: Option<PathBuf>,
+    /// The official instrumental as a YouTube link instead of a file (at most one of the two).
+    /// It is only downloaded when the song has to be separated again.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inst_url: Option<String>,
     /// Optional base folder for outputs (`<output_dir>/<song_name>`). Defaults to `<data>/songs`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output_dir: Option<PathBuf>,
@@ -871,6 +875,7 @@ mod tests {
             use_gpu: true,
             gpu_limit_pct: 100,
             inst_file: None,
+            inst_url: None,
             output_dir: None,
             lyric: None,
             reuse_stem_cache: true,

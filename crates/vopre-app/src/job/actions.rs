@@ -14,6 +14,10 @@ impl JobView {
             cx.new(|cx| SelectState::new(Vec::<SharedString>::new(), None, window, cx));
         let url = cx
             .new(|cx| InputState::new(window, cx).placeholder("https://www.youtube.com/watch?v=…"));
+        let inst_url = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(t!("job.source.inst_url_placeholder").into_owned())
+        });
         let song_select =
             cx.new(|cx| SelectState::new(Vec::<SharedString>::new(), None, window, cx));
         let bpm = cx.new(|cx| {
@@ -142,6 +146,7 @@ impl JobView {
             inst_file: None,
             output_dir_override: None,
             url,
+            inst_url,
             songs: Songs::Loading,
             song_select,
             bpm,
@@ -535,6 +540,21 @@ impl JobView {
         .detach();
     }
 
+    /// The official instrumental's link: `None` when a file is picked or the box is empty.
+    pub(super) fn inst_link(&self, cx: &App) -> Result<Option<String>, SharedString> {
+        if self.inst_file.is_some() {
+            return Ok(None);
+        }
+        let link = self.inst_url.read(cx).value().trim().to_string();
+        if link.is_empty() {
+            Ok(None)
+        } else if is_web_link(&link) {
+            Ok(Some(link))
+        } else {
+            Err(t!("job.source.inst_bad_url").into_owned().into())
+        }
+    }
+
     pub(super) fn source(&self, cx: &App) -> Result<Source, SharedString> {
         match self.source_kind {
             SourceKind::File => match &self.file {
@@ -572,9 +592,11 @@ impl JobView {
         let (sep_mode, custom_sep) = o
             .sep_request(&self.engine.catalog)
             .unwrap_or((SepMode::Fast, None));
-        let inst_file = match &source {
-            Source::Url(_) | Source::File(_) => self.inst_file.clone(),
-            Source::Song(_) => None,
+        let (inst_file, inst_url) = match &source {
+            Source::Url(_) | Source::File(_) => {
+                (self.inst_file.clone(), self.inst_link(cx).ok().flatten())
+            }
+            Source::Song(_) => (None, None),
         };
         let output_dir = match &source {
             Source::Url(_) | Source::File(_) => self.effective_output_dir(),
@@ -608,6 +630,7 @@ impl JobView {
             use_gpu: self.use_gpu,
             gpu_limit_pct: self.gpu_limit_pct,
             inst_file,
+            inst_url,
             output_dir,
             lyric,
             midi: MidiSettings {
@@ -628,7 +651,14 @@ impl JobView {
         if self.is_busy() || self.start_blocker(cx).is_some() {
             return;
         }
-        let source = match self.source(cx) {
+        let checked = self.source(cx).and_then(|source| {
+            if matches!(source, Source::Song(_)) {
+                Ok(source)
+            } else {
+                self.inst_link(cx).map(|_| source)
+            }
+        });
+        let source = match checked {
             Ok(source) => source,
             Err(message) => {
                 self.source_error = Some(message);

@@ -114,8 +114,11 @@ enum Cmd {
         no_cache: bool,
         /// The song's official instrumental: aligned, kept as the instrumental stem and used to
         /// clean the vocal split. Ignored with --song.
-        #[arg(long, value_name = "PATH")]
+        #[arg(long, value_name = "PATH", conflicts_with = "inst_url")]
         inst_file: Option<PathBuf>,
+        /// The official instrumental as a YouTube link instead of a file.
+        #[arg(long, value_name = "URL")]
+        inst_url: Option<String>,
         /// How strongly notes are pulled onto the beat grid, 0 (off) to 0.8.
         #[arg(long, default_value_t = 0.5, value_parser = parse_quantize)]
         quantize: f64,
@@ -479,6 +482,7 @@ fn run(cli: Cli) -> Result<()> {
             formats,
             no_cache,
             inst_file,
+            inst_url,
             quantize,
             quantize_mode,
             quantize_grid,
@@ -518,6 +522,7 @@ fn run(cli: Cli) -> Result<()> {
                 custom_sep,
                 dereverb: dereverb_model,
                 inst_file,
+                inst_url,
                 output_dir: None,
                 lyric: None,
                 reuse_stem_cache: !no_cache,

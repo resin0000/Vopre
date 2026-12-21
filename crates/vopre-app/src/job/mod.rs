@@ -186,6 +186,8 @@ pub struct JobView {
     /// One-off output base folder chosen for this job; overrides `options.output_dir`.
     output_dir_override: Option<PathBuf>,
     url: Entity<InputState>,
+    /// The official instrumental as a YouTube link (used when no `inst_file` is picked).
+    inst_url: Entity<InputState>,
     songs: Songs,
     song_select: Entity<SelectState<Vec<SharedString>>>,
     bpm: Entity<InputState>,

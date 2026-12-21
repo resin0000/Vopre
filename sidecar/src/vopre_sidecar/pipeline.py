@@ -321,13 +321,17 @@ def _effective_throttle(use_gpu, gpu_limit_pct):
 
 
 def _prepare_stems(url, source_file, sep_mode, custom_sep, inst_file, reuse_stem_cache, output_dir,
-                   use_gpu, device_label, temp_dir, progress, cancel_event):
+                   use_gpu, device_label, temp_dir, progress, cancel_event, inst_url=None):
     """
     找出（或建立）這首歌的快取，需要時才重新分離三軌。回傳 (SongPaths, 是否沿用了快取的分軌)。
     快取在資料夾裡，所以換輸出資料夾、或改做 MMO，同一來源都會沿用同一份分軌。
+    官方伴奏可給本機檔（inst_file）或 YouTube 連結（inst_url）；連結只在真的要重新分離時才下載。
     """
     mode_info = resolve_sep_mode(sep_mode, custom_sep)
-    inst_source_id = probe_source(None, inst_file)[1] if inst_file else None
+    if inst_url:
+        inst_source_id = probe_source(inst_url, None)[1]
+    else:
+        inst_source_id = probe_source(None, inst_file)[1] if inst_file else None
     report_stage(progress, "probe_source")
     title, source_id = probe_source(url, source_file)
     _checkpoint(cancel_event, "probe_source")
@@ -345,6 +349,12 @@ def _prepare_stems(url, source_file, sep_mode, custom_sep, inst_file, reuse_stem
         and paths.has_raw_stems()
     )
     if not stems_ready:
+        if inst_url:
+            report_stage(progress, "prepare_audio")
+            inst_dir = os.path.join(temp_dir, "official_inst")
+            os.makedirs(inst_dir, exist_ok=True)
+            inst_file = prepare_source_wav(inst_url, None, inst_dir)
+            _checkpoint(cancel_event, "prepare_audio")
         _separate_new_stems(
             paths, source_id, url, source_file, use_gpu, device_label, temp_dir, progress,
             mode_info=mode_info, cancel_event=cancel_event,
@@ -354,18 +364,18 @@ def _prepare_stems(url, source_file, sep_mode, custom_sep, inst_file, reuse_stem
 
 
 def run_full_pipeline(url, source_file, sep_mode, reuse_stem_cache, settings, temp_dir, progress, cancel_event,
-                      custom_sep=None, dereverb=DEFAULT_DEREVERB, inst_file=None, output_dir=None,
+                      custom_sep=None, dereverb=DEFAULT_DEREVERB, inst_file=None, inst_url=None, output_dir=None,
                       run_main_midi=True, run_backing_midi=True, use_gpu_pref=True, gpu_limit_pct=100):
     """
     sep_mode: "fast" / "quality", or "custom" with custom_sep = {"vocals": model id, "karaoke": model id}.
     dereverb: the de-reverb model id, or None to make MIDI from the stems as separated.
-    inst_file: optional path to an official high-quality instrumental file to align and use.
+    inst_file / inst_url: optional official instrumental (a local file or a YouTube link) to align and use.
     """
     use_gpu, device_label = _effective_gpu_choice(use_gpu_pref)
     with compute_device_context(use_gpu), gpu_throttle(_effective_throttle(use_gpu, gpu_limit_pct)):
         paths, stems_ready = _prepare_stems(
             url, source_file, sep_mode, custom_sep, inst_file, reuse_stem_cache, output_dir,
-            use_gpu, device_label, temp_dir, progress, cancel_event,
+            use_gpu, device_label, temp_dir, progress, cancel_event, inst_url=inst_url,
         )
         os.makedirs(paths.song_dir, exist_ok=True)
         return _produce_outputs(
@@ -393,7 +403,7 @@ def run_midi_only_pipeline(song_name, settings, temp_dir, progress, cancel_event
 
 
 def run_mmo_pipeline(url, source_file, song_name, sep_mode, temp_dir, progress, cancel_event,
-                     custom_sep=None, inst_file=None, output_dir=None, backing_gain_db=0.0,
+                     custom_sep=None, inst_file=None, inst_url=None, output_dir=None, backing_gain_db=0.0,
                      mmo_format="wav", use_gpu_pref=True, gpu_limit_pct=100, reuse_stem_cache=True):
     """
     Music Minus One：只混出 Inst + Backing 單一音檔，輸出資料夾不放 Main_Vocal 與 MIDI。
@@ -412,7 +422,7 @@ def run_mmo_pipeline(url, source_file, song_name, sep_mode, temp_dir, progress, 
         else:
             paths, reused = _prepare_stems(
                 url, source_file, sep_mode, custom_sep, inst_file, reuse_stem_cache, output_dir,
-                use_gpu, device_label, temp_dir, progress, cancel_event,
+                use_gpu, device_label, temp_dir, progress, cancel_event, inst_url=inst_url,
             )
         title = paths.song_name
         out_dir = paths.song_dir
