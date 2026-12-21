@@ -691,6 +691,11 @@ pub fn ensure_ready(
     let ffmpeg_dir = Some(ensure_ffmpeg(data, cancel, progress)?);
     let source = prepare_source(data, mode)?;
     let env = ensure_python_env(data, &uv, &source, variant, cancel, progress)?;
+    // A dev checkout may have other dependencies than the release build sharing this folder;
+    // only the embedded (release) source cleans up, so the two don't delete each other's env.
+    if matches!(mode, SourceMode::Embedded) {
+        prune_stale(data, &source.deps_hash, embedded::SOURCE_HASH);
+    }
     update_yt_dlp(data, &uv, &env, cancel, progress)?;
     Ok(Ready {
         data: data.clone(),
@@ -699,6 +704,67 @@ pub fn ensure_ready(
         source,
         env,
     })
+}
+
+/// Prefix of a folder waiting to be deleted (see [`prune_stale`]).
+const TRASH_PREFIX: &str = ".trash-";
+
+/// Remove Python environments and sidecar source copies left by older versions: an environment
+/// is kept when it was built for `keep_deps_hash` (any variant), a source copy when it is
+/// `keep_source`. Stale folders are renamed right away and deleted on a background thread, so a
+/// multi-GB environment doesn't hold up startup; a delete cut short by quitting finishes on the
+/// next start. On Windows a folder still in use (another Vopre running an older version) can't
+/// be renamed, so it is skipped and tried again next time.
+pub fn prune_stale(data: &DataDir, keep_deps_hash: &str, keep_source: &str) {
+    let env_suffix = format!("-{keep_deps_hash}");
+    let mut trash = move_stale_to_trash(&data.envs(), |name| name.ends_with(&env_suffix));
+    trash.extend(move_stale_to_trash(&data.sidecar_sources(), |name| {
+        name == keep_source
+    }));
+    if trash.is_empty() {
+        return;
+    }
+    let spawned = std::thread::Builder::new()
+        .name("vopre-prune".into())
+        .spawn(move || {
+            for dir in trash {
+                match fs::remove_dir_all(&dir) {
+                    Ok(()) => log::info!("removed old {}", dir.display()),
+                    Err(err) => log::warn!("could not remove {}: {err}", dir.display()),
+                }
+            }
+        });
+    if let Err(err) = spawned {
+        log::warn!("could not start cleanup: {err}");
+    }
+}
+
+/// Rename every sub-folder of `parent` that `keep` rejects to a trash name; returns those plus
+/// any trash left from before.
+fn move_stale_to_trash(parent: &Path, keep: impl Fn(&str) -> bool) -> Vec<PathBuf> {
+    let mut trash = Vec::new();
+    let Ok(entries) = fs::read_dir(parent) else {
+        return trash;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|n| n.to_str()).map(str::to_owned) else {
+            continue;
+        };
+        if name.starts_with(TRASH_PREFIX) {
+            trash.push(path);
+        } else if !keep(&name) {
+            let target = parent.join(format!("{TRASH_PREFIX}{name}"));
+            match fs::rename(&path, &target) {
+                Ok(()) => trash.push(target),
+                Err(err) => log::info!("keeping {} for now: {err}", path.display()),
+            }
+        }
+    }
+    trash
 }
 
 fn hide_window(_cmd: &mut Command) {
@@ -714,6 +780,42 @@ mod tests {
     use std::time::Instant;
 
     use super::*;
+
+    #[test]
+    fn stale_envs_and_sources_are_moved_out_and_deleted() {
+        let root = env::temp_dir().join(format!("vopre-prune-envs-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let envs = root.join("envs");
+        let sources = root.join("sources");
+        for dir in [
+            envs.join("cu128-new"),
+            envs.join("cpu-new"),
+            envs.join("cu128-old"),
+            envs.join(".trash-leftover"),
+            sources.join("new"),
+            sources.join("old"),
+        ] {
+            fs::create_dir_all(dir.join("Lib")).unwrap();
+            fs::write(dir.join("Lib").join("x.py"), b"x").unwrap();
+        }
+
+        let mut trash = move_stale_to_trash(&envs, |n| n.ends_with("-new"));
+        trash.extend(move_stale_to_trash(&sources, |n| n == "new"));
+        trash.sort();
+        assert_eq!(
+            trash,
+            vec![
+                envs.join(".trash-cu128-old"),
+                envs.join(".trash-leftover"),
+                sources.join(".trash-old"),
+            ]
+        );
+        assert!(envs.join("cu128-new").is_dir() && envs.join("cpu-new").is_dir());
+        assert!(sources.join("new").is_dir());
+        assert!(!envs.join("cu128-old").exists() && !sources.join("old").exists());
+
+        let _ = fs::remove_dir_all(root);
+    }
 
     fn long_running() -> Command {
         if cfg!(windows) {
