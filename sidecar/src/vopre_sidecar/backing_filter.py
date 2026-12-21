@@ -214,36 +214,50 @@ def _remove_main_vocal_bleed(notes, main_notes, backing_wav, main_wav, cqt_pair=
     return kept
 
 
-def _stereo_width(wav_path, spans):
+def _bandpass_stereo_lr(wav_path):
+    """讀取立體聲音檔一次並套用人聲頻段（150 Hz~4 kHz）帶通濾波，回傳 (sr, left, right) 或 None。"""
+    if not wav_path or not os.path.exists(wav_path):
+        return None
+    y, sr = sf.read(wav_path, dtype="float32", always_2d=True)
+    if y.shape[1] < 2 or len(y) < 32:
+        return None
+    sos = butter(4, [150.0, 4000.0], btype="bandpass", fs=sr, output="sos")
+    return sr, sosfiltfilt(sos, y[:, 0]), sosfiltfilt(sos, y[:, 1])
+
+
+def _stereo_width(wav_path, spans, filtered_lr=None):
     """
     人聲頻段（150 Hz~4 kHz）的 Side/Mid 能量比，只計算 spans 時間範圍內。
     值越大代表左右差異越大；單聲道或無資料回傳 None。
     """
-    if not wav_path or not os.path.exists(wav_path) or not spans:
+    if not spans:
         return None
-    y, sr = sf.read(wav_path, dtype="float32", always_2d=True)
-    if y.shape[1] < 2:
-        return None
-    mask = np.zeros(len(y), dtype=bool)
+    if filtered_lr is None:
+        filtered_lr = _bandpass_stereo_lr(wav_path)
+        if filtered_lr is None:
+            return None
+    sr, left, right = filtered_lr
+    n_samples = len(left)
+    mask = np.zeros(n_samples, dtype=bool)
     for s, e in spans:
-        mask[max(0, int(s * sr)):min(len(y), int(e * sr))] = True
+        mask[max(0, int(s * sr)):min(n_samples, int(e * sr))] = True
     if not np.any(mask):
         return None
-    sos = butter(4, [150.0, 4000.0], btype="bandpass", fs=sr, output="sos")
-    mid = sosfiltfilt(sos, 0.5 * (y[:, 0] + y[:, 1]))[mask]
-    side = sosfiltfilt(sos, 0.5 * (y[:, 0] - y[:, 1]))[mask]
+    l_seg, r_seg = left[mask], right[mask]
+    mid = 0.5 * (l_seg + r_seg)
+    side = 0.5 * (l_seg - r_seg)
     mid_energy = float(np.mean(mid ** 2))
     if mid_energy < 1e-10:
         return None
     return float(np.sqrt(np.mean(side ** 2) / mid_energy))
 
 
-def _backing_is_wider_than_main(backing_wav, backing_notes, main_wav, main_notes):
+def _backing_is_wider_than_main(backing_wav, backing_notes, main_wav, main_notes, filtered_lr=None):
     """
     和聲是否有明顯的左右分軌。以主唱當基準：殘響會讓兩軌同時變寬，
     只有和聲明顯比主唱寬，才算真的有 L/R 分開錄的和聲。
     """
-    backing_width = _stereo_width(backing_wav, [(n.start, n.end) for n in backing_notes])
+    backing_width = _stereo_width(backing_wav, [(n.start, n.end) for n in backing_notes], filtered_lr=filtered_lr)
     if backing_width is None:
         return False
     main_width = _stereo_width(main_wav, [(n.start, n.end) for n in (main_notes or [])])

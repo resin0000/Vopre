@@ -22,6 +22,7 @@ from scipy.signal import butter, sosfiltfilt
 from . import backing_dettato
 from .backing_filter import (
     REMOVE_MAIN_BLEED,
+    _bandpass_stereo_lr,
     _bleed_cqt_pair,
     _backing_is_wider_than_main,
     _clean_polyphony_grid,
@@ -36,8 +37,8 @@ from .backing_filter import (
 )
 from .config import BACKING_ENGINE, BP_MODEL_PATH, MODEL_DIR, clear_memory
 from .device_utils import resolve_onnx_providers
-from .game_engine import DEFAULT_GAME_MODEL_SIZE, GameExtractor, normalize_game_size
-from .vocal_postproc import VocalNote, apply_quantization, note_in_intervals, refine_main_vocal_notes
+from .game_engine import DEFAULT_GAME_MODEL_SIZE, GameExtractor, normalize_game_size, release_game_sessions
+from .vocal_postproc import VocalNote, apply_quantization, note_in_intervals, refine_main_vocal_notes, release_f0_models
 from .voice_assign import (
     _assignment_cost,
     _choose_lanes,
@@ -279,6 +280,8 @@ def transcribe_main_vocal(
         return overlap_warnings
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
+        backing_dettato.release_models()
+        _release_basic_pitch_models(keep_dml=True)
         clear_memory()
 
 
@@ -320,6 +323,21 @@ def _get_basic_pitch_model(use_gpu=True):
         bp_model = BasicPitchModel(model_path)
     _BP_MODEL_CACHE[key] = bp_model
     return bp_model
+
+
+def _release_basic_pitch_models(keep_dml=True):
+    for key in list(_BP_MODEL_CACHE):
+        if keep_dml and any(p[0] == "DmlExecutionProvider" for p in key):
+            continue
+        _BP_MODEL_CACHE.pop(key, None)
+
+
+def release_main_vocal_models():
+    """在進入和聲轉譜前釋放主唱 GPU 模型與 CUDA 快取，避免與 Dettato / Basic Pitch 擠滿顯存。"""
+    _get_game_extractor.cache_clear()
+    release_game_sessions(keep_dml=True)
+    release_f0_models()
+    clear_memory()
 
 
 def _run_basic_pitch_notes(cleaned_wav, active_intervals, midi_tempo, min_duration_sec, use_gpu=True):
@@ -385,9 +403,11 @@ def transcribe_backing_vocal(
             return 0
 
         # 1. 多音辨識（有明顯左右分軌的和聲改為 L/R 分開辨識再合併，避免互相遮蓋）。
-        #    預設引擎 Dettato 的音是骨架；Basic Pitch 的音另外辨識一份，只當事後補音的候補。
+        #    先釋放主唱階段的 GPU 模型，確保和聲引擎有充裕顯存不會退回系統記憶體換頁。
+        release_main_vocal_models()
         active_intervals = get_active_backing_intervals(cleaned_wav, pad_sec=0.08)
-        stereo_width = _stereo_width(audio_path, active_intervals)
+        backing_lr = _bandpass_stereo_lr(audio_path)
+        stereo_width = _stereo_width(audio_path, active_intervals, filtered_lr=backing_lr)
         use_stereo = stereo_width is not None and stereo_width >= STEREO_SPLIT_MIN_WIDTH
         input_wavs = [cleaned_wav]
         if use_stereo:
@@ -417,11 +437,15 @@ def transcribe_backing_vocal(
                     wav, active_intervals, MODEL_DIR, use_gpu=use_gpu, min_duration_sec=min_duration_sec
                 )
             )
+            # Dettato 跑完立刻釋放 PyTorch VRAM，避免與 Basic Pitch ONNX CUDA 同時搶顯存
+            backing_dettato.release_models()
+            clear_memory()
             bp_candidates = _filter_semitone_clashes(_filter_harmonic_ghosts(detect_all(basic_pitch)))
-            bp_support = backing_dettato.note_support(cleaned_wav, bp_candidates)
+            cqt_rel = backing_dettato._semitone_rel_cqt(cleaned_wav)
+            bp_support = backing_dettato.note_support(cleaned_wav, bp_candidates, cqt_rel=cqt_rel)
             # Dettato 沒有力度：換成可信度排名並對齊 Basic Pitch 的分布，下面三個依力度判斷的濾波器才有作用
             backing_dettato.assign_velocities(
-                notes, cleaned_wav, backing_dettato.reference_velocities(bp_candidates, bp_support)
+                notes, cleaned_wav, backing_dettato.reference_velocities(bp_candidates, bp_support), cqt_rel=cqt_rel
             )
         else:
             notes = detect_all(basic_pitch)
@@ -450,7 +474,9 @@ def transcribe_backing_vocal(
             notes = _filter_out_of_scale_weak_notes(notes, scale_pitch_classes, scale_segments=scale_segments)
 
         # 3. 決定聲部數
-        stereo_wide = _backing_is_wider_than_main(audio_path, notes, main_audio_path, main_notes)
+        stereo_wide = _backing_is_wider_than_main(
+            audio_path, notes, main_audio_path, main_notes, filtered_lr=backing_lr
+        )
         if auto_voices:
             num_voices = estimate_backing_voice_count(notes, _merge_into_sections(active_intervals), stereo_wide)
         else:
@@ -460,7 +486,10 @@ def transcribe_backing_vocal(
             return 0
 
         # 4. 拆軌輸出（立體聲和聲一併納入 L/R 擺位連續性）
-        note_pans = _compute_note_pans(audio_path, notes) if (use_stereo and num_voices > 1) else None
+        note_pans = (
+            _compute_note_pans(audio_path, notes, filtered_lr=backing_lr)
+            if (use_stereo and num_voices > 1) else None
+        )
         # 自動模式下各段聲部數不同：兩部的段落不硬拆成全曲最多的四部
         section_counts = (
             estimate_section_voice_counts(notes, _merge_into_sections(active_intervals), num_voices)
@@ -497,4 +526,6 @@ def transcribe_backing_vocal(
         return num_voices
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
+        backing_dettato.release_models()
+        _release_basic_pitch_models(keep_dml=True)
         clear_memory()

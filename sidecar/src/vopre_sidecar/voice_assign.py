@@ -8,7 +8,7 @@ import pretty_midi
 import soundfile as sf
 from scipy.signal import butter, sosfiltfilt
 
-from .backing_filter import _clean_polyphony_grid
+from .backing_filter import _bandpass_stereo_lr, _clean_polyphony_grid
 
 ONSET_GROUP_SEC = 0.055     # 起音相差這麼近的音視為同時開始
 LEGATO_OVERLAP_SEC = 0.12   # 前一顆音的尾巴與新音重疊不到這麼久，視為連音換字（修剪尾巴即可）
@@ -122,16 +122,15 @@ def estimate_section_voice_counts(notes, sections, max_voices):
     return counts
 
 
-def _compute_note_pans(wav_path, notes):
+def _compute_note_pans(wav_path, notes, filtered_lr=None):
     """計算每顆音符在人聲頻段（150 Hz~4 kHz）的左右聲道擺位 pan ∈ [-1, +1]（-1=左, +1=右）。"""
-    if not wav_path or not os.path.exists(wav_path) or not notes:
+    if not notes:
         return None
-    y, sr = sf.read(wav_path, dtype="float32", always_2d=True)
-    if y.shape[1] < 2 or len(y) < 32:
-        return None
-    sos = butter(4, [150.0, 4000.0], btype="bandpass", fs=sr, output="sos")
-    left = sosfiltfilt(sos, y[:, 0])
-    right = sosfiltfilt(sos, y[:, 1])
+    if filtered_lr is None:
+        filtered_lr = _bandpass_stereo_lr(wav_path)
+        if filtered_lr is None:
+            return None
+    sr, left, right = filtered_lr
     pans = {}
     n_len = len(left)
     for n in notes:
@@ -251,21 +250,32 @@ def _assignment_cost(
     return cost
 
 
-def _choose_lanes(section_notes, k, voices, anchors, full_notes=None, at_time=None):
+def _section_targets_and_home(section_notes, k, num_voices, full_notes):
+    pitches = np.array([n.pitch for n in section_notes], dtype=float)
+    targets = [float(np.percentile(pitches, q)) for q in (np.linspace(82.0, 18.0, k) if k > 1 else [50.0])]
+    full_home = None
+    if full_notes:
+        now = float(np.mean([n.start for n in section_notes]))
+        full_home = [None] * num_voices
+        for v, lane in enumerate(full_notes):
+            near = sorted(lane, key=lambda n: abs(n.start - now))[:LANE_CONTEXT_NOTES]
+            if near:
+                full_home[v] = float(np.median([n.pitch for n in near]))
+    return targets, full_home
+
+
+def _choose_lanes(section_notes, k, voices, anchors, full_notes=None, at_time=None, targets=None, full_home=None):
     """
     這一段只有 k 部：挑 k 個音域最接得上的聲部（保持高到低的順序）。
     音域以時間上最近的「全部聲部齊唱」段落（前後都看）為準；沒有的話看各聲部上一顆音。
     跨段切換時會對近期仍在唱的聲部給平滑保留加分，避免句中換段把人踢進別軌。
     """
-    pitches = np.array([n.pitch for n in section_notes], dtype=float)
-    targets = [np.percentile(pitches, q) for q in (np.linspace(82.0, 18.0, k) if k > 1 else [50.0])]
-    home = [voices[v][-1].pitch if voices[v] else anchors[v] for v in range(len(voices))]
-    if full_notes:
-        now = float(np.mean([n.start for n in section_notes]))
-        for v, lane in enumerate(full_notes):
-            near = sorted(lane, key=lambda n: abs(n.start - now))[:LANE_CONTEXT_NOTES]
-            if near:
-                home[v] = float(np.median([n.pitch for n in near]))
+    if targets is None or (full_notes and full_home is None):
+        targets, full_home = _section_targets_and_home(section_notes, k, len(voices), full_notes)
+    home = [
+        (full_home[v] if (full_home is not None and full_home[v] is not None) else (voices[v][-1].pitch if voices[v] else anchors[v]))
+        for v in range(len(voices))
+    ]
     act_weight = [
         math.exp(-max(0.0, at_time - voices[v][-1].end) / LANE_ACTIVE_TAU_SEC)
         if (at_time is not None and voices[v]) else 0.0
@@ -318,8 +328,19 @@ def _search_voices(notes, num_voices, note_pans, use_pan, section_counts, full_n
             s, e, k = pending.pop(0)
             inside = [n for n in notes if s - ONSET_GROUP_SEC <= n.start < e]
             if inside:
-                beam = [(c, tails, pan, _choose_lanes(inside, min(k, num_voices), tails, anchors, full_notes, at_time=start), path)
-                        for c, tails, pan, _, path in beam]
+                sec_k = min(k, num_voices)
+                sec_targets, sec_home = _section_targets_and_home(inside, sec_k, num_voices, full_notes)
+                beam = [
+                    (
+                        c, tails, pan,
+                        _choose_lanes(
+                            inside, sec_k, tails, anchors, full_notes,
+                            at_time=start, targets=sec_targets, full_home=sec_home,
+                        ),
+                        path,
+                    )
+                    for c, tails, pan, _, path in beam
+                ]
         strongest = sorted(group, key=lambda n: n.velocity * (n.end - n.start), reverse=True)
         candidates = {}
         for cost, tails, pan, lanes, path in beam:

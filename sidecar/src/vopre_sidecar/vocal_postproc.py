@@ -105,6 +105,11 @@ def _get_fcpe_model(use_gpu=True):
     return torchfcpe.spawn_bundled_infer_model(device=device), device
 
 
+def release_f0_models():
+    """釋放 TorchFCPE 快取，在主唱轉譜結束後騰出 GPU VRAM。"""
+    _get_fcpe_model.cache_clear()
+
+
 def _extract_dual_f0(y16, sr=16000, use_gpu=True):
     """對 16 kHz 單聲道音訊同步抽取 SwiftF0 與 TorchFCPE 連續基頻軌跡。"""
     sw_res = None

@@ -101,6 +101,20 @@ def _load_models(model_dir: str, use_gpu: bool):
     return _MODELS[device]
 
 
+def release_models():
+    """釋放 Dettato 模型與 CUDA 快取，避免後續與 Basic Pitch ONNX 同時佔用 VRAM。"""
+    _MODELS.clear()
+    try:
+        import gc
+        import torch
+
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    except ImportError:
+        pass
+
+
 def detect_notes(wav_path, active_intervals, model_dir, use_gpu=True, min_duration_sec=_MIN_NOTE_SEC):
     """
     Dettato 對一個單聲道檔案偵測音符。只留和聲音域內、落在有聲區段的音。
@@ -111,13 +125,19 @@ def detect_notes(wav_path, active_intervals, model_dir, use_gpu=True, min_durati
     from dettato import audio as A
     from dettato.pipeline import MIN_END_S, retune
 
+    device = _device(use_gpu)
     transcriber, repairer = _load_models(model_dir, use_gpu)
+    # hidden 緩衝每秒約佔 10 MB VRAM，長歌放進 GPU 會頂滿顯存掉速；放 host RAM 與 GPU 結果完全一致
+    buf_device = "cpu" if device != "cpu" else None
     with torch.inference_mode():
         x = A.load(wav_path).at(16000)
         _, _, shift, ratio = retune.ratio(x)  # 偏離 A440 時先重取樣，結果再換算回原時間軸
         y = retune.resample(x, ratio) if shift else x
-        maps, bufs = transcriber.run(y, hop_frac=0.25, batch=4, taps=("hidden",))
+        maps, bufs = transcriber.run(y, hop_frac=0.25, batch=2, taps=("hidden",), buf_device=buf_device)
         rep, _, _ = repairer.from_run(transcriber, maps, bufs.pop("hidden"))
+        del maps, bufs
+    if device.startswith("cuda") and torch.cuda.is_available():
+        torch.cuda.empty_cache()
     onsets, offsets, pitches = np.asarray(rep["onset"]), np.asarray(rep["offset"]), np.asarray(rep["pitch"])
     scores = np.asarray(rep["score"], dtype=float)
     if ratio != 1.0:
@@ -181,32 +201,38 @@ def reference_velocities(candidates, supports, min_support=FILL_MIN_SUPPORT, min
     ]
 
 
-def assign_velocities(notes, wav_path, reference_velocities):
+def assign_velocities(notes, wav_path, reference_velocities, cqt_rel=None):
     """把 detect_notes 暫存的分數換成力度（就地修改）。wav_path 是前處理後的單聲道檔。"""
     if not notes:
         return
     scores = [n.velocity / 127.0 for n in notes]
-    for note, velocity in zip(notes, velocities_from_evidence(scores, note_support(wav_path, notes), reference_velocities)):
+    supports = note_support(wav_path, notes, cqt_rel=cqt_rel)
+    for note, velocity in zip(notes, velocities_from_evidence(scores, supports, reference_velocities)):
         note.velocity = int(velocity)
 
 
 # ---------------------------------------------------------------------------
 # 補音
 # ---------------------------------------------------------------------------
-def note_support(wav_path, notes):
+def _semitone_rel_cqt(wav_path):
+    """計算音檔每半音相對當下最強半音的 CQT 振幅矩陣 (72, frames)，供候補與主音符共用。"""
+    y, sr = librosa.load(wav_path, sr=22050, mono=True)
+    cqt = np.abs(
+        librosa.cqt(y, sr=sr, hop_length=512, fmin=librosa.midi_to_hz(24), n_bins=216, bins_per_octave=36)
+    )
+    semis = cqt.reshape(72, 3, -1).max(axis=1)
+    return semis / (semis.max(axis=0, keepdims=True) + 1e-9)
+
+
+def note_support(wav_path, notes, cqt_rel=None):
     """
     每顆音的「音檔支持度」：音符期間該半音的 CQT 能量 ÷ 同一時刻最強半音的能量，取平均（0~1）。
     音符落在 CQT 範圍（MIDI 24~95）以外時回傳 NaN。
     """
     if not notes:
         return np.zeros(0)
-    y, sr = librosa.load(wav_path, sr=22050, mono=True)
-    hop = 512
-    cqt = np.abs(
-        librosa.cqt(y, sr=sr, hop_length=hop, fmin=librosa.midi_to_hz(24), n_bins=216, bins_per_octave=36)
-    )
-    semis = cqt.reshape(72, 3, -1).max(axis=1)
-    rel = semis / (semis.max(axis=0, keepdims=True) + 1e-9)
+    sr, hop = 22050, 512
+    rel = _semitone_rel_cqt(wav_path) if cqt_rel is None else cqt_rel
     frames = rel.shape[1]
     out = np.full(len(notes), np.nan)
     for i, n in enumerate(notes):

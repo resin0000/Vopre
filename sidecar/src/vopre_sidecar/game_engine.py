@@ -202,6 +202,15 @@ def _slice_waveform(y, sr, top_db=40.0, max_sec=15.0, min_sec=5.0, tiny_sec=0.35
 _GAME_SESSION_CACHE = {}
 
 
+def release_game_sessions(keep_dml=True):
+    """釋放非 DirectML 的 GAME ONNX session，避免進入和聲轉譜時仍佔用 GPU VRAM。"""
+    for key in list(_GAME_SESSION_CACHE):
+        providers_key = key[2]
+        if keep_dml and any(p[0] == "DmlExecutionProvider" for p in providers_key):
+            continue
+        _GAME_SESSION_CACHE.pop(key, None)
+
+
 class GameExtractor:
     def __init__(
         self,
