@@ -7382,7 +7382,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vopre-app"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "env_logger",
  "flume",
@@ -7404,7 +7404,7 @@ dependencies = [
 
 [[package]]
 name = "vopre-cli"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -7419,7 +7419,7 @@ dependencies = [
 
 [[package]]
 name = "vopre-env"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "flate2",
  "hex",
@@ -7440,7 +7440,7 @@ dependencies = [
 
 [[package]]
 name = "vopre-protocol"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -7448,7 +7448,7 @@ dependencies = [
 
 [[package]]
 name = "vopre-sidecar"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "flume",
  "serde",
