@@ -1,6 +1,6 @@
 [project]
 name = "vopre-sidecar"
-version = "0.1.0"
+version = "1.0.0"
 description = "Headless AI engine for Vopre: vocal separation, pitch detection and MIDI export over JSON-RPC (stdio)"
 readme = "README.md"
 license = "GPL-3.0-only"
