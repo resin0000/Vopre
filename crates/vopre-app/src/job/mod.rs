@@ -214,6 +214,7 @@ pub struct JobView {
     show_detail: bool,
     /// "Vocal to MIDI" detail drawer is expanded.
     show_midi_drawer: bool,
+    show_lyric_drawer: bool,
     /// "Models for this job" is expanded.
     show_job_models: bool,
     focus: FocusHandle,

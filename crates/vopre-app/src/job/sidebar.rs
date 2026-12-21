@@ -96,7 +96,9 @@ impl JobView {
                                         && self.options.is_manual(),
                                     |el| el.child(self.render_manual(cx)),
                                 )
+                                .child(self.render_bpm_card(cx))
                                 .child(self.render_midi_card(cx))
+                                .child(self.render_lyric_card(cx))
                             })
                             .when(self.mode == JobMode::Mmo, |el| {
                                 el.child(self.render_mmo_panel(cx))

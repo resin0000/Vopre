@@ -70,7 +70,7 @@ class MidiSettings:
     quantize_mode: str = "smart"  # "smart" | "soft" | "off"
     quantize_grid_div: int = 4  # 4 = 1/16, 8 = 1/32, 16 = 1/64 拍格線
     export_formats: list = field(default_factory=list)
-    lyric_options: object = None  # lyric_mapping.LyricOptions；前端還沒有這個選項
+    lyric_options: object = None  # lyric_mapping.LyricOptions；None = 不處理歌詞
 
 
 class PipelineCancelled(Exception):
@@ -159,6 +159,7 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
             backing_voices_used=None,
             main_midi=False,
             backing_midi=False,
+            lyric_options=settings.lyric_options,
             project_bpm=resolve_midi_tempo(meta.get("bpm_detected"), settings.manual_bpm)[0],
         )
         _checkpoint(cancel_event, "export")
@@ -284,7 +285,7 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
         key_segments=final_mod_segs,
         f0_curve=f0_curve,
         synth_language=getattr(settings.lyric_options, "language", "ja") if getattr(settings.lyric_options, "enabled", False) else "ja",
-        lyric_options=settings.lyric_options if run_main_midi else None,
+        lyric_options=settings.lyric_options,
         main_midi=run_main_midi,
         backing_midi=run_backing_midi,
     )

@@ -194,11 +194,9 @@ pub struct JobOptions {
     /// The saved preset the manual setup was loaded from or saved as.
     pub preset: Option<String>,
     pub presets: Vec<SepPreset>,
-    #[serde(default = "default_true")]
+    /// MIDI and project exports start unchecked: a first run only separates the stems.
     pub midi_enabled: bool,
-    #[serde(default = "default_true")]
     pub run_main_midi: bool,
-    #[serde(default = "default_true")]
     pub run_backing_midi: bool,
     #[serde(default)]
     pub mmo_backing_gain_db: f64,
@@ -251,9 +249,9 @@ impl Default for JobOptions {
             manual: ManualSep::default(),
             preset: None,
             presets: Vec::new(),
-            midi_enabled: true,
-            run_main_midi: true,
-            run_backing_midi: true,
+            midi_enabled: false,
+            run_main_midi: false,
+            run_backing_midi: false,
             mmo_backing_gain_db: 0.0,
             mmo_format: MmoFormat::Wav,
             auto_harmony: true,
@@ -262,7 +260,7 @@ impl Default for JobOptions {
             quantize: 0.0,
             quantize_mode: QuantizeMode::Smart,
             quantize_grid: QuantizeGrid::Sixteenth,
-            dawproject: true,
+            dawproject: false,
             rpp: false,
             musicxml: false,
             output_dir: None,
@@ -748,10 +746,27 @@ mod tests {
         .unwrap()
     }
 
+    /// The defaults with both MIDI tracks turned on (they start off).
+    fn with_midi() -> JobOptions {
+        JobOptions {
+            midi_enabled: true,
+            run_main_midi: true,
+            run_backing_midi: true,
+            ..JobOptions::default()
+        }
+    }
+
+    #[test]
+    fn a_first_run_only_separates_the_stems() {
+        let job = JobOptions::default();
+        assert!(!job.any_midi());
+        assert!(job.export_formats().is_empty());
+    }
+
     #[test]
     fn auto_mode_takes_everything_from_the_tier() {
         let catalog = catalog();
-        let mut job = JobOptions::default();
+        let mut job = with_midi();
         assert_eq!(job.sep_request(&catalog), Some((SepMode::Balanced, None)));
         assert_eq!(job.sep_model(&catalog, SepStep::Vocals), Some("ft.onnx"));
         assert_eq!(
@@ -776,7 +791,7 @@ mod tests {
         let mut job = JobOptions {
             method: SepMethod::Manual,
             tier: Tier::Quality,
-            ..JobOptions::default()
+            ..with_midi()
         };
         assert_eq!(
             job.sep_request(&catalog),
@@ -836,7 +851,7 @@ mod tests {
             dawproject: true,
             rpp: false,
             musicxml: true,
-            ..JobOptions::default()
+            ..with_midi()
         };
         assert_eq!(
             job.export_formats(),

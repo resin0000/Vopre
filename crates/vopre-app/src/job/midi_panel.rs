@@ -1,5 +1,6 @@
-//! Collapsible "Vocal to MIDI" card: master checkbox + vector chevron icon + Main/Backing
-//! sub-toggles + full collapsible MIDI/de-reverb/quantize/lyrics/export settings drawer.
+//! Collapsible "Vocal to MIDI" card (master checkbox, Main/Backing sub-toggles and a drawer with
+//! de-reverb / harmony / quantize), the BPM card (also used for project files without MIDI), the
+//! collapsible lyrics card (also works without MIDI), and the export box.
 
 use super::*;
 
@@ -99,7 +100,7 @@ impl JobView {
             .when(open, |el| {
                 let show_dereverb = !o.is_manual() && main_on;
                 let harmony_divider = show_dereverb;
-                let bpm_divider = show_dereverb || back_on;
+                let quantize_divider = show_dereverb || back_on;
                 el.child(
                     v_flex()
                         .pt_2p5()
@@ -114,8 +115,7 @@ impl JobView {
                                 .when(back_on, |d| {
                                     d.child(self.render_harmony_controls(harmony_divider, cx))
                                 })
-                                .child(self.render_bpm_quantize(bpm_divider, cx))
-                                .when(main_on, |d| d.child(self.render_lyrics(cx)))
+                                .child(self.render_quantize(quantize_divider, cx))
                         })
                         .when(!any_midi, |drawer| {
                             drawer.child(
@@ -124,6 +124,150 @@ impl JobView {
                                     .text_color(muted_fg),
                             )
                         }),
+                )
+            })
+    }
+
+    /// BPM on its own: project files use it even when no MIDI is made.
+    pub(super) fn render_bpm_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let (radius, border, group_box) = {
+            let theme = cx.theme();
+            (theme.radius, theme.border, theme.group_box)
+        };
+        let busy = self.is_busy();
+        h_flex()
+            .gap_3()
+            .px_3()
+            .py_2()
+            .rounded(radius)
+            .border_1()
+            .border_color(border)
+            .bg(group_box)
+            .child(
+                crate::theme::with_hint(
+                    Label::new(t!("job.bpm.label")).text_sm(),
+                    "bpm-hint",
+                    t!("job.bpm.tooltip"),
+                    cx,
+                )
+                .flex_none(),
+            )
+            .child(
+                div()
+                    .w(rems(8.5))
+                    .child(NumberInput::new(&self.bpm).small().disabled(busy)),
+            )
+            .child(
+                Label::new(t!("job.bpm.hint"))
+                    .text_xs()
+                    .text_color(crate::theme::secondary_text(cx)),
+            )
+    }
+
+    /// Lyrics card: a checkbox (off by default) and a drawer with the language, romanization and
+    /// the pasted lyrics. Works without MIDI too (then the lyrics are only saved as text).
+    pub(super) fn render_lyric_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let (radius, border, group_box) = {
+            let theme = cx.theme();
+            (theme.radius, theme.border, theme.group_box)
+        };
+        let busy = self.is_busy();
+        let o = &self.options;
+        let on = o.lyric_enabled;
+        let open = self.show_lyric_drawer;
+        let text_only = on && !o.effective_main_midi();
+        let lang_group = ButtonGroup::new("lyric-lang")
+            .small()
+            .w_full()
+            .disabled(busy || !on)
+            .children(LyricLanguage::ALL.into_iter().map(|lang| {
+                let (id, label) = match lang {
+                    LyricLanguage::Ja => ("lyric-ja", t!("job.lyric.ja")),
+                    LyricLanguage::Zh => ("lyric-zh", t!("job.lyric.zh")),
+                };
+                segment(id, label, lang == o.lyric_language)
+            }))
+            .on_click(cx.listener(|this, picked: &Vec<usize>, _, cx| {
+                if let Some(lang) = picked.first().and_then(|ix| LyricLanguage::ALL.get(*ix)) {
+                    let lang = *lang;
+                    this.update_options(cx, |o| o.lyric_language = lang);
+                }
+            }));
+
+        v_flex()
+            .gap_2p5()
+            .p_3()
+            .rounded(radius)
+            .border_1()
+            .border_color(border)
+            .bg(group_box)
+            .child(
+                h_flex()
+                    .justify_between()
+                    .gap_2()
+                    .child(crate::theme::with_hint(
+                        Checkbox::new("lyric-enabled")
+                            .label(t!("job.lyric.enable").into_owned())
+                            .checked(on)
+                            .disabled(busy)
+                            .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                                let checked = *checked;
+                                if checked {
+                                    this.show_lyric_drawer = true;
+                                }
+                                this.update_options(cx, |o| o.lyric_enabled = checked);
+                            })),
+                        "lyric-hint",
+                        t!("job.lyric.hint"),
+                        cx,
+                    ))
+                    .child(
+                        Button::new("toggle-lyric-drawer")
+                            .ghost()
+                            .xsmall()
+                            .icon(if open {
+                                IconName::ChevronUp
+                            } else {
+                                IconName::ChevronDown
+                            })
+                            .tooltip(t!("job.lyric.drawer_tooltip"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.show_lyric_drawer = !this.show_lyric_drawer;
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .when(open, |el| {
+                el.child(
+                    v_flex()
+                        .pt_2p5()
+                        .gap_2p5()
+                        .border_t_1()
+                        .border_color(border)
+                        .when(text_only, |d| {
+                            d.child(
+                                Label::new(t!("job.lyric.text_only"))
+                                    .text_xs()
+                                    .text_color(crate::theme::secondary_text(cx)),
+                            )
+                        })
+                        .child(lang_group)
+                        .child(
+                            Checkbox::new("lyric-romanization")
+                                .label(t!("job.lyric.romanization").into_owned())
+                                .checked(o.lyric_romanization)
+                                .disabled(busy || !on)
+                                .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                                    let checked = *checked;
+                                    this.update_options(cx, |o| o.lyric_romanization = checked);
+                                })),
+                        )
+                        .child(
+                            Textarea::new(&self.lyric_text)
+                                .small()
+                                .disabled(busy || !on)
+                                .aria_label(t!("job.lyric.title")),
+                        ),
                 )
             })
     }
@@ -250,7 +394,7 @@ impl JobView {
             )
     }
 
-    fn render_bpm_quantize(&self, show_divider: bool, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_quantize(&self, show_divider: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let busy = self.is_busy();
         let o = &self.options;
@@ -287,21 +431,6 @@ impl JobView {
             .when(show_divider, |el| {
                 el.pt_2().border_t_1().border_color(theme.border)
             })
-            .child(
-                h_flex()
-                    .gap_3()
-                    .child(Label::new(t!("job.bpm.label")).text_sm().flex_none())
-                    .child(
-                        div()
-                            .w(rems(8.5))
-                            .child(NumberInput::new(&self.bpm).small().disabled(busy)),
-                    )
-                    .child(
-                        Label::new(t!("job.bpm.hint"))
-                            .text_xs()
-                            .text_color(crate::theme::secondary_text(cx)),
-                    ),
-            )
             .child(
                 h_flex()
                     .gap_3()
@@ -371,67 +500,6 @@ impl JobView {
                         }
                     })),
             ))
-    }
-
-    fn render_lyrics(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let busy = self.is_busy();
-        let o = &self.options;
-        let lang_group = ButtonGroup::new("lyric-lang")
-            .small()
-            .w_full()
-            .disabled(busy)
-            .children(LyricLanguage::ALL.into_iter().map(|lang| {
-                let (id, label) = match lang {
-                    LyricLanguage::Ja => ("lyric-ja", t!("job.lyric.ja")),
-                    LyricLanguage::Zh => ("lyric-zh", t!("job.lyric.zh")),
-                };
-                segment(id, label, lang == o.lyric_language)
-            }))
-            .on_click(cx.listener(|this, picked: &Vec<usize>, _, cx| {
-                if let Some(lang) = picked.first().and_then(|ix| LyricLanguage::ALL.get(*ix)) {
-                    let lang = *lang;
-                    this.update_options(cx, |o| o.lyric_language = lang);
-                }
-            }));
-
-        v_flex()
-            .pt_2()
-            .gap_2p5()
-            .border_t_1()
-            .border_color(theme.border)
-            .child(crate::theme::with_hint(
-                Switch::new("lyric-enabled")
-                    .label(t!("job.lyric.enable").into_owned())
-                    .checked(o.lyric_enabled)
-                    .disabled(busy)
-                    .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                        let checked = *checked;
-                        this.update_options(cx, |o| o.lyric_enabled = checked);
-                    })),
-                "lyric-hint",
-                t!("job.lyric.hint"),
-                cx,
-            ))
-            .when(o.lyric_enabled, |el| {
-                el.child(lang_group)
-                    .child(
-                        Checkbox::new("lyric-romanization")
-                            .label(t!("job.lyric.romanization").into_owned())
-                            .checked(o.lyric_romanization)
-                            .disabled(busy)
-                            .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                                let checked = *checked;
-                                this.update_options(cx, |o| o.lyric_romanization = checked);
-                            })),
-                    )
-                    .child(
-                        Textarea::new(&self.lyric_text)
-                            .small()
-                            .disabled(busy)
-                            .aria_label(t!("job.lyric.title")),
-                    )
-            })
     }
 
     pub(super) fn render_export_box(&self, cx: &mut Context<Self>) -> AnyElement {

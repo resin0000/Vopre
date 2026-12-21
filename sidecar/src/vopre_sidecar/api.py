@@ -118,7 +118,8 @@ def register(server: Server) -> None:
             run_main_midi=run_main_midi,
             run_backing_midi=run_backing_midi,
         )
-        if mode == "separate" and run_main_midi and isinstance(lyric_raw, dict) and lyric_raw.get("enabled"):
+        # Lyrics work without MIDI too: then only 08_Lyrics.txt is written (alignment needs the main MIDI).
+        if mode == "separate" and isinstance(lyric_raw, dict) and lyric_raw.get("enabled"):
             from .lyric_mapping import LyricOptions
 
             lang = str(lyric_raw.get("language") or "ja").strip().lower()
@@ -132,7 +133,10 @@ def register(server: Server) -> None:
                 output_mode=out_mode,
                 reference_lyrics=str(lyric_raw.get("reference_lyrics") or ""),
             )
-            needed.extend(models.lyric_required(lang))
+            if run_main_midi:
+                needed.extend(models.lyric_required(lang))
+            elif inc_rom and lang == "ja":
+                needed.append("lyric:kashi_g2p")  # Japanese romaji readings for the text file
         lacking = models.missing(list(dict.fromkeys(needed)))
         if lacking:
             raise RpcError(MODELS_MISSING, f"models not installed: {', '.join(lacking)}", {"missing": lacking})

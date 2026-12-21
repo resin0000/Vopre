@@ -141,7 +141,7 @@ impl JobView {
             options,
             use_gpu,
             gpu_limit_pct,
-            source_kind: SourceKind::File,
+            source_kind: SourceKind::Url,
             file: None,
             inst_file: None,
             output_dir_override: None,
@@ -167,6 +167,7 @@ impl JobView {
             ticks: 0,
             show_detail: false,
             show_midi_drawer: false,
+            show_lyric_drawer: false,
             show_job_models: false,
             focus,
             window: window.window_handle(),
@@ -356,14 +357,21 @@ impl JobView {
             for id in catalog.game_sizes.get(game.as_str()).into_iter().flatten() {
                 push(id, ModelRole::Transcription);
             }
-            if self.options.lyric_enabled {
-                for id in catalog.lyric_required(self.options.lyric_language) {
-                    let role = match id {
-                        "lyric:tifa" => ModelRole::LyricAlign,
-                        "lyric:pinyin_asr" | "lyric:romaji_asr" => ModelRole::LyricAsr,
-                        "lyric:kashi_g2p" => ModelRole::LyricG2p,
-                        _ => ModelRole::LyricAlign,
-                    };
+        }
+        if !is_mmo && self.options.lyric_enabled {
+            // Without the main MIDI the lyrics are only saved as text: no alignment models,
+            // just the Japanese reading model when romaji is asked for.
+            let text_only_ja_romaji = !run_main
+                && self.options.lyric_romanization
+                && self.options.lyric_language == LyricLanguage::Ja;
+            for id in catalog.lyric_required(self.options.lyric_language) {
+                let role = match id {
+                    "lyric:tifa" => ModelRole::LyricAlign,
+                    "lyric:pinyin_asr" | "lyric:romaji_asr" => ModelRole::LyricAsr,
+                    "lyric:kashi_g2p" => ModelRole::LyricG2p,
+                    _ => ModelRole::LyricAlign,
+                };
+                if run_main || (text_only_ja_romaji && role == ModelRole::LyricG2p) {
                     push(id, role);
                 }
             }
@@ -605,7 +613,8 @@ impl JobView {
         let is_mmo = self.mode == JobMode::Mmo;
         let run_main = !is_mmo && o.effective_main_midi();
         let run_backing = !is_mmo && o.effective_backing_midi();
-        let lyric = (run_main && o.lyric_enabled).then(|| LyricSettings {
+        // Lyrics also go without MIDI (then only 08_Lyrics.txt is written).
+        let lyric = (!is_mmo && o.lyric_enabled).then(|| LyricSettings {
             enabled: true,
             language: o.lyric_language,
             include_romanization: o.lyric_romanization,

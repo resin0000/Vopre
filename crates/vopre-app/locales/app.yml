@@ -582,11 +582,11 @@ setup:
       ja: "ダウンロード済み"
       ko: "이미 다운로드됨"
     recommended:
-      en: "Recommended"
-      zh-TW: "推薦"
-      zh-CN: "推荐"
-      ja: "おすすめ"
-      ko: "추천"
+      en: "Default"
+      zh-TW: "預設"
+      zh-CN: "默认"
+      ja: "デフォルト"
+      ko: "기본값"
     use:
       en: "Use this tier"
       zh-TW: "使用這個檔位"
@@ -1739,6 +1739,12 @@ job:
       zh-CN: "0 = 自动检测"
       ja: "0 = 自動"
       ko: "0 = 자동 감지"
+    tooltip:
+      en: "The tempo of the project files (DAWproject / REAPER) and the MIDI. 0 detects it while making MIDI; without MIDI, 0 uses a tempo detected earlier for this song, or 120."
+      zh-TW: "專案檔（DAWproject／REAPER）與 MIDI 使用的速度。0 = 轉 MIDI 時自動偵測；沒有轉 MIDI 時，0 會沿用這首歌之前偵測過的速度，沒有則用 120。"
+      zh-CN: "工程文件（DAWproject／REAPER）与 MIDI 使用的速度。0 = 转 MIDI 时自动检测；没有转 MIDI 时，0 会沿用这首歌之前检测过的速度，没有则用 120。"
+      ja: "プロジェクトファイル（DAWproject／REAPER）と MIDI のテンポです。0 は MIDI 変換時に自動検出します。MIDI を作らない場合、0 はこの曲で以前検出したテンポ、なければ 120 を使います。"
+      ko: "프로젝트 파일(DAWproject／REAPER)과 MIDI에 쓰는 템포입니다. 0은 MIDI 변환 시 자동 감지하며, MIDI를 만들지 않을 때는 이 곡에서 이전에 감지한 템포, 없으면 120을 씁니다."
   quantize:
     label:
       en: "Quantize"
@@ -1802,11 +1808,23 @@ job:
       ja: "歌詞アライメント・ルビ（任意）"
       ko: "가사 정렬 및 발음 표기 (선택)"
     enable:
-      en: "Align lyrics to MIDI and export 08_Lyrics.txt"
-      zh-TW: "啟用歌詞對齊（並另存 08_Lyrics.txt）"
-      zh-CN: "启用歌词对齐（并另存 08_Lyrics.txt）"
-      ja: "歌詞を MIDI に合わせ 08_Lyrics.txt を出力"
-      ko: "가사를 MIDI에 정렬하고 08_Lyrics.txt 내보내기"
+      en: "Lyrics (08_Lyrics.txt)"
+      zh-TW: "歌詞（另存 08_Lyrics.txt）"
+      zh-CN: "歌词（另存 08_Lyrics.txt）"
+      ja: "歌詞（08_Lyrics.txt を保存）"
+      ko: "가사 (08_Lyrics.txt 저장)"
+    drawer_tooltip:
+      en: "Expand or collapse the lyric settings"
+      zh-TW: "展開或收合歌詞設定"
+      zh-CN: "展开或收起歌词设置"
+      ja: "歌詞の設定を開閉"
+      ko: "가사 설정 펼치기 또는 접기"
+    text_only:
+      en: "Main vocal MIDI is off: only the pasted lyrics are saved as text, not aligned to notes."
+      zh-TW: "沒有轉 Main MIDI：只把貼上的歌詞存成文字檔，不會對齊到音符。"
+      zh-CN: "没有转 Main MIDI：只把粘贴的歌词存成文本文件，不会对齐到音符。"
+      ja: "メインの MIDI 変換がオフのため、貼り付けた歌詞をテキストとして保存するだけで、音符には合わせません。"
+      ko: "메인 MIDI 변환이 꺼져 있어 붙여넣은 가사를 텍스트로만 저장하고 음표에는 맞추지 않습니다."
     ja:
       en: "Japanese"
       zh-TW: "日文"
@@ -1832,11 +1850,11 @@ job:
       ja: "参考歌詞を貼り付け（任意・空欄なら自動認識）…"
       ko: "참고 가사를 여기에 붙여넣으세요 (선택 사항, 비워두면 자동 인식)…"
     hint:
-      en: "With lyrics pasted, 08_Lyrics.txt is saved line by line; TiFA downloads PyTorch weights and converts to ONNX on first run."
-      zh-TW: "有貼入歌詞時會逐行存為 08_Lyrics.txt；首次使用 TiFA 會從上游下載並於本機轉換為 ONNX。"
-      zh-CN: "贴入歌词后会逐行保存为 08_Lyrics.txt；首次使用 TiFA 会从上游下载并在本地转换为 ONNX。"
-      ja: "歌詞を入力すると 08_Lyrics.txt に行単位で保存されます。初回使用時は TiFA を取得して ONNX に変換します。"
-      ko: "가사를 입력하면 08_Lyrics.txt에 줄 단위로 저장됩니다. 처음 실행 시 TiFA 가중치를 다운로드하여 ONNX로 변환합니다."
+      en: "Pasted lyrics are saved line by line as 08_Lyrics.txt. With main vocal MIDI on, the lyrics are also aligned to its notes (left empty, they are recognized from the vocal); TiFA downloads PyTorch weights and converts to ONNX on first use."
+      zh-TW: "貼上的歌詞會逐行存成 08_Lyrics.txt。有轉 Main MIDI 時，還會把歌詞對齊到 MIDI 音符上（留空則從人聲自動辨識）；首次使用 TiFA 會從上游下載並於本機轉換為 ONNX。"
+      zh-CN: "粘贴的歌词会逐行保存为 08_Lyrics.txt。转 Main MIDI 时，还会把歌词对齐到 MIDI 音符上（留空则从人声自动识别）；首次使用 TiFA 会从上游下载并在本地转换为 ONNX。"
+      ja: "貼り付けた歌詞は 08_Lyrics.txt に行単位で保存されます。メインを MIDI に変換するときは、歌詞を音符にも合わせます（空欄ならボーカルから自動認識）。初回使用時は TiFA を取得して ONNX に変換します。"
+      ko: "붙여넣은 가사는 08_Lyrics.txt에 줄 단위로 저장됩니다. 메인 보컬을 MIDI로 변환할 때는 가사를 음표에도 맞춥니다 (비워두면 보컬에서 자동 인식). 처음 사용할 때 TiFA 가중치를 다운로드하여 ONNX로 변환합니다."
   export:
     title:
       en: "Export formats"
