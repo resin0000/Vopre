@@ -69,10 +69,20 @@ Each processed song is saved under `<data>\songs\<song>\` (default `<data>` is `
 
 ---
 
-## Download & Platform Support
+## Download & Installation
 
-- **Windows**: Download the latest `vopre.exe` from [GitHub Releases](https://github.com/resin0000/Vopre/releases). On first launch, Vopre sets up its isolated Python/uv/FFmpeg runtime and separation models inside the data folder you choose (default `~\.vopre`), leaving your system clean.
-- **macOS**: Cross-platform architecture (Rust + GPUI + Python sidecar with Apple MPS support); macOS packaging and testing are in progress.
+### Windows
+
+1. Open the [**Latest Release**](https://github.com/resin0000/Vopre/releases/latest) page (or browse all versions under [GitHub Releases](https://github.com/resin0000/Vopre/releases)).
+2. Scroll down to **Assets** and click **`vopre.exe`** to download.
+3. Put `vopre.exe` in any folder you like and double-click it to launch.
+4. On first launch, Vopre guides you through choosing a data folder (default `~\.vopre`) and automatically installs its isolated Python / uv / FFmpeg runtime and separation models there — leaving your system clean.
+
+> If Windows SmartScreen warns about an unrecognized app, click **More info → Run anyway** (the binary is not code-signed yet).
+
+### macOS
+
+Cross-platform architecture (Rust + GPUI + Python sidecar with Apple MPS support); macOS packaging and testing are in progress.
 
 ---
 

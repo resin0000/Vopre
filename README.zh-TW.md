@@ -69,10 +69,20 @@
 
 ---
 
-## 下載與跨平台狀態
+## 下載與安裝
 
-- **Windows**：前往 [GitHub Releases](https://github.com/resin0000/Vopre/releases) 下載最新 `vopre.exe`。首次執行時會將獨立的 Python / uv / FFmpeg 環境與分離模型安裝至你指定的資料夾（預設 `~\.vopre`），不會污染系統環境。
-- **macOS**：整體架構（Rust + GPUI + Python sidecar，支援 Apple MPS）為跨平台設計，macOS 版打包與實測準備中。
+### Windows
+
+1. 前往 [**最新版本（Latest Release）**](https://github.com/resin0000/Vopre/releases/latest) 頁面（或至 [GitHub Releases](https://github.com/resin0000/Vopre/releases) 查看所有版本）。
+2. 往下捲動到 **Assets** 區塊，點擊下載 **`vopre.exe`**。
+3. 將 `vopre.exe` 放到任意資料夾，直接雙擊執行即可。
+4. 首次啟動時會引導選擇資料夾（預設 `~\.vopre`），並自動在該處安裝獨立的 Python / uv / FFmpeg 環境與分離模型，不會污染系統環境。
+
+> 若 Windows SmartScreen 跳出「Windows 已保護您的電腦」提示，請點選「**其他資訊 → 仍要執行**」（目前尚未購買程式碼簽章）。
+
+### macOS
+
+整體架構（Rust + GPUI + Python sidecar，支援 Apple MPS）為跨平台設計，macOS 版打包與實測準備中。
 
 ---
 
