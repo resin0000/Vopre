@@ -1,7 +1,7 @@
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/banner-set1-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="assets/banner-set1-light.png">
-  <img alt="Vopre Banner" src="assets/banner-set1-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/banner-minimal-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="assets/banner-minimal-light.png">
+  <img alt="Vopre Banner" src="assets/banner-minimal-light.png">
 </picture>
 
 [English](README.md) | **繁體中文**
