@@ -9,8 +9,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 const LAST_USED: &str = ".last_used";
 
 /// Limits offered in Settings, in MB; 0 turns automatic cleanup off.
-pub const CACHE_LIMIT_CHOICES_MB: [u32; 5] = [0, 500, 1024, 2048, 5120];
-pub const DEFAULT_CACHE_LIMIT_MB: u32 = 500;
+pub const CACHE_LIMIT_CHOICES_MB: [u32; 6] = [0, 200, 500, 1024, 2048, 5120];
+pub const DEFAULT_CACHE_LIMIT_MB: u32 = 200;
 
 /// "500 MB", "1 GB", … for the Settings buttons.
 pub fn limit_label(limit_mb: u32) -> String {

@@ -43,7 +43,10 @@ pub use models::{
 };
 use sha2::{Digest, Sha256};
 pub use tools::UV_VERSION;
-pub use update::{ReleaseUpdate, check_latest_release};
+pub use update::{
+    ReleaseUpdate, UpdateAsset, apply_update, check_latest_release, cleanup_after_update,
+    download_update,
+};
 pub use vopre_sidecar::SidecarCommand;
 
 pub mod embedded {

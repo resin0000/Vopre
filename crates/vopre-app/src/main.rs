@@ -95,6 +95,7 @@ fn default_dev_sidecar() -> PathBuf {
 fn main() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
     let launch = Launch::from_args();
+    vopre_env::cleanup_after_update();
 
     application().with_assets(assets::Assets).run(move |cx| {
         init(cx);

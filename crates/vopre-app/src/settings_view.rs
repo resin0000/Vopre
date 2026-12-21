@@ -73,6 +73,10 @@ pub struct SettingsView {
     update: Option<ReleaseUpdate>,
     checking_update: bool,
     update_checked_none: bool,
+    /// Download progress (0–100) while an update is being installed.
+    installing_update: Option<u8>,
+    update_error: Option<SharedString>,
+    _install_task: Option<Task<()>>,
     cache_bytes: Option<u64>,
     clearing_cache: bool,
     cache_limit_mb: u32,
@@ -177,6 +181,9 @@ impl SettingsView {
             update,
             checking_update: false,
             update_checked_none: false,
+            installing_update: None,
+            update_error: None,
+            _install_task: None,
             cache_bytes: None,
             clearing_cache: false,
             cache_limit_mb,
@@ -444,6 +451,58 @@ impl SettingsView {
                 cx.notify();
             });
         }));
+        cx.notify();
+    }
+
+    /// Download the new version, swap it in and restart. Falls back to showing the error (and
+    /// the release page button) when anything fails, e.g. the app folder isn't writable.
+    fn install_update(&mut self, cx: &mut Context<Self>) {
+        let Some(asset) = self.update.as_ref().and_then(|u| u.installer.clone()) else {
+            return;
+        };
+        if self.installing_update.is_some() || self.activity.read(cx).is_job_busy() {
+            return;
+        }
+        self.installing_update = Some(0);
+        self.update_error = None;
+        self._install_task = Some(crate::work::run_with_progress(
+            cx,
+            move |report: &mut dyn FnMut(vopre_env::Progress)| {
+                let cancel = vopre_env::CancelToken::new();
+                let new_exe = vopre_env::download_update(&asset, &cancel, report)?;
+                vopre_env::apply_update(&new_exe).map_err(vopre_env::Error::from)
+            },
+            |this: &mut Self, batch: Vec<vopre_env::Progress>, cx| {
+                for p in batch {
+                    if let vopre_env::Progress::Download { done, total, .. } = p
+                        && total > 0
+                    {
+                        this.installing_update = Some((done.min(total) * 100 / total) as u8);
+                    }
+                }
+                cx.notify();
+            },
+            |this: &mut Self, result, cx| {
+                this.installing_update = None;
+                match result.and_then(|exe| {
+                    std::process::Command::new(&exe)
+                        .args(std::env::args_os().skip(1))
+                        .spawn()
+                        .map_err(vopre_env::Error::from)
+                }) {
+                    Ok(_) => cx.quit(),
+                    Err(err) => {
+                        log::warn!("update failed: {err}");
+                        this.update_error = Some(
+                            t!("settings_tab.about.update_failed", error = err.to_string())
+                                .into_owned()
+                                .into(),
+                        );
+                        cx.notify();
+                    }
+                }
+            },
+        ));
         cx.notify();
     }
 
@@ -1236,23 +1295,32 @@ impl SettingsView {
             .parent()
             .map(Path::to_path_buf)
             .unwrap_or_else(|| self.engine.data().logs());
-        let update_hint: SharedString = match &self.update {
-            Some(rel) => t!("app.update_available", version = &rel.version)
+        let job_busy = self.activity.read(cx).is_job_busy();
+        let update_hint: SharedString = match (&self.update_error, self.installing_update) {
+            (_, Some(pct)) => t!("settings_tab.about.installing", percent = pct)
                 .into_owned()
                 .into(),
-            None if self.update_checked_none => t!(
-                "settings_tab.about.up_to_date",
-                version = env!("CARGO_PKG_VERSION")
-            )
-            .into_owned()
-            .into(),
-            None => t!(
-                "settings_tab.about.current_version",
-                version = env!("CARGO_PKG_VERSION")
-            )
-            .into_owned()
-            .into(),
+            (Some(err), None) => err.clone(),
+            (None, None) => match &self.update {
+                Some(rel) => t!("app.update_available", version = &rel.version)
+                    .into_owned()
+                    .into(),
+                None if self.update_checked_none => t!(
+                    "settings_tab.about.up_to_date",
+                    version = env!("CARGO_PKG_VERSION")
+                )
+                .into_owned()
+                .into(),
+                None => t!(
+                    "settings_tab.about.current_version",
+                    version = env!("CARGO_PKG_VERSION")
+                )
+                .into_owned()
+                .into(),
+            },
         };
+        let can_install = self.update.as_ref().is_some_and(|u| u.installer.is_some())
+            && self.update_error.is_none();
 
         self.card(t!("settings_tab.about.title").into_owned().into(), cx)
             .child(
@@ -1269,7 +1337,26 @@ impl SettingsView {
                     .child(
                         h_flex()
                             .gap_2()
-                            .when_some(self.update.clone(), |el, rel| {
+                            .when(can_install, |el| {
+                                el.child(
+                                    Button::new("settings-install-update")
+                                        .small()
+                                        .primary()
+                                        .icon(IconName::ArrowDown)
+                                        .label(t!("settings_tab.about.install_update"))
+                                        .loading(self.installing_update.is_some())
+                                        .disabled(job_busy || self.installing_update.is_some())
+                                        .tooltip(if job_busy {
+                                            t!("settings_tab.about.install_busy")
+                                        } else {
+                                            t!("settings_tab.about.install_hint")
+                                        })
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| this.install_update(cx)),
+                                        ),
+                                )
+                            })
+                            .when_some(self.update.clone().filter(|_| !can_install), |el, rel| {
                                 el.child(
                                     Button::new("settings-download-update")
                                         .small()

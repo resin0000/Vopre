@@ -597,9 +597,16 @@ impl AppShell {
                                 .icon(IconName::ArrowDown)
                                 .label(t!("app.update_available", version = &update.version))
                                 .tooltip(t!("app.update_tooltip"))
-                                .on_click(move |_, _, _| {
-                                    let _ = open::that(&update.url);
-                                }),
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    // The Settings tab has the one-click update; before the
+                                    // job screen exists, open the release page instead.
+                                    if matches!(this.screen, Screen::Job(_)) {
+                                        this.showing_models = false;
+                                        this.select_tab(AppTab::Settings, cx);
+                                    } else {
+                                        let _ = open::that(&update.url);
+                                    }
+                                })),
                         )
                     })
                     .when(

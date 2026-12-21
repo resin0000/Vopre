@@ -46,11 +46,11 @@ app:
     ja: "新バージョン v%{version}"
     ko: "새 버전 v%{version}"
   update_tooltip:
-    en: "Click to open the release page"
-    zh-TW: "點擊前往下載頁面"
-    zh-CN: "点击前往下载页面"
-    ja: "クリックしてダウンロードページを開く"
-    ko: "클릭하여 다운로드 페이지 열기"
+    en: "Click to update"
+    zh-TW: "點擊前往更新"
+    zh-CN: "点击前往更新"
+    ja: "クリックして更新"
+    ko: "클릭하여 업데이트"
 
 common:
   cancel:
@@ -2615,6 +2615,36 @@ settings_tab:
       zh-CN: "当前版本 v%{version}"
       ja: "現在のバージョン v%{version}"
       ko: "현재 버전 v%{version}"
+    install_update:
+      en: "Update and restart"
+      zh-TW: "下載並更新"
+      zh-CN: "下载并更新"
+      ja: "更新して再起動"
+      ko: "업데이트 후 다시 시작"
+    install_hint:
+      en: "Downloads the new version, checks it, replaces this one and restarts Vopre."
+      zh-TW: "下載新版本並驗證後取代目前版本，接著自動重新啟動 Vopre。"
+      zh-CN: "下载新版本并验证后替换当前版本，然后自动重新启动 Vopre。"
+      ja: "新しいバージョンをダウンロード・検証して置き換え、Vopre を再起動します。"
+      ko: "새 버전을 내려받아 확인한 뒤 현재 버전을 교체하고 Vopre를 다시 시작합니다."
+    install_busy:
+      en: "Wait until the current job finishes"
+      zh-TW: "請等目前的處理完成後再更新"
+      zh-CN: "请等当前处理完成后再更新"
+      ja: "現在の処理が終わるまでお待ちください"
+      ko: "현재 작업이 끝난 뒤 업데이트하세요"
+    installing:
+      en: "Downloading the update… %{percent}%"
+      zh-TW: "正在下載更新… %{percent}%"
+      zh-CN: "正在下载更新… %{percent}%"
+      ja: "更新をダウンロード中… %{percent}%"
+      ko: "업데이트 다운로드 중… %{percent}%"
+    update_failed:
+      en: "Couldn't update automatically: %{error}. Download it from the release page instead."
+      zh-TW: "無法自動更新：%{error}。請改從下載頁面手動下載。"
+      zh-CN: "无法自动更新：%{error}。请改从下载页面手动下载。"
+      ja: "自動更新できませんでした：%{error}。ダウンロードページから入手してください。"
+      ko: "자동 업데이트에 실패했습니다: %{error}. 다운로드 페이지에서 받아 주세요."
     download_update:
       en: "Download update"
       zh-TW: "下載更新"
