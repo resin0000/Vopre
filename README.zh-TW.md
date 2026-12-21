@@ -4,54 +4,63 @@
 
 # Vopre
 
-獨立桌面版**人聲分軌與人聲 MIDI 製作工具**。在自己電腦上離線將歌曲拆分為**伴奏、主唱、和聲**，並把主唱與和聲轉為 MIDI 與常見 DAW 專案格式。
+獨立桌面版**人聲分軌與人聲 MIDI 製作工具**。在自己電腦上離線將歌曲拆分為**伴奏、主唱、和聲**，並支援 **MMO（伴奏＋和聲）** 輸出、人聲轉 MIDI、歌詞對齊與常見 DAW 專案格式匯出。
 
 **MIDI 僅轉換人聲**（主唱與和聲）；伴奏維持單一音軌，不會拆分成鼓、貝斯或其他樂器，也不會產生樂器 MIDI。
 
 > 所有 AI 分軌與轉譜結果皆**僅供參考**，實際音高、節奏與和聲建議依聽感微調。
 
-![Vopre 主畫面](docs/screenshot.zh-TW.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot.zh-TW.dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshot.zh-TW.light.png">
+  <img alt="Vopre 主畫面" src="docs/screenshot.zh-TW.light.png">
+</picture>
 
 ---
 
-## 目前功能
+## 主要功能
 
-- **原生桌面介面（Rust + GPUI）**：雙欄設計（左側為來源、分軌、MIDI 與歌詞選項面板；右側顯示進度與結果），內建 Windows 執行檔圖示、標題列圖示與完成／失敗提示音效（可關閉）。
-- **三種介面語言**：繁體中文、English、日本語，右上角即時切換。
-- **淺色／深色主題**：淺色為微暖灰階，深色為冷調藍灰，右上角切換並自動保存於 `settings.toml`。
+- **原生桌面介面（Rust + GPUI）**：雙欄工作區（左側設定來源、分軌、BPM、MIDI、歌詞與匯出格式；右側即時顯示**輸出流程預覽**、**運算裝置控制**、進度與結果），頂部提供**三軌分離**、**MMO (Inst + Backing)** 與**設定**分頁。
+- **五種介面語言**：繁體中文、简体中文、English、日本語、한국어（於**設定**切換）。
+- **淺色／深色主題**：淺色為微暖灰階，深色為冷調藍灰，於右上角即時切換並保存於 `settings.toml`。
+- **兩種主要模式**：
+  - **三軌分離**：拆出伴奏、主唱與和聲三軌，並可選用人聲轉 MIDI（預設關閉，只做分軌時更快速）。
+  - **MMO (Inst + Backing)**：去除主唱並將伴奏與和聲合併為可直接開唱的 MMO 伴奏檔。
 - **三種輸入來源**：
-  - 本機音檔（WAV / FLAC / MP3）
+  - 本機音檔（`WAV` / `FLAC` / `MP3`）
   - YouTube 連結（自動下載音訊後處理）
-  - 已處理的歌曲（保留既有分軌快取，僅重新產生 MIDI 與匯出檔）
-- **官方伴奏輔助分離（選用）**：提供原版伴奏時，會先進行時間對齊與音量匹配反相相減（相位抵銷），再交由 AI 模型清理殘留，並直接輸出原版高音質伴奏。
-- **AI 模型庫與手動自訂**：
-  - 右上角開啟「AI 模型庫」，支援搜尋、依步驟或已安裝篩選，且六個欄位（**名稱、架構、分軌、人聲 SDR、大小、狀態**）皆可點擊切換升／降序。
-  - 提供「自動」（**效率／平衡／品質**，預設**平衡**）與「手動」模式，可逐一指定第 1 步（人聲／伴奏）、第 2 步（主唱／和聲）、第 3 步（去混響：**關／少量／大量**，僅供轉 MIDI 使用），並支援儲存、改名與刪除預設集。
-  - 缺少的模型會自動顯示需下載大小，可隨時取消與重試。
-- **人聲 MIDI 轉譜與智慧量化**：
-  - 主唱使用 [GAME](https://github.com/openvpi/GAME)（支援標準／精細／最精細）。
-  - 和聲預設使用 [Dettato](https://github.com/kobimusic/dettato)（搭配排名可信度力度與 Basic Pitch 高把握補音；設 `VOPRE_BACKING_ENGINE=basic_pitch` 可切回純 Basic Pitch），透過束搜尋自動估計（1～4 部）或手動指定（0～4 部）並拆分聲部。
-  - 內建轉調追蹤與節奏對齊（支援智慧／柔和／關閉與 `1/16`、`1/32`、`1/64` 格線；**預設關閉**，啟用時建議強度為 `0.3`；若開啟歌詞對齊，主唱會略過量化以保持歌詞時間對齊）。
+  - 已處理的歌曲（沿用既有分軌快取，僅重新產生 MIDI 與匯出檔）
+- **官方伴奏輔助分離（選用）**：可貼上官方伴奏 YouTube 連結或選擇本機檔案，先進行時間對齊與音量匹配反相相減（相位抵銷），再交由 AI 模型清理殘留，並直接保留原版高音質伴奏作為輸出。
+- **隨選下載的 AI 模型庫與手動自訂**：
+  - 初次設定只會下載所選檔位的分離模型；去混響、MIDI 轉譜、節拍與歌詞模型會在首次使用到對應功能時自動補下載。
+  - 右上角開啟**模型庫**，支援搜尋、依步驟或已安裝狀態篩選、點擊任意欄位排序（名稱、架構、分軌、人聲 SDR、大小、狀態），以及完整刪除模型（包含解壓資料夾）。
+  - 提供**自動**（**效率／平衡／品質**）與**手動**模式，可逐一指定各步驟模型與 MIDI 專用去混響（**關／少量／大量**），並支援儲存、改名與刪除預設集。
+- **BPM、人聲轉 MIDI 與智慧量化**：
+  - **BPM**：設為 `0` 自動偵測（自動取最接近整數），或手動輸入精確數值（支援小數）。
+  - 主唱轉譜使用 [GAME](https://github.com/openvpi/GAME)（`Small / Medium / Large`）。
+  - 和聲轉譜（實驗性功能）預設使用 [Dettato](https://github.com/kobimusic/dettato)（搭配排名可信度與 Basic Pitch 補音；設 `VOPRE_BACKING_ENGINE=basic_pitch` 可切回純 Basic Pitch），透過束搜尋自動估計（1～4 部）或手動指定（0～4 部）並拆分聲部。
+  - 內建調性與轉調追蹤，以及節奏對齊（支援智慧／柔和／關閉與 `1/16`、`1/32`、`1/64` 格線；**預設關閉**，啟用時建議強度 `0.3`；開啟歌詞對齊時主唱會略過量化以保持歌詞對齊）。
 - **歌詞對齊與 `08_Lyrics.txt`（選用）**：
   - 支援**日文**（`RomajiASR` + `kashi-g2p` + `TiFA` + `Janome`）與**中文**（`PinyinASR` + `TiFA` + `cpp-pinyin`），可將歌詞對齊寫入 `04_Main_Vocal.mid`。
-  - 貼入參考歌詞時會輔助對齊並逐行匯出 `08_Lyrics.txt`，可勾選在每行下方標註拼音（日文以詞為單位輸出羅馬拼音並保留英文等非日文原文大小寫；中文維持逐字拼音並保留夾雜英文原貌）。
-- **DAW 專案匯出**：
+  - 貼入參考歌詞時會輔助對齊並逐行匯出 `08_Lyrics.txt`，可勾選在每行下方標註拼音（日文以詞為單位輸出羅馬拼音並保留英文等非日文原文大小寫；中文逐字輸出漢語拼音並保留夾雜英文原貌）。
+- **DAW 專案與樂譜匯出（選填）**：
   - `.dawproject`：支援 Bitwig Studio、Studio One、Cubase 14+
   - `.rpp`：REAPER 專案檔
   - `.musicxml`：供 MuseScore、Dorico 等打譜軟體使用
-  - Logic Pro、Ableton Live、FL Studio：直接將輸出資料夾中的分軌音檔與 MIDI 一併拖入專案，從 `0:00` 開始擺放即會自動對齊（所有檔案皆已補上相同長度的前置空白，使第一強拍對齊小節線）。
-- **安全取消**：處理中取消會在目前步驟完成後停止，已完成的分軌快取會保留。
-- **硬體加速**：偵測到 NVIDIA GPU 時自動啟用 CUDA 加速，否則退回 CPU 模式。
+  - Logic Pro、Ableton Live、FL Studio：直接將輸出資料夾中的分軌音檔與 MIDI 一併拖入專案並對齊 `0:00` 即可自動對拍（所有檔案皆已補上相同長度的前置空白，使第一強拍對齊小節線）。
+- **硬體加速與負載控制**：
+  - 支援 Windows **NVIDIA CUDA** 與 macOS **Apple MPS** 硬體加速，右側面板可直接切換**GPU 加速／僅用 CPU**，並透過滑桿調整 **GPU 負載上限**。
+- **安全取消與快取管理**：處理中取消會在目前步驟完成後停止並保留已完成的分軌快取；亦可隨時於**設定**中清除快取。
 
 ---
 
 ## 輸出檔案
 
-每首歌曲會輸出至 `<data>\songs\<歌名>\`（預設 `<data>` 為 `~\.vopre`，亦可於介面自訂預設輸出資料夾）：
+每首歌曲會輸出至 `<data>\songs\<歌名>\`（預設 `<data>` 為 `~\.vopre`，可於**設定**修改預設路徑，或於主畫面點擊「本次改存到…」單次指定）：
 
 | 檔案 | 說明 |
 |---|---|
-| `01_Instrumental.wav`、`02_Main_Vocal.wav`、`03_Backing_Vocal.wav` | 伴奏、主唱、和聲分軌 |
+| `01_Instrumental.wav`、`02_Main_Vocal.wav`、`03_Backing_Vocal.wav` | 伴奏、主唱、和聲分軌（MMO 模式輸出合併後的伴奏＋和聲檔） |
 | `04_Main_Vocal.mid` | 主唱 MIDI（僅人聲；啟用歌詞對齊時一併嵌入歌詞） |
 | `05_Backing_Vocal.mid` | 和聲 MIDI，每個聲部獨立一軌（`Backing_Voice_1` 為最高聲部） |
 | `06_Song_Info.txt` | BPM、調性、轉調段落、前置空白與和聲聲部數等摘要 |
@@ -60,16 +69,16 @@
 
 ---
 
-## 跨平台狀態
+## 下載與跨平台狀態
 
-- **Windows**：目前主要使用與測試平台。
-- **macOS**：整體架構（Rust + GPUI + Python sidecar）支援跨平台，macOS 版編譯與實測準備中。
+- **Windows**：前往 [GitHub Releases](https://github.com/resin0000/Vopre/releases) 下載最新 `vopre.exe`。首次執行時會將獨立的 Python / uv / FFmpeg 環境與分離模型安裝至你指定的資料夾（預設 `~\.vopre`），不會污染系統環境。
+- **macOS**：整體架構（Rust + GPUI + Python sidecar，支援 Apple MPS）為跨平台設計，macOS 版打包與實測準備中。
 
 ---
 
 ## 開發方式
 
-需求：[Rust](https://rustup.rs/)。Python、uv、FFmpeg 與 AI 模型都會下載到你選擇的資料夾（預設 `~\.vopre`，路徑記錄於 `vopre.toml`），不會污染系統環境。
+需求：[Rust](https://rustup.rs/)。Python、uv、FFmpeg 與 AI 模型都會下載到你選擇的資料夾（預設 `~\.vopre`，路徑記錄於 `vopre.toml`）。
 
 ```powershell
 # 啟動桌面應用程式（加 -- --dev 可直接讀取工作目錄中的 sidecar/）
@@ -100,7 +109,7 @@ uv sync --extra cu128   # 或 --extra cpu
 uv run pytest
 ```
 
-架構說明請參考 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+架構與通訊協定說明請參考 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 與 [docs/SIDECAR_PROTOCOL.md](docs/SIDECAR_PROTOCOL.md)。
 
 ---
 

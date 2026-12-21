@@ -4,75 +4,84 @@
 
 # Vopre
 
-A native desktop tool for **vocal stem separation and vocal MIDI transcription**. It runs completely offline on your computer, splitting songs into **instrumental, lead vocal, and harmony**, then converting vocals into MIDI and DAW project files.
+A native desktop tool for **vocal stem separation and vocal MIDI transcription**. It runs completely offline on your computer, splitting songs into **instrumental, lead vocal, and backing vocals**, with optional **MMO (Inst + Backing)** export, vocal-to-MIDI transcription, lyrics alignment, and DAW project files.
 
-**MIDI is for vocals only** (lead and harmony). The instrumental remains a single audio track: it is not split into drums, bass, or other instruments, and no instrument MIDI is generated.
+**MIDI is for vocals only** (lead and backing). The instrumental remains a single audio track: it is not split into drums, bass, or other instruments, and no instrument MIDI is generated.
 
 > All AI separation and transcription results are **for reference only**. Review pitch, timing, and harmony by ear.
 
-![Vopre main window](docs/screenshot.en.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot.en.dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshot.en.light.png">
+  <img alt="Vopre main window" src="docs/screenshot.en.light.png">
+</picture>
 
 ---
 
 ## Features
 
-- **Native desktop UI (Rust + GPUI)**: two-column layout (source, separation, MIDI, and lyric options on the left; progress and results on the right), with embedded executable/title-bar icons and optional Windows completion/failure sound cues.
-- **Three languages**: 繁體中文, English, 日本語 (switch at the top right).
-- **Light & dark themes**: warm grey light theme and cool slate-blue dark theme, persisted in `settings.toml`.
-- **Three input modes**:
+- **Native desktop UI (Rust + GPUI)**: two-column workspace with a live **Output workflow preview** and **Compute device** controls on the right, plus top tabs for **3-Stem Separation**, **MMO (Inst + Backing)**, and **Settings**.
+- **Five languages**: English, 繁體中文, 简体中文, 日本語, 한국어 (configurable in **Settings**).
+- **Light & dark themes**: warm grey light theme and cool slate-blue dark theme, toggled from the top-right title bar and persisted in `settings.toml`.
+- **Two main workflows**:
+  - **3-Stem Separation**: splits a song into Instrumental, Main vocal, and Backing vocals, with optional vocal-to-MIDI transcription (off by default for fast stem-only runs).
+  - **MMO (Inst + Backing)**: generates a ready-to-sing Music Minus One track combining the instrumental and backing vocals with the lead vocal removed.
+- **Three input sources**:
   - Local audio file (`WAV`, `FLAC`, `MP3`)
   - YouTube link (downloads audio and processes automatically)
   - Processed song (reuses cached stems and regenerates MIDI/exports only)
-- **Optional official instrumental**: when provided, aligns and subtracts the original instrumental (phase cancellation with least-squares level matching), cleans up remaining bleed with AI, and keeps the original high-quality instrumental as output.
-- **AI Models Library & manual mode**:
-  - Open **Models Library** from the top right to search, filter by step or installed status, and **click any column header to sort** (Name, Arch, Stems, Vocals SDR, Size, Status).
-  - Switch between **Auto** tiers (**Fast / Balanced / Quality**, default **Balanced**) and **Manual** per-step model selection (vocals/instrumental, lead/harmony, optional MIDI-only de-reverb **Off / Light / Heavy**), with save/rename/delete preset support.
-  - Missing models display download sizes up front and can be cancelled or retried.
-- **Vocal MIDI & quantization**:
+- **Optional official instrumental**: provide a local file or YouTube link for the official instrumental to run phase-cancellation subtraction (time alignment + least-squares level matching), clean up remaining bleed with AI, and keep the original high-quality instrumental as output.
+- **On-demand AI Models Library & manual mode**:
+  - First-run setup downloads only the separation models for your chosen tier; MIDI, de-reverb, beat, and lyrics models download automatically when first needed.
+  - Open **Models** from the top right to search, filter by step or installed status, sort by any column (Name, Arch, Stems, Vocals SDR, Size, Status), and delete models cleanly (including unpacked folders).
+  - Switch between **Automatic** tiers (**Efficient / Balanced / Quality**) and **Manual** per-step model selection (vocals/instrumental, lead/backing, optional MIDI-only de-reverb **Off / Light / Heavy**), with save/rename/delete preset support.
+- **BPM, Vocal MIDI & quantization**:
+  - **BPM**: auto-detected (rounded to the nearest integer) or manually entered (decimals supported).
   - Lead vocal transcription via [GAME](https://github.com/openvpi/GAME) (`Small / Medium / Large`).
-  - Harmony transcription via [Dettato](https://github.com/kobimusic/dettato) with Basic Pitch gap fill-in and ranked credibility filtering (`VOPRE_BACKING_ENGINE=basic_pitch` falls back to Basic Pitch only), auto 1–4 voice estimation (or manual 0–4), and beam-search multi-voice splitting.
+  - Backing vocal transcription (experimental) via [Dettato](https://github.com/kobimusic/dettato) with Basic Pitch gap fill-in and ranked credibility filtering (`VOPRE_BACKING_ENGINE=basic_pitch` falls back to Basic Pitch only), auto 1–4 voice estimation (or manual 0–4), and beam-search multi-voice splitting.
   - Key & modulation tracking, plus timing quantization (`Smart` / `Soft` / `Off`, `1/16` / `1/32` / `1/64` grid; **off by default**, `0.3` recommended when enabled; bypassed on lead vocal while lyric alignment is active).
 - **Lyrics alignment & `08_Lyrics.txt` (opt-in)**:
   - Supports **Japanese** (`RomajiASR` + `kashi-g2p` + `TiFA` + `Janome`) and **Mandarin** (`PinyinASR` + `TiFA` + `cpp-pinyin`) to align lyrics onto `04_Main_Vocal.mid`.
   - Paste optional reference lyrics for guided matching and line-by-line `08_Lyrics.txt` export, with optional line-by-line romanization (word-grouped Japanese romaji preserving non-Japanese/English words as written, or Mandarin pinyin).
-- **DAW exports**:
+- **DAW & score exports (optional)**:
   - `.dawproject`: Bitwig Studio, Studio One, Cubase 14+
   - `.rpp`: REAPER
   - `.musicxml`: MuseScore, Dorico, and other notation apps
   - Logic Pro, Ableton Live, FL Studio: drag the output stems and MIDI files directly onto `0:00` — all files share the same short lead-in silence so the first downbeat lands on a bar line.
-- **Safe cancel**: stops after the current step while keeping finished stems cached.
-- **GPU acceleration**: automatically uses NVIDIA CUDA when available, otherwise falls back to CPU.
+- **Hardware acceleration & load control**:
+  - Automatically uses **NVIDIA CUDA** on Windows or **Apple MPS** on macOS when available, with a one-click **GPU acceleration / CPU only** toggle and a **GPU load limit** slider.
+- **Safe cancel & cache management**: stops cleanly after the current step while keeping finished stems cached; clear cached stems anytime from **Settings**.
 
 ---
 
 ## Output
 
-Each processed song is saved under `<data>\songs\<song>\` (default `<data>` is `~\.vopre`, or a custom output folder you pick):
+Each processed song is saved under `<data>\songs\<song>\` (default `<data>` is `~\.vopre`, configurable in **Settings** or overridden per run):
 
 | File | Description |
 |---|---|
-| `01_Instrumental.wav`, `02_Main_Vocal.wav`, `03_Backing_Vocal.wav` | Separated audio stems |
+| `01_Instrumental.wav`, `02_Main_Vocal.wav`, `03_Backing_Vocal.wav` | Separated audio stems (or MMO mix in MMO mode) |
 | `04_Main_Vocal.mid` | Lead vocal MIDI (vocals only; embeds lyrics when lyric alignment is enabled) |
-| `05_Backing_Vocal.mid` | Harmony MIDI, one track per voice (`Backing_Voice_1` is highest) |
+| `05_Backing_Vocal.mid` | Backing vocal MIDI, one track per voice (`Backing_Voice_1` is highest) |
 | `06_Song_Info.txt` | BPM, key, modulations, lead-in silence, and voice count summary |
 | `<song>.dawproject` / `.rpp` / `07_Score_Melody.musicxml` | Exported formats you selected |
 | `08_Lyrics.txt` | Line-by-line lyrics with optional Romaji / Pinyin (when reference lyrics are provided) |
 
 ---
 
-## Cross-platform status
+## Download & Platform Support
 
-- **Windows**: primary tested platform.
-- **macOS**: the architecture (Rust + GPUI + Python sidecar) is cross-platform; macOS builds and testing are in progress.
+- **Windows**: Download the latest `vopre.exe` from [GitHub Releases](https://github.com/resin0000/Vopre/releases). On first launch, Vopre sets up its isolated Python/uv/FFmpeg runtime and separation models inside the data folder you choose (default `~\.vopre`), leaving your system clean.
+- **macOS**: Cross-platform architecture (Rust + GPUI + Python sidecar with Apple MPS support); macOS packaging and testing are in progress.
 
 ---
 
 ## Development
 
-Requires [Rust](https://rustup.rs/). Python, uv, FFmpeg, and AI models are installed into the data folder you choose (default `~\.vopre`, saved in `vopre.toml`), leaving your system clean.
+Requires [Rust](https://rustup.rs/). Python, uv, FFmpeg, and AI models are installed into the data folder you choose (default `~\.vopre`, saved in `vopre.toml`).
 
 ```powershell
-# Run the desktop app (or add -- --dev to load sidecar/ from this checkout)
+# Run the desktop app (add -- --dev to load sidecar/ from this checkout)
 cargo run -p vopre-app
 
 # Run Rust workspace tests
@@ -100,11 +109,11 @@ uv sync --extra cu128   # or --extra cpu
 uv run pytest
 ```
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for architecture details.
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/SIDECAR_PROTOCOL.md](docs/SIDECAR_PROTOCOL.md) for architecture and protocol details.
 
 ---
 
-## License & credits
+## License & Credits
 
 Vopre is open source under [GPL-3.0](LICENSE). Copyright (C) 2026 resin0000. Keep this license and [NOTICE](NOTICE) when redistributing.
 
