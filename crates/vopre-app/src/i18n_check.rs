@@ -110,6 +110,14 @@ fn placeholders(text: &str) -> BTreeSet<String> {
 
 /// Literal keys in `t!("…")` calls (the format!-built stage keys are checked separately).
 fn used_keys() -> BTreeSet<(String, &'static str)> {
+    calls()
+        .into_iter()
+        .map(|(key, file, _)| (key, file))
+        .collect()
+}
+
+/// Every `t!("key"…)` call: key, file, and whether it passes any arguments.
+fn calls() -> BTreeSet<(String, &'static str, bool)> {
     let mut out = BTreeSet::new();
     for (file, source) in SOURCES {
         let mut rest = source;
@@ -124,7 +132,8 @@ fn used_keys() -> BTreeSet<(String, &'static str)> {
                 && let Some(stripped) = after.strip_prefix('"')
                 && let Some(end) = stripped.find('"')
             {
-                out.insert((stripped[..end].to_string(), file));
+                let has_args = !stripped[end + 1..].trim_start().starts_with(')');
+                out.insert((stripped[..end].to_string(), file, has_args));
             }
             rest = &rest[pos + 3..];
         }
@@ -162,6 +171,20 @@ fn every_key_used_in_the_code_exists() {
             keys.contains_key(&key),
             "{file}: t!(\"{key}\") is not in locales/"
         );
+    }
+}
+
+#[test]
+fn texts_with_placeholders_get_arguments() {
+    let keys = all_keys();
+    for (key, file, has_args) in calls() {
+        if let Some(texts) = keys.get(&key) {
+            let wanted = placeholders(&texts["en"]);
+            assert!(
+                has_args || wanted.is_empty(),
+                "{file}: t!(\"{key}\") needs {wanted:?}"
+            );
+        }
     }
 }
 

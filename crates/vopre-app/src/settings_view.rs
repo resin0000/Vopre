@@ -1240,9 +1240,12 @@ impl SettingsView {
             Some(rel) => t!("app.update_available", version = &rel.version)
                 .into_owned()
                 .into(),
-            None if self.update_checked_none => {
-                t!("settings_tab.about.up_to_date").into_owned().into()
-            }
+            None if self.update_checked_none => t!(
+                "settings_tab.about.up_to_date",
+                version = env!("CARGO_PKG_VERSION")
+            )
+            .into_owned()
+            .into(),
             None => t!(
                 "settings_tab.about.current_version",
                 version = env!("CARGO_PKG_VERSION")
