@@ -13,6 +13,10 @@ r"""
 
 舊版把快取放在輸出資料夾的 .cache\ 裡；碰到時會搬進資料夾的快取（migrate_output_cache）。
 
+輸出資料夾裡另有一個小標記檔 .vopre.json（來源識別）。清除快取後它還在，用來：
+- 認出根目錄的分軌是補過空白的成品，不能當原始分軌（否則重做 MIDI 會再補一次空白）
+- 認出這個資料夾屬於哪首歌，不同來源的同名歌不會覆蓋它
+
 流水編號：同一個歌名但來源不同（例如兩個都叫 audio.mp3 的不同檔案），
 第二個會存成「歌名_2」、第三個「歌名_3」……，靠 meta.json 裡的 source_id 分辨。
 """
@@ -26,6 +30,7 @@ import soundfile as sf
 from .config import BASE_OUTPUT_DIR, SONG_CACHE_DIR
 
 STEM_FILENAMES = ("01_Instrumental.wav", "02_Main_Vocal.wav", "03_Backing_Vocal.wav")
+SONG_MARKER = ".vopre.json"
 _STEM_BASES = ("01_Instrumental", "02_Main_Vocal", "03_Backing_Vocal")
 
 
@@ -75,6 +80,11 @@ class SongPaths:
     def legacy_cache_dir(self):
         """舊版放在輸出資料夾裡的快取。"""
         return os.path.join(self.song_dir, ".cache")
+
+    @property
+    def marker_path(self):
+        """輸出資料夾裡的標記檔，清除快取後仍保留。"""
+        return os.path.join(self.song_dir, SONG_MARKER)
 
     @property
     def meta_path(self):
@@ -168,8 +178,34 @@ def save_meta(paths, meta):
 
 
 def remember_output_dir(paths, meta):
-    """記下這首歌輸出到哪裡，之後「只重做 MIDI」會輸出回同一個地方。"""
+    """記下這首歌輸出到哪裡，之後「只重做 MIDI」會輸出回同一個地方；也在輸出資料夾留下標記檔。"""
     meta["output_dir"] = os.path.dirname(os.path.abspath(paths.song_dir))
+    mark_song_dir(paths, meta.get("source_id"))
+
+
+def mark_song_dir(paths, source_id):
+    """在輸出資料夾寫下標記檔（見模組說明）。寫不進去不影響輸出。"""
+    try:
+        os.makedirs(paths.song_dir, exist_ok=True)
+        with open(paths.marker_path, "w", encoding="utf-8") as f:
+            json.dump({"source_id": source_id}, f, ensure_ascii=False)
+    except OSError:
+        pass
+
+
+def _marker(paths):
+    """標記檔內容；沒有標記檔時回傳 None。"""
+    if not os.path.exists(paths.marker_path):
+        return None
+    return _read_json(paths.marker_path)
+
+
+def _output_dir_free_for(paths, source_id):
+    """這個輸出資料夾能不能給這個來源用：不存在、是空的、或標記檔寫的就是這個來源。"""
+    if not os.path.isdir(paths.song_dir) or not os.listdir(paths.song_dir):
+        return True
+    marker = _marker(paths)
+    return marker is not None and marker.get("source_id") == source_id
 
 
 def cached_song_paths(song_name, output_dir=None):
@@ -219,8 +255,12 @@ def migrate_legacy_layout(paths):
     legacy = [paths.out_inst, paths.out_main, paths.out_backing]
     if not all(os.path.exists(p) for p in legacy):
         return
-    if load_meta(paths).get("bar_padding_sec") is not None:
-        return  # 已經是新版、根目錄是補過空白的檔案，不能當原始分軌
+    if os.path.exists(paths.marker_path):
+        return  # 新版的輸出資料夾：根目錄是補過空白的檔案，不能當原始分軌（清掉快取後也一樣）
+    meta = load_meta(paths)
+    if meta.get("bar_padding_sec") is not None:
+        mark_song_dir(paths, meta.get("source_id"))  # 標記檔出現前做的歌：補上標記
+        return
     os.makedirs(paths.raw_stems_dir, exist_ok=True)
     for src, dst in zip(legacy, (paths.raw_inst_target, paths.raw_main_target, paths.raw_backing_target)):
         save_cached_audio(src, dst)
@@ -243,12 +283,18 @@ def resolve_song_paths(title, source_id, base_dir=None):
     - 已有相同 source_id 的快取 → 沿用
     - 有快取但沒有 source_id 紀錄（舊版） → 視為同一首，並補上紀錄
     - 都不是 → 用下一個沒被占用的流水編號
+    沒有快取時，輸出資料夾裡已經有別的東西（別首歌、或不是 Vopre 做的）也算占用，不會覆蓋它。
     """
     for name in _candidate_names(title):
         paths = SongPaths(name, base_dir=base_dir)
         migrate_output_cache(paths)
         if not os.path.isdir(paths.cache_dir):
-            return paths  # 第一個空位：新歌
+            if _output_dir_free_for(paths, source_id):
+                return paths  # 第一個空位：新歌（或清過快取的同一首歌）
+            continue
+        marker = _marker(paths)
+        if marker is not None and marker.get("source_id") not in (None, source_id):
+            continue  # 這個輸出資料夾是另一首同名歌的
         meta = load_meta(paths)
         existing_id = meta.get("source_id")
         if existing_id == source_id:
@@ -269,9 +315,11 @@ def list_cached_songs():
             if not os.path.isdir(paths.song_dir):
                 continue
             migrate_output_cache(paths)
-            # 很舊的版本：原始分軌直接放在歌曲資料夾、沒有快取
-            if not os.path.isdir(paths.cache_dir) and all(
-                os.path.exists(p) for p in (paths.out_inst, paths.out_main, paths.out_backing)
+            # 很舊的版本：原始分軌直接放在歌曲資料夾、沒有快取（有標記檔的是新版成品，快取被清掉了）
+            if (
+                not os.path.isdir(paths.cache_dir)
+                and not os.path.exists(paths.marker_path)
+                and all(os.path.exists(p) for p in (paths.out_inst, paths.out_main, paths.out_backing))
             ):
                 stamps[name] = os.path.getmtime(paths.song_dir)
     if os.path.isdir(SONG_CACHE_DIR):
@@ -279,4 +327,16 @@ def list_cached_songs():
             paths = SongPaths(name)
             if paths.has_raw_stems():
                 stamps[name] = os.path.getmtime(paths.cache_dir)
+                _backfill_marker(paths)
     return sorted(stamps, key=stamps.get, reverse=True)
+
+
+def _backfill_marker(paths):
+    """標記檔出現前做的歌：趁列清單時在上次的輸出資料夾補上，之後清快取也認得出來。"""
+    meta = load_meta(paths)
+    out = meta.get("output_dir")
+    if meta.get("bar_padding_sec") is None or not out or not os.path.isdir(os.path.join(out, paths.song_name)):
+        return
+    target = SongPaths(paths.song_name, base_dir=out)
+    if not os.path.exists(target.marker_path):
+        mark_song_dir(target, meta.get("source_id"))

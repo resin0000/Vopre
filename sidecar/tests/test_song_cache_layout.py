@@ -1,6 +1,7 @@
 """Song caches live in the data folder (cache/songs), never in the output folder."""
 import json
 import os
+import shutil
 
 import pytest
 
@@ -94,5 +95,68 @@ def test_cached_song_goes_back_to_its_last_output_folder(dirs):
     assert song_cache.list_cached_songs() == ["Song"]
 
     # The remembered folder is gone (e.g. an unplugged drive): fall back to the default one.
-    os.rmdir(out)
+    shutil.rmtree(out)
     assert song_cache.cached_song_paths("Song").song_dir == str(songs / "Song")
+
+
+def _fake_output(paths):
+    os.makedirs(paths.song_dir, exist_ok=True)
+    for p in (paths.out_inst, paths.out_main, paths.out_backing):
+        with open(p, "wb") as f:
+            f.write(b"padded")
+
+
+def test_padded_stems_are_not_taken_as_raw_after_clearing_the_cache(dirs):
+    songs, cache, tmp = dirs
+    paths = song_cache.resolve_song_paths("Song", "src-1")
+    meta = {"source_id": "src-1", "bar_padding_sec": 1.2}
+    song_cache.remember_output_dir(paths, meta)
+    song_cache.save_meta(paths, meta)
+    _fake_output(paths)
+
+    shutil.rmtree(cache / "Song")  # Settings → clear cache
+
+    assert song_cache.list_cached_songs() == []
+    song_cache.migrate_legacy_layout(paths)
+    assert not paths.has_raw_stems()
+    # The same song comes back to its own folder.
+    assert song_cache.resolve_song_paths("Song", "src-1").song_name == "Song"
+
+
+def test_marker_is_backfilled_for_songs_made_before_it(dirs):
+    songs, cache, tmp = dirs
+    paths = song_cache.SongPaths("Song")
+    song_cache.save_meta(paths, {"source_id": "src-1", "bar_padding_sec": 0.5, "output_dir": str(songs)})
+    _fake_stems(paths)
+    _fake_output(paths)
+    assert not os.path.exists(paths.marker_path)
+
+    assert song_cache.list_cached_songs() == ["Song"]
+    assert os.path.exists(paths.marker_path)
+
+
+def test_a_new_song_does_not_overwrite_an_existing_output_folder(dirs):
+    songs, cache, tmp = dirs
+    # Another song's folder whose cache was cleared.
+    first = song_cache.resolve_song_paths("audio", "src-1")
+    song_cache.remember_output_dir(first, {"source_id": "src-1"})
+    _fake_output(first)
+    assert song_cache.resolve_song_paths("audio", "src-2").song_name == "audio_2"
+
+    # A folder Vopre did not make.
+    (songs / "track").mkdir()
+    (songs / "track" / "notes.txt").write_text("mine", encoding="utf-8")
+    assert song_cache.resolve_song_paths("track", "src-3").song_name == "track_2"
+
+    # An empty folder is free.
+    (songs / "empty").mkdir()
+    assert song_cache.resolve_song_paths("empty", "src-4").song_name == "empty"
+
+
+def test_cache_hit_skips_an_output_folder_owned_by_another_song(dirs):
+    songs, cache, tmp = dirs
+    out = tmp / "custom"
+    paths = song_cache.SongPaths("Song", base_dir=str(out))
+    song_cache.save_meta(paths, {"source_id": "src-1"})
+    song_cache.mark_song_dir(paths, "src-9")
+    assert song_cache.resolve_song_paths("Song", "src-1", base_dir=str(out)).song_name == "Song_2"

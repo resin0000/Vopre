@@ -70,6 +70,18 @@ def is_lyric_item_installed(model_dir: str, item_id: str) -> bool:
     return False
 
 
+def _safe_member_path(extract_dir: str, member: str) -> str | None:
+    """壓縮檔成員要寫到的位置；資料夾、或會跑出 extract_dir 的名稱（..、\\、磁碟代號、絕對路徑）回傳 None。"""
+    parts = member.replace("\\", "/").split("/")
+    if member.endswith(("/", "\\")) or any(p in ("", ".", "..") or ":" in p for p in parts):
+        return None
+    root = os.path.realpath(extract_dir)
+    dst = os.path.realpath(os.path.join(root, *parts))
+    if os.path.commonpath([root, dst]) != root:
+        return None
+    return dst
+
+
 def _ensure_unpacked(model_dir: str, item_id: str) -> None:
     if _dir_ready(model_dir, item_id) or item_id not in _LYRIC_ZIPS:
         return
@@ -84,9 +96,9 @@ def _ensure_unpacked(model_dir: str, item_id: str) -> None:
         os.makedirs(extract_dir, exist_ok=True)
         with zipfile.ZipFile(zip_path) as zf:
             for member in zf.namelist():
-                if member.endswith("/") or ".." in member.split("/"):
+                dst = _safe_member_path(extract_dir, member)
+                if dst is None:
                     continue
-                dst = os.path.join(extract_dir, *member.split("/"))
                 os.makedirs(os.path.dirname(dst), exist_ok=True)
                 with zf.open(member) as src, open(dst, "wb") as out:
                     shutil.copyfileobj(src, out)
@@ -246,7 +258,7 @@ def align_and_map_lyrics(
             [f"缺少歌詞模型（{lang}），已略過自動對齊歌詞。"],
         )
 
-    warnings: list[str] = []
+    warnings: list = []  # (訊息鍵, 參數)，匯出時依各語言翻譯
     chunks = _chunk_notes_by_phrase(notes)
     if not chunks:
         return [VocalNote(n.start, n.end, n.pitch, n.velocity, n.lyric) for n in notes], warnings
@@ -272,7 +284,7 @@ def align_and_map_lyrics(
             reference = build_reference(options.reference_lyrics, lang, kashi_model_dir=kashi_dir)
             if not reference.phonetic:
                 reference = None
-                warnings.append("參考歌詞裡沒有可辨識的音節，改用自動辨識的結果。")
+                warnings.append(("lyrics.warn.no_syllables", {}))
 
         from .lyric_reference import match_asr
         from .lyric_vendor.ja_lyric_g2p import KATA_TO_ROMAJI, JaG2p
@@ -341,7 +353,7 @@ def align_and_map_lyrics(
             stem = f"chunk_{idx}"
             if stem not in pred_dict:
                 mapped_all.extend(VocalNote(n.start, n.end, n.pitch, n.velocity, "") for n in cnotes)
-                warnings.append(f"樂句 {idx + 1} 無法對齊歌詞，已保留純音符。")
+                warnings.append(("lyrics.warn.phrase_unaligned", {"n": idx + 1}))
                 continue
             word_list = pred_dict[stem][2]
             disp = chunk_display_tokens.get(stem, [])
@@ -352,7 +364,7 @@ def align_and_map_lyrics(
             mapped_all.extend(map_lyrics_to_notes(cnotes, units, stats=stats))
 
         if stats.dropped:
-            warnings.append(f"略過 {len(stats.dropped)} 個無法對應音符的音節（未影響後續歌詞對齊）。")
+            warnings.append(("lyrics.warn.dropped_syllables", {"count": len(stats.dropped)}))
         return mapped_all, warnings
     except Exception as exc:
         return (

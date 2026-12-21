@@ -455,6 +455,19 @@ pub fn ensure_python_env(
 const YT_DLP_STAMP: &str = ".vopre-updates-checked";
 /// How often to look for a newer yt-dlp.
 const YT_DLP_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
+/// After a failed check (offline, PyPI down), how long to wait before trying again, so an
+/// offline machine doesn't wait for the network timeout on every start.
+const YT_DLP_RETRY_AFTER_FAILURE: Duration = Duration::from_secs(60 * 60);
+
+/// The stamp to record after a check at `now`: a success waits the full interval, a failure is
+/// backdated so the next check comes after [`YT_DLP_RETRY_AFTER_FAILURE`].
+fn yt_dlp_stamp_after(now: u64, succeeded: bool) -> u64 {
+    if succeeded {
+        now
+    } else {
+        now.saturating_sub(YT_DLP_INTERVAL.as_secs() - YT_DLP_RETRY_AFTER_FAILURE.as_secs())
+    }
+}
 
 /// Whether a stamp written at `stamp` (Unix seconds; `None` when missing) is old enough to check
 /// again at `now`. A stamp from the future (clock changed) counts as old.
@@ -479,7 +492,8 @@ fn unix_now() -> u64 {
 /// process has the old files loaded.
 ///
 /// Failing (offline, PyPI down) only logs: the installed copy keeps working until it doesn't, and
-/// the next start tries again.
+/// a start an hour or more later tries again. Not being able to record the check doesn't stop the
+/// engine either.
 pub fn update_yt_dlp(
     data: &DataDir,
     uv: &Path,
@@ -515,19 +529,22 @@ pub fn update_yt_dlp(
         .env("UV_HTTP_TIMEOUT", "15")
         .env("TMP", data.tmp())
         .env("TEMP", data.tmp());
-    match run_streaming(cmd, "yt-dlp update", cancel, progress) {
-        Ok(()) => {
-            fs::write(&stamp_file, now.to_string())?;
-            Ok(())
-        }
-        Err(Error::Cancelled) => Err(Error::Cancelled),
+    let succeeded = match run_streaming(cmd, "yt-dlp update", cancel, progress) {
+        Ok(()) => true,
+        Err(Error::Cancelled) => return Err(Error::Cancelled),
         Err(err) => {
             progress(Progress::Log(format!(
                 "yt-dlp update skipped (the installed one is used): {err}"
             )));
-            Ok(())
+            false
         }
+    };
+    if let Err(err) = fs::write(&stamp_file, yt_dlp_stamp_after(now, succeeded).to_string()) {
+        progress(Progress::Log(format!(
+            "Could not record the yt-dlp update check: {err}"
+        )));
     }
+    Ok(())
 }
 
 /// Run a command, passing each stderr line to `progress`; keep the last lines for the error.
@@ -745,6 +762,20 @@ mod tests {
         assert!(yt_dlp_check_due(Some(1_000_000), 1_000_000 + day));
         // A stamp from the future (clock set back) doesn't block checks.
         assert!(yt_dlp_check_due(Some(2_000_000), 1_000_000));
+    }
+
+    #[test]
+    fn failed_yt_dlp_check_is_retried_after_an_hour() {
+        let now = 10_000_000;
+        let hour = 60 * 60;
+        let stamp = yt_dlp_stamp_after(now, false);
+        assert!(!yt_dlp_check_due(Some(stamp), now + hour - 1));
+        assert!(yt_dlp_check_due(Some(stamp), now + hour));
+        // A success waits the full day.
+        assert!(!yt_dlp_check_due(
+            Some(yt_dlp_stamp_after(now, true)),
+            now + hour
+        ));
     }
 
     #[test]

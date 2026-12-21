@@ -45,7 +45,7 @@ from .config import (
 from .i18n import in_each_language, tr
 from .midi_transcribe import transcribe_backing_vocal, transcribe_main_vocal
 from .mmo_export import mix_mmo_audio
-from .music_key import estimate_key, estimate_key_segments, format_key_modulations
+from .music_key import estimate_key, estimate_key_segments
 from .pack_export import resolve_midi_tempo, write_exports_and_info
 from .progress import StepProgress, report_stage
 from .song_cache import (
@@ -157,7 +157,8 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
             badge=badge or ("badge.reused_stems" if reused_stems else "badge.stems_only"),
             export_formats=settings.export_formats,
             backing_voices_used=None,
-            include_midi=False,
+            main_midi=False,
+            backing_midi=False,
             project_bpm=resolve_midi_tempo(meta.get("bpm_detected"), settings.manual_bpm)[0],
         )
         _checkpoint(cancel_event, "export")
@@ -280,10 +281,12 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
         overlap_warnings=overlap_warnings,
         export_formats=settings.export_formats,
         backing_voices_used=used_voices,
-        key_modulations=format_key_modulations(final_mod_segs),
+        key_segments=final_mod_segs,
         f0_curve=f0_curve,
         synth_language=getattr(settings.lyric_options, "language", "ja") if getattr(settings.lyric_options, "enabled", False) else "ja",
         lyric_options=settings.lyric_options if run_main_midi else None,
+        main_midi=run_main_midi,
+        backing_midi=run_backing_midi,
     )
     if cancel_event.is_set():
         raise PipelineCancelled("export")

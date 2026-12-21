@@ -22,6 +22,16 @@ from .rpc import MODELS_MISSING, REQUEST_CANCELLED, InvalidParams, Request, RpcE
 PROTOCOL_VERSION = 5
 
 
+def _number(params, name, default, kind):
+    """A numeric param: missing means `default`; anything that isn't a number is InvalidParams."""
+    value = params.get(name, default)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise InvalidParams(f"{name} must be a number, got {value!r}")
+    if value != value or value in (float("inf"), float("-inf")):
+        raise InvalidParams(f"{name} must be a finite number, got {value!r}")
+    return kind(value)
+
+
 def register(server: Server) -> None:
     init_lock = threading.Lock()
     state: dict = {}
@@ -71,12 +81,12 @@ def register(server: Server) -> None:
             raise InvalidParams(f"mode must be 'separate' or 'mmo', got {mode!r}")
         run_main_midi = bool(req.params.get("run_main_midi", True)) if mode == "separate" else False
         run_backing_midi = bool(req.params.get("run_backing_midi", True)) if mode == "separate" else False
-        mmo_backing_gain_db = float(req.params.get("mmo_backing_gain_db", 0.0))
+        mmo_backing_gain_db = _number(req.params, "mmo_backing_gain_db", 0.0, float)
         mmo_format = str(req.params.get("mmo_format", "wav")).strip().lower()
         if mmo_format not in ("wav", "flac", "mp3"):
             raise InvalidParams(f"mmo_format must be 'wav', 'flac', or 'mp3', got {mmo_format!r}")
         use_gpu_pref = bool(req.params.get("use_gpu", True))
-        gpu_limit_pct = max(25, min(100, int(req.params.get("gpu_limit_pct", 100))))
+        gpu_limit_pct = max(25, min(100, _number(req.params, "gpu_limit_pct", 100, int)))
 
         settings = _midi_settings(pipeline.MidiSettings, req.params.get("midi") or {})
         sep_mode = req.params.get("sep_mode", "fast")

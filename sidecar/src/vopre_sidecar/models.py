@@ -63,6 +63,15 @@ _SIZE_MB = {
 
 _LYRIC_TIFA_ZIP = "TIFA-1.0.zip"
 _LYRIC_TIFA_URL = "https://github.com/openvpi/TIFA/releases/download/v1.0.0/TIFA-1.0.zip"
+_XIANTAIDU = "https://github.com/Xiantaidu"
+# (位元組數, sha256)：GitHub release 上公布的值，下載後逐一核對，換檔就會被擋下
+_LYRIC_CHECKS = {
+    "tifa": (150808541, "36595b2746f0d1183346fd448c7b99df9d7c51fd403bc45025438c3ebf439396"),
+    "pinyin": (176065118, "8d9dafe94c4a50593a93130698e28a6330740d1b67f09740841acf1964b73739"),
+    "romaji": (175792074, "8aa7e5c6f66cbe00018a33717531bd7f14e096fb6a7f0fcaf4e7c21623e62166"),
+    "kashi_model": (130943595, "ba29430093a884ab1cc734839730c496d61e97e41f11e03884005aafcb4a9525"),
+    "kashi_lexicon": (10875916, "dc2f0c9985cefc1e1bf06ce8720afb08d14f2b1c478c57f91b026adfe0eb591b"),
+}
 _LYRIC_MODELS = {
     "zh": ["lyric:tifa", "lyric:pinyin_asr"],
     "ja": ["lyric:tifa", "lyric:romaji_asr", "lyric:kashi_g2p"],
@@ -352,24 +361,25 @@ def _build_catalog(allow_network: bool) -> dict:
     models["lyric:tifa"] = {
         "name": "TiFA 1.0",
         "size_mb": _SIZE_MB["lyric:tifa"],
-        "files": [_file(_LYRIC_TIFA_URL, _LYRIC_TIFA_ZIP)],
+        "files": [_file(_LYRIC_TIFA_URL, _LYRIC_TIFA_ZIP, *_LYRIC_CHECKS["tifa"])],
     }
     models["lyric:pinyin_asr"] = {
         "name": "PinyinASR",
         "size_mb": _SIZE_MB["lyric:pinyin_asr"],
-        "files": [_file("https://github.com/Xiantaidu/PinyinASR/releases/download/v1.0.0/model_onnx.zip", "pinyinASR.zip")],
+        "files": [_file(f"{_XIANTAIDU}/PinyinASR/releases/download/v1.0.0/model_onnx.zip", "pinyinASR.zip", *_LYRIC_CHECKS["pinyin"])],
     }
     models["lyric:romaji_asr"] = {
         "name": "RomajiASR",
         "size_mb": _SIZE_MB["lyric:romaji_asr"],
-        "files": [_file("https://github.com/Xiantaidu/RomajiASR/releases/download/v1.0.0/model_onnx.zip", "romajiASR.zip")],
+        "files": [_file(f"{_XIANTAIDU}/RomajiASR/releases/download/v1.0.0/model_onnx.zip", "romajiASR.zip", *_LYRIC_CHECKS["romaji"])],
     }
+    kashi = f"{_XIANTAIDU}/kashi-g2p/releases/download/v1.1.0"
     models["lyric:kashi_g2p"] = {
         "name": "kashi-g2p (ONNX)",
         "size_mb": _SIZE_MB["lyric:kashi_g2p"],
         "files": [
-            _file("https://github.com/Xiantaidu/kashi-g2p/releases/download/v1.1.0/model.onnx", "kashi-g2p-onnx/model.onnx"),
-            _file("https://github.com/Xiantaidu/kashi-g2p/releases/download/v1.1.0/lexicon.txz", "kashi-g2p-onnx/lexicon.txz"),
+            _file(f"{kashi}/model.onnx", "kashi-g2p-onnx/model.onnx", *_LYRIC_CHECKS["kashi_model"]),
+            _file(f"{kashi}/lexicon.txz", "kashi-g2p-onnx/lexicon.txz", *_LYRIC_CHECKS["kashi_lexicon"]),
         ],
     }
     return {

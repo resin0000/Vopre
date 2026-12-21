@@ -280,3 +280,21 @@ summary.key_modulations:
   en: "- **Key changes**: {value}"
   ja: "- **転調区間**：{value}"
   ko: "- **감지된 전조**: {value}"
+lyrics.warn.no_syllables:
+  zh-TW: "參考歌詞裡沒有可辨識的音節，改用自動辨識的結果"
+  zh-CN: "参考歌词里没有可识别的音节，改用自动识别的结果"
+  en: "No usable syllables in the reference lyrics; used the recognized lyrics instead"
+  ja: "参考歌詞に認識できる音節がないため、自動認識の結果を使いました"
+  ko: "참고 가사에 인식할 수 있는 음절이 없어 자동 인식 결과를 사용했습니다"
+lyrics.warn.phrase_unaligned:
+  zh-TW: "第 {n} 句無法對齊歌詞，已保留純音符"
+  zh-CN: "第 {n} 句无法对齐歌词，已保留纯音符"
+  en: "Phrase {n} could not be aligned to the lyrics; kept the notes without lyrics"
+  ja: "第 {n} フレーズは歌詞を合わせられなかったため、音符のみ残しました"
+  ko: "{n}번째 프레이즈는 가사를 맞추지 못해 음표만 남겼습니다"
+lyrics.warn.dropped_syllables:
+  zh-TW: "略過 {count} 個無法對應音符的音節（不影響後面的歌詞對齊）"
+  zh-CN: "略过 {count} 个无法对应音符的音节（不影响后面的歌词对齐）"
+  en: "Skipped {count} syllables with no matching note (the rest of the lyrics stay aligned)"
+  ja: "対応する音符のない音節を {count} 個スキップしました（以降の歌詞の位置には影響しません）"
+  ko: "맞는 음표가 없는 음절 {count}개를 건너뛰었습니다 (이후 가사 정렬에는 영향 없음)"
