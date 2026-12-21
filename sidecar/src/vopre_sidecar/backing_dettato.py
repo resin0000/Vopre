@@ -111,6 +111,8 @@ def release_models():
         gc.collect()
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
+        elif torch.backends.mps.is_available():
+            torch.mps.empty_cache()
     except ImportError:
         pass
 
@@ -138,6 +140,8 @@ def detect_notes(wav_path, active_intervals, model_dir, use_gpu=True, min_durati
         del maps, bufs
     if device.startswith("cuda") and torch.cuda.is_available():
         torch.cuda.empty_cache()
+    elif device == "mps":
+        torch.mps.empty_cache()
     onsets, offsets, pitches = np.asarray(rep["onset"]), np.asarray(rep["offset"]), np.asarray(rep["pitch"])
     scores = np.asarray(rep["score"], dtype=float)
     if ratio != 1.0:

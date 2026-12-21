@@ -13,6 +13,8 @@ import librosa
 import numpy as np
 import torch
 
+from .config import torch_device
+
 
 @dataclass
 class VocalNote:
@@ -101,7 +103,7 @@ def _get_swift_detector():
 @lru_cache(maxsize=2)
 def _get_fcpe_model(use_gpu=True):
     import torchfcpe
-    device = "cuda" if (use_gpu and torch.cuda.is_available()) else "cpu"
+    device = torch_device(use_gpu)
     return torchfcpe.spawn_bundled_infer_model(device=device), device
 
 

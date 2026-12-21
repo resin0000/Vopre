@@ -7,6 +7,7 @@ Extended for Vopre to prioritize NVIDIA CUDA when available and fall back cleanl
 DirectML (AMD / Intel Arc) or CPU.
 """
 import ctypes
+import os
 import sys
 from dataclasses import dataclass
 from functools import lru_cache
@@ -233,13 +234,24 @@ def detect_device_profile() -> DeviceProfile:
 
 
 def resolve_onnx_providers(use_gpu: bool = True) -> list:
-    """回傳給 ort.InferenceSession(..., providers=...) 使用的執行提供者清單（CUDA -> DirectML -> CPU）。"""
+    """
+    回傳給 ort.InferenceSession(..., providers=...) 使用的執行提供者清單（CUDA -> DirectML -> CPU）。
+    macOS 預設用 CPU：GAME 的輸入長度每段不同，CoreML 對這種動態形狀常常更慢或不支援，
+    還沒在 Mac 上實測前先不啟用；設 VOPRE_ONNX_COREML=1 可以試用 CoreML。
+    """
     if not use_gpu:
         return ["CPUExecutionProvider"]
 
     avail = set(ort.get_available_providers())
     if "CUDAExecutionProvider" in avail:
         return ["CUDAExecutionProvider", "CPUExecutionProvider"]
+
+    if (
+        sys.platform == "darwin"
+        and os.environ.get("VOPRE_ONNX_COREML") == "1"
+        and "CoreMLExecutionProvider" in avail
+    ):
+        return ["CoreMLExecutionProvider", "CPUExecutionProvider"]
 
     if "DmlExecutionProvider" in avail:
         adapter = select_preferred_gpu_adapter()

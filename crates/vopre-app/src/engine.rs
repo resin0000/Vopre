@@ -124,6 +124,11 @@ pub fn device_text(device: &DeviceInfo) -> String {
             name = device.gpu_name.as_deref().unwrap_or("NVIDIA")
         )
         .into_owned(),
+        DeviceStatus::Mps => t!(
+            "device.mps",
+            name = device.gpu_name.as_deref().unwrap_or("Apple GPU")
+        )
+        .into_owned(),
         DeviceStatus::CpuBuild => t!("device.cpu_build").into_owned(),
         DeviceStatus::NoGpu => t!("device.no_gpu").into_owned(),
         DeviceStatus::Unknown => t!("device.unknown").into_owned(),

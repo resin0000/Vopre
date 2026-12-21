@@ -176,12 +176,21 @@ pub struct DeviceInfo {
 pub enum DeviceStatus {
     /// NVIDIA GPU in use.
     Cuda,
+    /// Apple Silicon GPU (Metal Performance Shaders) in use.
+    Mps,
     /// The CPU build of torch is installed (a choice, not a fault).
     CpuBuild,
     /// The CUDA build is installed but no usable GPU was found (often an old driver).
     NoGpu,
     #[serde(other)]
     Unknown,
+}
+
+impl DeviceStatus {
+    /// A GPU the engine can run on (NVIDIA or Apple Silicon).
+    pub fn has_gpu(self) -> bool {
+        matches!(self, Self::Cuda | Self::Mps)
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1069,6 +1078,16 @@ mod tests {
             QuantizeGrid::SixtyFourth
         );
         assert!(serde_json::from_value::<QuantizeGrid>(json!(3)).is_err());
+    }
+
+    #[test]
+    fn device_status_reads_apple_gpu() {
+        let mps: DeviceStatus = serde_json::from_value(json!("mps")).unwrap();
+        assert_eq!(mps, DeviceStatus::Mps);
+        assert!(mps.has_gpu() && DeviceStatus::Cuda.has_gpu());
+        assert!(!DeviceStatus::CpuBuild.has_gpu());
+        let later: DeviceStatus = serde_json::from_value(json!("rocm")).unwrap();
+        assert_eq!(later, DeviceStatus::Unknown);
     }
 
     #[test]

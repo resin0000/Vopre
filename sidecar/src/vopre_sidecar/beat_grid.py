@@ -14,11 +14,8 @@ import librosa
 import numpy as np
 import soundfile as sf
 
-from .config import BEAT_THIS_CHECKPOINT, HAS_TORCH, clear_memory
+from .config import BEAT_THIS_CHECKPOINT, clear_memory, torch_device
 from .i18n import tr
-
-if HAS_TORCH:
-    import torch
 
 BEATS_PER_BAR = 4          # 固定 4/4 拍
 # 拍點分析演算法版本：改了偵測方式就把數字加一，快取裡舊版算出的 BPM 會自動重算
@@ -66,8 +63,7 @@ def _detect_beats(mix, use_gpu):
     """回傳 (拍點秒數陣列, 強拍秒數陣列)。beat_this 失敗時改用 librosa（就沒有強拍資訊）。"""
     model = None
     try:
-        device = "cuda" if (use_gpu and HAS_TORCH and torch.cuda.is_available()) else "cpu"
-        model = _load_beat_model(device)
+        model = _load_beat_model(torch_device(use_gpu))
         beats, downbeats = model(mix, ANALYSIS_SR)
         return np.asarray(beats, dtype=float), np.asarray(downbeats, dtype=float)
     except Exception as exc:

@@ -1,6 +1,6 @@
 //! Low-emphasis compute device card in the right workspace panel: shows GPU status with a
-//! neutral muted pill, GPU/CPU inference switch, and GPU duty limit slider (NVIDIA only: the
-//! limit throttles CUDA work, so it is hidden when there is no CUDA GPU).
+//! neutral muted pill, GPU/CPU inference switch (NVIDIA or Apple Silicon), and GPU duty limit
+//! slider (NVIDIA only: the limit throttles CUDA work, so it is hidden without a CUDA GPU).
 
 use super::*;
 
@@ -8,8 +8,10 @@ impl JobView {
     pub(super) fn render_compute_card(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
         let busy = self.is_busy();
-        let has_cuda = matches!(self.engine.info.device.status, DeviceStatus::Cuda);
-        let active_gpu = has_cuda && self.use_gpu;
+        let status = self.engine.info.device.status;
+        let has_gpu = status.has_gpu();
+        let has_cuda = matches!(status, DeviceStatus::Cuda);
+        let active_gpu = has_gpu && self.use_gpu;
         let status_text: SharedString = if active_gpu {
             engine::device_text(&self.engine.info.device).into()
         } else {
@@ -68,16 +70,16 @@ impl JobView {
                             ButtonGroup::new("compute-mode")
                                 .xsmall()
                                 .w_full()
-                                .disabled(busy || !has_cuda)
+                                .disabled(busy || !has_gpu)
                                 .child(segment(
                                     "compute-gpu",
                                     t!("job.compute.gpu"),
-                                    self.use_gpu && has_cuda,
+                                    self.use_gpu && has_gpu,
                                 ))
                                 .child(segment(
                                     "compute-cpu",
                                     t!("job.compute.cpu"),
-                                    !self.use_gpu || !has_cuda,
+                                    !self.use_gpu || !has_gpu,
                                 ))
                                 .on_click(cx.listener(|this, picked: &Vec<usize>, _, cx| {
                                     let want_gpu = picked.first().copied() != Some(1);

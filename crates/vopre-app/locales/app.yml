@@ -85,6 +85,12 @@ device:
     zh-CN: "GPU 加速中 · %{name}"
     ja: "GPU 使用中 · %{name}"
     ko: "GPU 가속 중 · %{name}"
+  mps:
+    en: "Apple GPU · %{name}"
+    zh-TW: "Apple GPU 加速中 · %{name}"
+    zh-CN: "Apple GPU 加速中 · %{name}"
+    ja: "Apple GPU 使用中 · %{name}"
+    ko: "Apple GPU 가속 중 · %{name}"
   cpu_build:
     en: "CPU version (a 3-minute song takes 6+ min)"
     zh-TW: "CPU 模式（3 分鐘的歌曲約需 6 分鐘以上）"
@@ -601,23 +607,23 @@ setup:
       ko: "나중에"
   tier:
     fast_hw:
-      en: "For laptops, integrated graphics or GPUs under 4 GB; also runs on the CPU alone."
-      zh-TW: "適用於筆記型電腦、內建顯示晶片或 4 GB 以下的顯示卡，亦可僅以 CPU 執行。"
-      zh-CN: "适用于笔记本电脑、核显或 4 GB 以下显卡，也可仅用 CPU 运行。"
-      ja: "ノート PC・内蔵 GPU・4 GB 未満の GPU 向け。CPU だけでも動きます。"
-      ko: "노트북, 내장 그래픽 또는 4 GB 미만 GPU에 적합하며 CPU만으로도 실행됩니다."
+      en: "Fastest, with good-enough quality. Runs on most computers, even without a dedicated GPU."
+      zh-TW: "速度最快，品質堪用。一般電腦都能跑，沒有獨立顯示卡也可以。"
+      zh-CN: "速度最快，质量够用。一般电脑都能运行，没有独立显卡也可以。"
+      ja: "最速で、品質は十分。ほとんどの PC で動き、専用 GPU がなくても使えます。"
+      ko: "가장 빠르고 품질도 충분합니다. 대부분의 컴퓨터에서 실행되며 외장 그래픽 카드가 없어도 됩니다."
     balanced_hw:
-      en: "Suggested: an NVIDIA GPU with 6–8 GB (e.g. RTX 3060) and 16 GB of RAM."
-      zh-TW: "建議使用 6–8 GB 顯示記憶體的 NVIDIA 顯示卡（如 RTX 3060）及 16 GB 系統記憶體。"
-      zh-CN: "建议使用 6–8 GB 显存的 NVIDIA 显卡（如 RTX 3060）及 16 GB 内存。"
-      ja: "推奨：VRAM 6–8 GB の NVIDIA GPU（RTX 3060 など）とメモリ 16 GB。"
-      ko: "권장 사양: 6–8 GB VRAM NVIDIA GPU(예: RTX 3060) 및 16 GB RAM."
+      en: "Balances speed and quality; suits most songs. A mid-range or better GPU is recommended."
+      zh-TW: "速度與品質兼顧，適合多數歌曲。建議使用中階以上的顯示卡。"
+      zh-CN: "速度与质量兼顾，适合大多数歌曲。建议使用中端以上的显卡。"
+      ja: "速度と品質のバランス型で、ほとんどの曲に向いています。ミドルレンジ以上の GPU を推奨します。"
+      ko: "속도와 품질의 균형이 좋아 대부분의 곡에 적합합니다. 중급 이상의 GPU를 권장합니다."
     quality_hw:
-      en: "Suggested: an NVIDIA GPU with 10 GB or more (RTX 3080 / 4070 and up) and 32 GB of RAM; very slow on the CPU."
-      zh-TW: "建議使用 10 GB 以上顯示記憶體的 NVIDIA 顯示卡（RTX 3080／4070 以上）及 32 GB 系統記憶體；僅以 CPU 執行將非常緩慢。"
-      zh-CN: "建议使用 10 GB 以上显存的 NVIDIA 显卡（RTX 3080 / 4070 及以上）及 32 GB 内存；仅用 CPU 会非常慢。"
-      ja: "推奨：VRAM 10 GB 以上の NVIDIA GPU（RTX 3080／4070 以上）とメモリ 32 GB。CPU だけだと非常に遅いです。"
-      ko: "권장 사양: 10 GB 이상 VRAM NVIDIA GPU(RTX 3080 / 4070 이상) 및 32 GB RAM. CPU 단독 실행은 매우 느립니다."
+      en: "The cleanest separation, but the slowest. A high-end GPU is recommended."
+      zh-TW: "分離最乾淨，但速度最慢。建議使用高階顯示卡。"
+      zh-CN: "分离最干净，但速度最慢。建议使用高端显卡。"
+      ja: "分離が最もきれいですが、最も時間がかかります。ハイエンド GPU を推奨します。"
+      ko: "분리가 가장 깨끗하지만 가장 느립니다. 고급 GPU를 권장합니다."
   downloading:
     title:
       en: "Downloading the AI models"

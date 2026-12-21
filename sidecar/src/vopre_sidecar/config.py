@@ -185,10 +185,30 @@ if BACKING_ENGINE not in BACKING_ENGINES:
     BACKING_ENGINE = "dettato"
 
 
+def mps_available():
+    """Apple Silicon 的 GPU（Metal Performance Shaders）可用。每次呼叫都重新查，強制 CPU 時才擋得住。"""
+    try:
+        return bool(HAS_TORCH and torch.backends.mps.is_available())
+    except Exception:
+        return False
+
+
+def torch_device(use_gpu=True):
+    """PyTorch 模型要放的裝置：NVIDIA → "cuda"，Apple Silicon → "mps"，其他或不用 GPU → "cpu"。"""
+    if use_gpu and HAS_TORCH:
+        if torch.cuda.is_available():
+            return "cuda"
+        if mps_available():
+            return "mps"
+    return "cpu"
+
+
 def clear_memory():
     gc.collect()
     if HAS_TORCH and torch.cuda.is_available():
         torch.cuda.empty_cache()
+    elif mps_available():
+        torch.mps.empty_cache()
 
 
 # ---------------------------------------------------------------------------
@@ -203,17 +223,37 @@ def detect_compute_device():
     """
     偵測運算裝置，回傳 (是否啟用 GPU, 狀態代碼)。
     只看 torch：onnxruntime-gpu 在沒有顯示卡的電腦上也會列出 CUDAExecutionProvider。
-    狀態代碼：cuda | cpu_build（安裝的是 CPU 版）| no_gpu（CUDA 版但偵測不到顯示卡）
+    狀態代碼：cuda | mps（Apple Silicon GPU）| cpu_build（安裝的是 CPU 版）| no_gpu（CUDA 版但偵測不到顯示卡）
     """
     if HAS_TORCH and torch.cuda.is_available():
         return True, "cuda"
+    if mps_available():
+        return True, "mps"
     if HAS_TORCH and torch.version.cuda is None:  # 安裝時選的是 CPU 版，不是故障
         return False, "cpu_build"
     return False, "no_gpu"
 
 
+def _apple_chip_name():
+    """例如 "Apple M2 Pro"；查不到時回傳 "Apple GPU"。"""
+    import subprocess
+
+    try:
+        out = subprocess.run(
+            ["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True, timeout=3
+        ).stdout.strip()
+        return out or "Apple GPU"
+    except Exception:
+        return "Apple GPU"
+
+
 USE_GPU, DEVICE_STATUS = detect_compute_device()
-GPU_NAME = torch.cuda.get_device_name(0) if USE_GPU else None
+if DEVICE_STATUS == "cuda":
+    GPU_NAME = torch.cuda.get_device_name(0)
+elif DEVICE_STATUS == "mps":
+    GPU_NAME = _apple_chip_name()
+else:
+    GPU_NAME = None
 
 
 def resolve_compute_device(device_choice="auto"):
@@ -225,22 +265,28 @@ def resolve_compute_device(device_choice="auto"):
 
 @contextmanager
 def compute_device_context(use_gpu):
-    """若強制使用 CPU，暫時隱藏 CUDA。（同一時間只會有一條處理流程，見 app.py）"""
+    """
+    若強制使用 CPU，暫時隱藏 CUDA 與 Apple GPU（MPS）。分離套件與 Dettato 會自己挑裝置，
+    所以要從 torch 的偵測函式擋。（同一時間只會有一條處理流程，見 app.py）
+    """
     if use_gpu:
         yield
         return
 
     orig_cuda_avail = torch.cuda.is_available if HAS_TORCH else None
+    orig_mps_avail = torch.backends.mps.is_available if HAS_TORCH else None
     orig_ort_providers = ort.get_available_providers
     try:
         if HAS_TORCH:
             torch.cuda.is_available = lambda: False
+            torch.backends.mps.is_available = lambda: False
         ort.get_available_providers = lambda: ["CPUExecutionProvider"]
         yield
     finally:
         ort.get_available_providers = orig_ort_providers
         if HAS_TORCH:
             torch.cuda.is_available = orig_cuda_avail
+            torch.backends.mps.is_available = orig_mps_avail
 
 
 # ---------------------------------------------------------------------------

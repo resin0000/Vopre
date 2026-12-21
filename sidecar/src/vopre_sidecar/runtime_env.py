@@ -30,3 +30,6 @@ for _env_key in (
     os.environ.setdefault(_env_key, str(CPU_THREADS))
 
 os.environ.setdefault("GRADIO_ANALYTICS_ENABLED", "False")
+# Apple GPU (MPS)：PyTorch 還沒在 MPS 上實作的少數運算自動改用 CPU，而不是直接報錯。
+# torch 只在載入時讀這個變數；在其他平台沒有作用。
+os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
