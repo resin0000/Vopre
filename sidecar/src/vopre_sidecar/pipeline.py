@@ -155,8 +155,10 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
             key_info=None,
             pad_sec=0.0,
             badge=badge or ("badge.reused_stems" if reused_stems else "badge.stems_only"),
-            export_formats=(),
+            export_formats=settings.export_formats,
             backing_voices_used=None,
+            include_midi=False,
+            project_bpm=resolve_midi_tempo(meta.get("bpm_detected"), settings.manual_bpm)[0],
         )
         _checkpoint(cancel_event, "export")
         return {

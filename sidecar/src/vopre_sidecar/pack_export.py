@@ -81,11 +81,15 @@ def write_exports_and_info(
     f0_curve=None,
     synth_language="ja",
     lyric_options=None,
+    include_midi=True,
+    project_bpm=None,
 ):
     """
     產生各格式匯出檔與 06_Song_Info.txt（工作階段的語言），
     回傳 ({語言代碼: 介面摘要 Markdown}, dawproject 路徑或 None)。
     摘要每種語言各做一份，介面切換語言時直接換用。bpm_source / badge 是訊息鍵。
+    include_midi=False：本次沒轉 MIDI，工程檔只放三條音軌（資料夾裡舊的 .mid 不放進去），也不出樂譜。
+    project_bpm：bpm 為 None（不寫進資訊檔）時工程檔用的速度，預設 120。
     """
     fmt_set = set(export_formats if export_formats is not None else DEFAULT_EXPORT_FORMATS)
     song_dir = paths.song_dir
@@ -113,13 +117,14 @@ def write_exports_and_info(
             ("04_Main_Vocal", paths.main_mid, "#FB923C"),
             ("05_Backing_Vocal", paths.backing_mid, "#34D399"),
         )
-        if os.path.exists(path)
+        if include_midi and os.path.exists(path)
     ]
-    if "dawproject" in fmt_set and midi_tracks:
-        _export_safely("DAWproject", generate_dawproject, song_title, dawproject_path, audio_tracks, midi_tracks, bpm)
-    if "rpp" in fmt_set and midi_tracks:
-        _export_safely("REAPER (.rpp)", export_reaper_rpp, song_title, rpp_path, audio_tracks, midi_tracks, bpm)
-    if "musicxml" in fmt_set and os.path.exists(paths.main_mid):
+    daw_bpm = bpm if bpm is not None else (project_bpm or 120.0)
+    if "dawproject" in fmt_set:
+        _export_safely("DAWproject", generate_dawproject, song_title, dawproject_path, audio_tracks, midi_tracks, daw_bpm)
+    if "rpp" in fmt_set:
+        _export_safely("REAPER (.rpp)", export_reaper_rpp, song_title, rpp_path, audio_tracks, midi_tracks, daw_bpm)
+    if "musicxml" in fmt_set and include_midi and os.path.exists(paths.main_mid):
         _export_safely("MusicXML", export_musicxml, song_title, musicxml_path, paths.main_mid, bpm, key_info)
 
     lyrics_txt_path = os.path.join(song_dir, "08_Lyrics.txt")

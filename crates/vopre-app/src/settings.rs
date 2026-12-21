@@ -523,7 +523,7 @@ impl JobOptions {
         if self.rpp {
             out.push(ExportFormat::Rpp);
         }
-        if self.musicxml {
+        if self.musicxml && self.effective_main_midi() {
             out.push(ExportFormat::Musicxml);
         }
         out

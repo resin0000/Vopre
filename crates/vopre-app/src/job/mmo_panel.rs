@@ -1,15 +1,17 @@
-//! MMO (Music Minus One) tab controls: separation tier, backing gain, output format,
+//! MMO (Music Minus One) tab controls: separation (auto tier or manual models), backing gain, output format,
 //! and output directory selection. Never saves Main Vocal or MIDI.
 
 use super::*;
 
 impl JobView {
     pub(super) fn render_mmo_panel(&self, cx: &mut Context<Self>) -> AnyElement {
+        // A processed song reuses its stems, so there is nothing to separate.
+        let separation = (self.source_kind != SourceKind::Song)
+            .then(|| self.render_separation(cx).into_any_element());
         let theme = cx.theme();
         let busy = self.is_busy();
         let o = &self.options;
         let muted = crate::theme::secondary_text(cx);
-        let tier = o.tier;
         let gain_text: SharedString = if o.mmo_backing_gain_db.abs() < 0.05 {
             "0 dB".into()
         } else {
@@ -18,42 +20,7 @@ impl JobView {
 
         v_flex()
             .gap_4()
-            .when(self.source_kind != SourceKind::Song, |el| {
-                el.child(
-                    v_flex()
-                        .gap_2()
-                        .child(section_title(t!("job.mmo.tier_title")))
-                        .child(
-                            ButtonGroup::new("mmo-tier")
-                                .small()
-                                .w_full()
-                                .disabled(busy)
-                                .children(Tier::ALL.into_iter().map(|t| {
-                                    let (id, label) = match t {
-                                        Tier::Fast => ("mmo-tier-fast", t!("job.tier.fast")),
-                                        Tier::Balanced => {
-                                            ("mmo-tier-balanced", t!("job.tier.balanced"))
-                                        }
-                                        Tier::Quality => {
-                                            ("mmo-tier-quality", t!("job.tier.quality"))
-                                        }
-                                    };
-                                    segment(id, label, t == tier).tooltip(tier_hint(t))
-                                }))
-                                .on_click(cx.listener(|this, picked: &Vec<usize>, _, cx| {
-                                    if let Some(tier) =
-                                        picked.first().and_then(|ix| Tier::ALL.get(*ix))
-                                    {
-                                        let tier = *tier;
-                                        this.update_options(cx, |o| {
-                                            o.method = SepMethod::Auto;
-                                            o.tier = tier;
-                                        });
-                                    }
-                                })),
-                        ),
-                )
-            })
+            .when_some(separation, |el, sep| el.child(sep))
             .child(
                 v_flex()
                     .gap_3()

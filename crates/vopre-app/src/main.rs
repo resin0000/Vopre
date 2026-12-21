@@ -115,12 +115,16 @@ fn main() {
 
         // No OS title bar: the shell draws its own (`component::TitleBar`), which keeps the
         // native window buttons' behavior (Snap Layouts on Windows, traffic lights on macOS).
+        // 1280×900 leaves room for the whole sidebar without scrolling; on a small screen
+        // (or one at a high DPI scale) it shrinks to 90% of the display, never below the minimum.
+        let mut initial = size(px(1280.), px(900.));
+        if let Some(display) = cx.primary_display() {
+            let screen = display.bounds().size;
+            initial.width = initial.width.min(screen.width * 0.9).max(px(920.));
+            initial.height = initial.height.min(screen.height * 0.9).max(px(640.));
+        }
         let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                None,
-                size(px(1180.), px(800.)),
-                cx,
-            ))),
+            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, initial, cx))),
             window_min_size: Some(size(px(920.), px(640.))),
             ..component::TitleBar::window_options()
         };

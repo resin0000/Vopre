@@ -83,6 +83,37 @@ class PolishFeaturesTest(unittest.TestCase):
         finally:
             song_cache.BASE_OUTPUT_DIR = orig_base
 
+    def test_projects_without_midi_hold_only_the_stems(self):
+        orig_base = song_cache.BASE_OUTPUT_DIR
+        song_cache.BASE_OUTPUT_DIR = self.tmp
+        try:
+            paths = song_cache.SongPaths("NoMidi")
+            os.makedirs(paths.song_dir, exist_ok=True)
+            for p in (paths.out_inst, paths.out_main, paths.out_backing):
+                sf.write(p, np.zeros((4410, 2), dtype=np.float32), 44100, subtype="PCM_16")
+            # A MIDI file left from an earlier run must not end up in the project.
+            pm = pretty_midi.PrettyMIDI(initial_tempo=120.0)
+            inst = pretty_midi.Instrument(program=0, name="Vocal")
+            inst.notes.append(pretty_midi.Note(80, 60, 0.0, 0.5))
+            pm.instruments.append(inst)
+            pm.write(paths.main_mid)
+
+            _, daw_path = pack_export.write_exports_and_info(
+                paths, "NoMidi", bpm=None, bpm_source="bpm.source.default",
+                key_info=None, pad_sec=0.0,
+                export_formats=["dawproject", "rpp", "musicxml"], backing_voices_used=None,
+                include_midi=False, project_bpm=98.0,
+            )
+            self.assertTrue(daw_path and os.path.exists(daw_path))
+            with open(os.path.join(paths.song_dir, "NoMidi.rpp"), encoding="utf-8") as f:
+                rpp = f.read()
+            self.assertIn("TEMPO 98.000", rpp)
+            self.assertEqual(rpp.count("<TRACK"), 3)
+            self.assertNotIn("HASDATA", rpp)
+            self.assertFalse(os.path.exists(os.path.join(paths.song_dir, "07_Score_Melody.musicxml")))
+        finally:
+            song_cache.BASE_OUTPUT_DIR = orig_base
+
     def test_flac_cache_roundtrip(self):
         orig_base, orig_cache = song_cache.BASE_OUTPUT_DIR, song_cache.SONG_CACHE_DIR
         song_cache.BASE_OUTPUT_DIR = self.tmp

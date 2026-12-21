@@ -486,10 +486,11 @@ impl JobView {
                     })),
             )
             .child(
+                // The score is written from the main-vocal MIDI.
                 Checkbox::new("export-musicxml")
                     .label(t!("job.export.musicxml").into_owned())
-                    .checked(o.musicxml)
-                    .disabled(busy)
+                    .checked(o.musicxml && o.effective_main_midi())
+                    .disabled(busy || !o.effective_main_midi())
                     .on_change(cx.listener(|this, v: &bool, _, cx| {
                         let v = *v;
                         this.update_options(cx, |o| o.musicxml = v);

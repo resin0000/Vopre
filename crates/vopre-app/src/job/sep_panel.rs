@@ -1,5 +1,6 @@
-//! Separation controls for the 3-stem tab (`Main + Backing + Inst`): Auto/Manual selector,
-//! tier picker, manual model rail & presets, and the model picker / preset dialogs.
+//! Separation controls shared by both tabs: Auto/Manual selector, tier picker, manual model
+//! rail & presets, and the model picker / preset dialogs. The MMO tab shows only the two
+//! separation steps (no de-reverb or transcription, which only serve MIDI).
 
 use super::*;
 
@@ -32,16 +33,18 @@ impl JobView {
             SepMethod::Auto => self.render_auto(cx),
             SepMethod::Manual => self.render_manual(cx),
         };
-        v_flex()
-            .gap_3()
-            .child(crate::theme::with_hint(
+        let title: AnyElement = if self.mode == JobMode::Mmo {
+            section_title(t!("job.mmo.tier_title")).into_any_element()
+        } else {
+            crate::theme::with_hint(
                 section_title(t!("job.sep.title")),
                 "sep-title-hint",
                 t!("job.sep.three_stems_hint"),
                 cx,
-            ))
-            .child(selector)
-            .child(body)
+            )
+            .into_any_element()
+        };
+        v_flex().gap_3().child(title).child(selector).child(body)
     }
 
     pub(super) fn render_auto(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -69,9 +72,10 @@ impl JobView {
     }
 
     pub(super) fn render_manual(&self, cx: &mut Context<Self>) -> AnyElement {
+        let midi_tab = self.mode == JobMode::Separate;
         let steps: &[SepStep] = if self.source_kind == SourceKind::Song {
             &[SepStep::Dereverb]
-        } else if self.options.effective_main_midi() {
+        } else if midi_tab && self.options.effective_main_midi() {
             &SepStep::ALL
         } else {
             &[SepStep::Vocals, SepStep::Karaoke]
@@ -85,7 +89,7 @@ impl JobView {
             .gap_3()
             .child(self.render_presets(cx))
             .child(v_flex().children(rows))
-            .when(self.options.effective_main_midi(), |el| {
+            .when(midi_tab && self.options.effective_main_midi(), |el| {
                 el.child(self.render_transcription(cx))
             })
             .into_any_element()

@@ -89,7 +89,11 @@ impl JobView {
                 v_flex()
                     .gap_2()
                     .child(
+                        // Same height as the link box and the song list, so switching the
+                        // source doesn't nudge everything below it.
                         h_flex()
+                            .h_8()
+                            .items_center()
                             .gap_2()
                             .child(
                                 crate::theme::full_text_on_hover(
@@ -185,6 +189,8 @@ impl JobView {
                         .into_any_element(),
                 };
                 h_flex()
+                    .min_h_8()
+                    .items_center()
                     .gap_2()
                     .child(div().flex_1().min_w_0().child(inner))
                     .child(

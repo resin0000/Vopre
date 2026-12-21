@@ -12,8 +12,8 @@ impl JobView {
             JobMode::Separate if self.source_kind == SourceKind::Song => t!("job.start_redo"),
             JobMode::Separate => t!("job.start"),
         };
-        let export_box = (self.mode == JobMode::Separate && self.options.any_midi())
-            .then(|| self.render_export_box(cx));
+        // Project files also work without MIDI (just the three stems), so the box stays.
+        let export_box = (self.mode == JobMode::Separate).then(|| self.render_export_box(cx));
         let storage_box =
             (self.source_kind != SourceKind::Song).then(|| self.render_storage_box(cx));
         let job_models = self.render_job_models(cx);
