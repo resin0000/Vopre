@@ -12,6 +12,6 @@ ctrlc = "3.5.4"
 env_logger = "0.11.13"
 flume = "0.12.0"
 log = "0.4.35"
-vopre-env = { version = "0.1.0", path = "../vopre-env" }
-vopre-protocol = { version = "0.1.0", path = "../vopre-protocol" }
-vopre-sidecar = { version = "0.1.0", path = "../vopre-sidecar" }
+vopre-env = { version = "1.0.0", path = "../vopre-env" }
+vopre-protocol = { version = "1.0.0", path = "../vopre-protocol" }
+vopre-sidecar = { version = "1.0.0", path = "../vopre-sidecar" }

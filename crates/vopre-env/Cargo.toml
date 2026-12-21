@@ -16,8 +16,8 @@ tar = "0.4.47"
 thiserror = "2.0.21"
 toml = "1.2.3"
 ureq = "3.6.0"
-vopre-protocol = { version = "0.1.0", path = "../vopre-protocol" }
-vopre-sidecar = { version = "0.1.0", path = "../vopre-sidecar" }
+vopre-protocol = { version = "1.0.0", path = "../vopre-protocol" }
+vopre-sidecar = { version = "1.0.0", path = "../vopre-sidecar" }
 # Only deflate is needed for the uv and FFmpeg zips (and avoids C codecs like zstd/bzip2).
 zip = { version = "9.10.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 

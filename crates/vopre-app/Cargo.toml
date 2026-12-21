@@ -21,9 +21,9 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sys-locale = "0.3.2"
 toml = "0.9"
-vopre-env = { version = "0.1.0", path = "../vopre-env" }
-vopre-protocol = { version = "0.1.0", path = "../vopre-protocol" }
-vopre-sidecar = { version = "0.1.0", path = "../vopre-sidecar" }
+vopre-env = { version = "1.0.0", path = "../vopre-env" }
+vopre-protocol = { version = "1.0.0", path = "../vopre-protocol" }
+vopre-sidecar = { version = "1.0.0", path = "../vopre-sidecar" }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Media_Audio"] }

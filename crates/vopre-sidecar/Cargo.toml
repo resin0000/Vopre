@@ -10,7 +10,7 @@ flume = "0.12.0"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 thiserror = "2.0.21"
-vopre-protocol = { version = "0.1.0", path = "../vopre-protocol" }
+vopre-protocol = { version = "1.0.0", path = "../vopre-protocol" }
 
 [target."cfg(windows)".dependencies]
 windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_Security"] }
