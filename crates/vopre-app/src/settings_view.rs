@@ -1,7 +1,6 @@
 //! Dedicated Settings tab: language, theme, completion sound, data folder & cache cleanup,
 //! GPU duty limit, installed model deletion, updates, contact, and license information.
 
-use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -21,12 +20,17 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rust_i18n::t;
+use vopre_core::installed::InstalledModels;
+use vopre_core::storage;
+use vopre_core::update::{self, UpdateState};
 use vopre_env::ReleaseUpdate;
-use vopre_protocol::{Language, ModelCatalog, SepMode, SepStep};
+use vopre_protocol::Language;
 
 use crate::activity::Activity;
-use crate::cache_prune::{self, CACHE_LIMIT_CHOICES_MB, dir_size};
+use crate::cache_prune::{self, CACHE_LIMIT_CHOICES_MB};
 use crate::engine::Engine;
+use crate::job::role_label;
+use crate::models::preset_label;
 use crate::settings::{
     DEFAULT_UI_SCALE_PCT, MAX_GPU_LIMIT_PCT, MAX_UI_SCALE_PCT, MIN_GPU_LIMIT_PCT, MIN_UI_SCALE_PCT,
     ThemeChoice, UI_SCALE_STEP_PCT,
@@ -49,16 +53,6 @@ pub enum SettingsEvent {
     CacheCleared,
 }
 
-#[derive(Clone)]
-struct InstalledModule {
-    id: String,
-    name: SharedString,
-    arch: SharedString,
-    stage: SharedString,
-    preset: Option<SharedString>,
-    bytes: u64,
-}
-
 pub struct SettingsView {
     engine: Arc<Engine>,
     activity: Entity<Activity>,
@@ -70,21 +64,16 @@ pub struct SettingsView {
     gpu_limit_pct: u32,
     gpu_limit: Entity<SliderState>,
     default_output_dir: Option<PathBuf>,
-    update: Option<ReleaseUpdate>,
-    checking_update: bool,
-    update_checked_none: bool,
-    /// Download progress (0–100) while an update is being installed.
-    installing_update: Option<u8>,
-    update_error: Option<SharedString>,
+    update: UpdateState,
+    /// Why installing the update failed, in the language it failed in.
+    update_error: SharedString,
     _install_task: Option<Task<()>>,
     cache_bytes: Option<u64>,
     clearing_cache: bool,
     cache_limit_mb: u32,
     /// Last seen `Activity::is_job_busy`, to clean up once a job ends.
     was_job_busy: bool,
-    installed_modules: Vec<InstalledModule>,
-    pending_delete_id: Option<String>,
-    deleting_id: Option<String>,
+    installed: InstalledModels,
     models_revision: u64,
     _cache_task: Option<Task<()>>,
     _delete_task: Option<Task<()>>,
@@ -178,19 +167,14 @@ impl SettingsView {
             gpu_limit_pct,
             gpu_limit,
             default_output_dir,
-            update,
-            checking_update: false,
-            update_checked_none: false,
-            installing_update: None,
-            update_error: None,
+            update: UpdateState::new(update),
+            update_error: SharedString::default(),
             _install_task: None,
             cache_bytes: None,
             clearing_cache: false,
             cache_limit_mb,
             was_job_busy: false,
-            installed_modules: Vec::new(),
-            pending_delete_id: None,
-            deleting_id: None,
+            installed: InstalledModels::default(),
             models_revision,
             _cache_task: None,
             _delete_task: None,
@@ -214,21 +198,7 @@ impl SettingsView {
         self._cache_task = Some(cx.spawn(async move |this, cx| {
             let (removed, remaining) = cx
                 .background_executor()
-                .spawn(async move {
-                    let dirs = cache_dirs(&data);
-                    if startup {
-                        clear_dir(&dirs.tmp);
-                    }
-                    let removed = if limit_mb == 0 {
-                        0
-                    } else {
-                        cache_prune::prune_song_cache(
-                            &dirs.song_cache,
-                            cache_prune::limit_bytes(limit_mb),
-                        )
-                    };
-                    (removed, measure_cache_bytes(&dirs))
-                })
+                .spawn(async move { storage::auto_clean(&data, limit_mb, startup) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.clearing_cache = false;
@@ -258,7 +228,6 @@ impl SettingsView {
         let clamped = sync
             .gpu_limit_pct
             .clamp(MIN_GPU_LIMIT_PCT, MAX_GPU_LIMIT_PCT);
-        let lang_changed = self.language != sync.language;
         self.language = sync.language;
         self.theme = sync.theme;
         self.sound = sync.sound;
@@ -270,10 +239,7 @@ impl SettingsView {
                 .update(cx, |s, cx| s.set_value(clamped as f32, window, cx));
         }
         if sync.update.is_some() {
-            self.update = sync.update;
-        }
-        if lang_changed {
-            self.refresh_installed_modules();
+            self.update.available = sync.update;
         }
         cx.notify();
     }
@@ -283,7 +249,7 @@ impl SettingsView {
         self._cache_task = Some(cx.spawn(async move |this, cx| {
             let bytes = cx
                 .background_executor()
-                .spawn(async move { measure_cache_bytes(&cache_dirs(&data)) })
+                .spawn(async move { storage::cache_bytes(&data) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.cache_bytes = Some(bytes);
@@ -293,34 +259,8 @@ impl SettingsView {
     }
 
     fn refresh_installed_modules(&mut self) {
-        let catalog = &self.engine.catalog;
-        let all: Vec<&str> = catalog.models.keys().map(String::as_str).collect();
-        let missing: HashSet<String> = self.engine.missing(&all).into_iter().collect();
-        let known: BTreeMap<String, u64> =
-            vopre_env::known_sizes(self.engine.data(), catalog, &all);
-
-        let mut list: Vec<InstalledModule> = catalog
-            .models
-            .iter()
-            .filter(|(id, _)| !missing.contains(id.as_str()))
-            .map(|(id, spec)| {
-                let bytes = known
-                    .get(id.as_str())
-                    .copied()
-                    .unwrap_or(u64::from(spec.size_mb) * 1024 * 1024);
-                let (arch, stage, preset) = describe_module(catalog, id);
-                InstalledModule {
-                    id: id.clone(),
-                    name: catalog.display_name(id).to_string().into(),
-                    arch,
-                    stage,
-                    preset,
-                    bytes,
-                }
-            })
-            .collect();
-        list.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.name.cmp(&b.name)));
-        self.installed_modules = list;
+        self.installed
+            .refresh(self.engine.data(), &self.engine.catalog);
     }
 
     fn choose_default_output_dir(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -374,11 +314,7 @@ impl SettingsView {
         self._cache_task = Some(cx.spawn(async move |this, cx| {
             let remaining = cx
                 .background_executor()
-                .spawn(async move {
-                    let dirs = cache_dirs(&data);
-                    remove_cache_dirs(&dirs);
-                    measure_cache_bytes(&dirs)
-                })
+                .spawn(async move { storage::clear_cache(&data) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.clearing_cache = false;
@@ -392,17 +328,16 @@ impl SettingsView {
 
     fn request_delete_module(&mut self, id: String, cx: &mut Context<Self>) {
         let activity = self.activity.read(cx);
-        if activity.is_job_busy() || activity.is_library_busy() || self.deleting_id.is_some() {
+        let busy = activity.is_job_busy() || activity.is_library_busy();
+        if !self.installed.request_delete(id, busy) {
             return;
         }
-        self.pending_delete_id = Some(id);
         cx.notify();
         cx.refresh_windows();
     }
 
     fn delete_module(&mut self, id: String, cx: &mut Context<Self>) {
-        self.pending_delete_id = None;
-        self.deleting_id = Some(id.clone());
+        self.installed.begin_delete(id.clone());
         self.activity
             .update(cx, |a, cx| a.set_library_busy(true, cx));
         let data = self.engine.data().clone();
@@ -413,7 +348,7 @@ impl SettingsView {
                 .spawn(async move { vopre_env::delete_model(&data, &catalog, &id) })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                this.deleting_id = None;
+                this.installed.deleting = None;
                 if let Err(err) = res {
                     log::warn!("delete model failed: {err}");
                 }
@@ -431,23 +366,16 @@ impl SettingsView {
     }
 
     fn check_updates(&mut self, cx: &mut Context<Self>) {
-        if self.checking_update {
+        if !self.update.begin_check() {
             return;
         }
-        self.checking_update = true;
-        self.update_checked_none = false;
         self._update_task = Some(cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
                 .spawn(async move { vopre_env::check_latest_release() })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                this.checking_update = false;
-                if res.is_some() {
-                    this.update = res;
-                } else {
-                    this.update_checked_none = true;
-                }
+                this.update.finish_check(res);
                 cx.notify();
             });
         }));
@@ -457,47 +385,35 @@ impl SettingsView {
     /// Download the new version, swap it in and restart. Falls back to showing the error (and
     /// the release page button) when anything fails, e.g. the app folder isn't writable.
     fn install_update(&mut self, cx: &mut Context<Self>) {
-        let Some(asset) = self.update.as_ref().and_then(|u| u.installer.clone()) else {
+        let job_busy = self.activity.read(cx).is_job_busy();
+        let Some(asset) = self.update.begin_install(job_busy) else {
             return;
         };
-        if self.installing_update.is_some() || self.activity.read(cx).is_job_busy() {
-            return;
-        }
-        self.installing_update = Some(0);
-        self.update_error = None;
         self._install_task = Some(crate::work::run_with_progress(
             cx,
             move |report: &mut dyn FnMut(vopre_env::Progress)| {
-                let cancel = vopre_env::CancelToken::new();
-                let new_exe = vopre_env::download_update(&asset, &cancel, report)?;
-                vopre_env::apply_update(&new_exe).map_err(vopre_env::Error::from)
+                update::download_and_apply(&asset, report)
             },
             |this: &mut Self, batch: Vec<vopre_env::Progress>, cx| {
-                for p in batch {
-                    if let vopre_env::Progress::Download { done, total, .. } = p
-                        && total > 0
-                    {
-                        this.installing_update = Some((done.min(total) * 100 / total) as u8);
-                    }
-                }
+                this.update.on_install_progress(batch);
                 cx.notify();
             },
             |this: &mut Self, result, cx| {
-                this.installing_update = None;
-                match result.and_then(|exe| {
+                let restarted = result.and_then(|exe| {
                     std::process::Command::new(&exe)
                         .args(std::env::args_os().skip(1))
                         .spawn()
                         .map_err(vopre_env::Error::from)
-                }) {
+                });
+                this.update.finish_install(restarted.is_ok());
+                match restarted {
                     Ok(_) => cx.quit(),
                     Err(err) => {
                         log::warn!("update failed: {err}");
-                        this.update_error = Some(
+                        this.update_error =
                             t!("settings_tab.about.update_failed", error = err.to_string())
                                 .into_owned()
-                                .into(),
-                        );
+                                .into();
                         cx.notify();
                     }
                 }
@@ -959,8 +875,8 @@ impl SettingsView {
 
     fn render_modules_card(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
-        let total_bytes: u64 = self.installed_modules.iter().map(|m| m.bytes).sum();
-        let count = self.installed_modules.len();
+        let total_bytes = self.installed.total_bytes();
+        let count = self.installed.modules.len();
         let header_right: SharedString = t!(
             "settings_tab.modules.summary",
             count = count,
@@ -996,7 +912,7 @@ impl SettingsView {
                     .child(
                         h_flex()
                             .gap_2()
-                            .when(!self.installed_modules.is_empty(), |el| {
+                            .when(!self.installed.modules.is_empty(), |el| {
                                 el.child(
                                     Button::new("settings-manage-modules")
                                         .small()
@@ -1019,7 +935,7 @@ impl SettingsView {
                             ),
                     ),
             )
-            .when(self.installed_modules.is_empty(), |el| {
+            .when(self.installed.modules.is_empty(), |el| {
                 el.child(
                     Label::new(t!("settings_tab.modules.empty"))
                         .text_xs()
@@ -1030,7 +946,7 @@ impl SettingsView {
     }
 
     fn open_modules_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.pending_delete_id = None;
+        self.installed.pending_delete = None;
         self.refresh_installed_modules();
         let view = cx.entity().downgrade();
         window.open_dialog(cx, move |dialog, window, cx| {
@@ -1038,11 +954,11 @@ impl SettingsView {
                 return dialog;
             };
             let this = entity.read(cx);
-            let count = this.installed_modules.len();
-            let total_bytes: u64 = this.installed_modules.iter().map(|m| m.bytes).sum();
+            let count = this.installed.modules.len();
+            let total_bytes = this.installed.total_bytes();
             let busy = this.activity.read(cx).is_job_busy()
                 || this.activity.read(cx).is_library_busy()
-                || this.deleting_id.is_some();
+                || this.installed.deleting.is_some();
             let title: SharedString = t!("settings_tab.modules.modal_title", count = count)
                 .into_owned()
                 .into();
@@ -1110,18 +1026,23 @@ impl SettingsView {
                 .child(div().w(rems(9.0)).flex_none());
 
             let rows = this
-                .installed_modules
+                .installed
+                .modules
                 .iter()
                 .enumerate()
                 .map(|(ix, item)| {
                     let id = item.id.clone();
-                    let name = item.name.clone();
-                    let arch = item.arch.clone();
-                    let stage = item.stage.clone();
-                    let preset = item.preset.clone();
+                    let name = SharedString::from(item.name.clone());
+                    let arch = SharedString::from(item.arch.clone());
+                    let stage = match item.role {
+                        Some(role) => role_label(role),
+                        None => t!("models.step.other").into_owned().into(),
+                    };
+                    let preset = item.preset.map(preset_label);
                     let bytes = item.bytes;
-                    let deleting = this.deleting_id.as_deref() == Some(id.as_str());
-                    let pending_confirm = this.pending_delete_id.as_deref() == Some(id.as_str());
+                    let deleting = this.installed.deleting.as_deref() == Some(id.as_str());
+                    let pending_confirm =
+                        this.installed.pending_delete.as_deref() == Some(id.as_str());
                     let entity_del = entity.clone();
                     let entity_req = entity.clone();
                     let entity_cancel = entity.clone();
@@ -1217,7 +1138,7 @@ impl SettingsView {
                                                 .label(t!("common.cancel"))
                                                 .on_click(move |_, _, cx| {
                                                     entity_cancel.update(cx, |s, cx| {
-                                                        s.pending_delete_id = None;
+                                                        s.installed.pending_delete = None;
                                                         cx.notify();
                                                         cx.refresh_windows();
                                                     });
@@ -1245,7 +1166,7 @@ impl SettingsView {
                 })
                 .collect::<Vec<_>>();
 
-            let list_body = if this.installed_modules.is_empty() {
+            let list_body = if this.installed.modules.is_empty() {
                 div()
                     .p_5()
                     .child(
@@ -1296,16 +1217,16 @@ impl SettingsView {
             .map(Path::to_path_buf)
             .unwrap_or_else(|| self.engine.data().logs());
         let job_busy = self.activity.read(cx).is_job_busy();
-        let update_hint: SharedString = match (&self.update_error, self.installing_update) {
-            (_, Some(pct)) => t!("settings_tab.about.installing", percent = pct)
+        let update_hint: SharedString = match (self.update.installing, self.update.install_failed) {
+            (Some(pct), _) => t!("settings_tab.about.installing", percent = pct)
                 .into_owned()
                 .into(),
-            (Some(err), None) => err.clone(),
-            (None, None) => match &self.update {
+            (None, true) => self.update_error.clone(),
+            (None, false) => match &self.update.available {
                 Some(rel) => t!("app.update_available", version = &rel.version)
                     .into_owned()
                     .into(),
-                None if self.update_checked_none => t!(
+                None if self.update.up_to_date => t!(
                     "settings_tab.about.up_to_date",
                     version = env!("CARGO_PKG_VERSION")
                 )
@@ -1319,8 +1240,7 @@ impl SettingsView {
                 .into(),
             },
         };
-        let can_install = self.update.as_ref().is_some_and(|u| u.installer.is_some())
-            && self.update_error.is_none();
+        let can_install = self.update.can_install();
 
         self.card(t!("settings_tab.about.title").into_owned().into(), cx)
             .child(
@@ -1344,8 +1264,8 @@ impl SettingsView {
                                         .primary()
                                         .icon(IconName::ArrowDown)
                                         .label(t!("settings_tab.about.install_update"))
-                                        .loading(self.installing_update.is_some())
-                                        .disabled(job_busy || self.installing_update.is_some())
+                                        .loading(self.update.installing.is_some())
+                                        .disabled(job_busy || self.update.installing.is_some())
                                         .tooltip(if job_busy {
                                             t!("settings_tab.about.install_busy")
                                         } else {
@@ -1356,25 +1276,28 @@ impl SettingsView {
                                         ),
                                 )
                             })
-                            .when_some(self.update.clone().filter(|_| !can_install), |el, rel| {
-                                el.child(
-                                    Button::new("settings-download-update")
-                                        .small()
-                                        .primary()
-                                        .icon(IconName::ArrowDown)
-                                        .label(t!("settings_tab.about.download_update"))
-                                        .on_click(move |_, _, _| {
-                                            let _ = open::that(&rel.url);
-                                        }),
-                                )
-                            })
+                            .when_some(
+                                self.update.available.clone().filter(|_| !can_install),
+                                |el, rel| {
+                                    el.child(
+                                        Button::new("settings-download-update")
+                                            .small()
+                                            .primary()
+                                            .icon(IconName::ArrowDown)
+                                            .label(t!("settings_tab.about.download_update"))
+                                            .on_click(move |_, _, _| {
+                                                let _ = open::that(&rel.url);
+                                            }),
+                                    )
+                                },
+                            )
                             .child(
                                 Button::new("settings-check-update")
                                     .small()
                                     .outline()
                                     .icon(IconName::RefreshCw)
                                     .label(t!("settings_tab.about.check_update"))
-                                    .loading(self.checking_update)
+                                    .loading(self.update.checking)
                                     .on_click(cx.listener(|this, _, _, cx| this.check_updates(cx))),
                             ),
                     ),
@@ -1482,223 +1405,5 @@ impl Render for SettingsView {
                         .child(self.render_about_card(cx)),
                 ),
             )
-    }
-}
-
-fn describe_module(
-    catalog: &ModelCatalog,
-    id: &str,
-) -> (SharedString, SharedString, Option<SharedString>) {
-    let preset_tag = |mode: SepMode| -> SharedString {
-        match mode {
-            SepMode::Quality => t!("models.preset.quality"),
-            SepMode::Balanced => t!("models.preset.balanced"),
-            _ => t!("models.preset.fast"),
-        }
-        .into_owned()
-        .into()
-    };
-
-    if let Some(sep) = catalog.separators.get(id) {
-        let arch: SharedString = if sep.arch.trim().is_empty() {
-            "AI".into()
-        } else {
-            sep.arch.clone().into()
-        };
-        let stage: SharedString = match sep.steps.first() {
-            Some(SepStep::Vocals) => t!("job.models.role.vocals"),
-            Some(SepStep::Karaoke) => t!("job.models.role.karaoke"),
-            Some(SepStep::Dereverb) => t!("job.models.role.dereverb"),
-            None => t!("models.step.other"),
-        }
-        .into_owned()
-        .into();
-        let preset = [SepMode::Quality, SepMode::Balanced, SepMode::Fast]
-            .into_iter()
-            .find(|m| {
-                catalog
-                    .sep_modes
-                    .get(m.as_str())
-                    .is_some_and(|ids| ids.iter().any(|x| x == id))
-                    || catalog
-                        .dereverb_tiers
-                        .get(m.as_str())
-                        .is_some_and(|tier| tier.values().any(|x| x == id))
-            })
-            .map(preset_tag);
-        return (arch, stage, preset);
-    }
-
-    if id.starts_with("game:") {
-        let preset = match id {
-            "game:large" => Some(preset_tag(SepMode::Quality)),
-            "game:medium" => Some(preset_tag(SepMode::Balanced)),
-            "game:small" => Some(preset_tag(SepMode::Fast)),
-            _ => None,
-        };
-        return (
-            "ONNX".into(),
-            t!("job.models.role.transcription").into_owned().into(),
-            preset,
-        );
-    }
-
-    match id {
-        "audio-separator:lists" => (
-            "Catalog".into(),
-            t!("job.models.role.lists").into_owned().into(),
-            None,
-        ),
-        "beat_this" => (
-            "PyTorch".into(),
-            t!("job.models.role.beat").into_owned().into(),
-            None,
-        ),
-        "dettato" => (
-            "PyTorch".into(),
-            t!("job.models.role.harmony").into_owned().into(),
-            None,
-        ),
-        "lyric:tifa" => (
-            "PyTorch / ONNX".into(),
-            t!("job.models.role.lyric_align").into_owned().into(),
-            None,
-        ),
-        "lyric:pinyin_asr" | "lyric:romaji_asr" => (
-            "ONNX".into(),
-            t!("job.models.role.lyric_asr").into_owned().into(),
-            None,
-        ),
-        "lyric:kashi_g2p" => (
-            "ONNX".into(),
-            t!("job.models.role.lyric_g2p").into_owned().into(),
-            None,
-        ),
-        _ => (
-            "AI".into(),
-            t!("job.models.role.shared").into_owned().into(),
-            None,
-        ),
-    }
-}
-
-/// What "clear cache" covers: the per-song caches (always in the data folder), leftovers of
-/// interrupted jobs, and old-layout `.cache` folders still sitting in the default song folder
-/// (the sidecar moves those into the song cache when it next touches the song).
-struct CacheDirs {
-    song_cache: PathBuf,
-    tmp: PathBuf,
-    legacy_songs: PathBuf,
-}
-
-fn cache_dirs(data: &vopre_env::DataDir) -> CacheDirs {
-    CacheDirs {
-        song_cache: data.song_cache(),
-        tmp: data.tmp(),
-        legacy_songs: data.songs(),
-    }
-}
-
-fn legacy_song_caches(songs_dir: &Path) -> impl Iterator<Item = PathBuf> {
-    std::fs::read_dir(songs_dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|entry| entry.path().join(".cache"))
-        .filter(|cache| cache.is_dir())
-}
-
-fn measure_cache_bytes(dirs: &CacheDirs) -> u64 {
-    legacy_song_caches(&dirs.legacy_songs)
-        .map(|cache| dir_size(&cache))
-        .fold(
-            dir_size(&dirs.song_cache).saturating_add(dir_size(&dirs.tmp)),
-            u64::saturating_add,
-        )
-}
-
-/// Empty a folder but keep it (the sidecar expects it to exist).
-fn clear_dir(dir: &Path) {
-    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-        let p = entry.path();
-        if p.is_dir() {
-            let _ = std::fs::remove_dir_all(p);
-        } else {
-            let _ = std::fs::remove_file(p);
-        }
-    }
-}
-
-fn remove_cache_dirs(dirs: &CacheDirs) {
-    clear_dir(&dirs.tmp);
-    clear_dir(&dirs.song_cache);
-    for cache in legacy_song_caches(&dirs.legacy_songs) {
-        let _ = std::fs::remove_dir_all(cache);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{CacheDirs, measure_cache_bytes, remove_cache_dirs};
-
-    #[test]
-    fn cache_measure_and_cleanup_preserve_song_exports() {
-        let root =
-            std::env::temp_dir().join(format!("vopre-settings-cache-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        let dirs = CacheDirs {
-            song_cache: root.join("cache").join("songs"),
-            tmp: root.join("tmp"),
-            legacy_songs: root.join("songs"),
-        };
-        let song_cache = dirs.song_cache.join("demo");
-        let legacy_cache = dirs.legacy_songs.join("old").join(".cache");
-        std::fs::create_dir_all(&song_cache).unwrap();
-        std::fs::create_dir_all(&legacy_cache).unwrap();
-        std::fs::create_dir_all(&dirs.tmp).unwrap();
-
-        let export_file = dirs.legacy_songs.join("old").join("01_Instrumental.wav");
-        std::fs::write(&export_file, vec![1u8; 10]).unwrap();
-        std::fs::write(song_cache.join("stem.flac"), vec![2u8; 25]).unwrap();
-        std::fs::write(legacy_cache.join("meta.json"), vec![4u8; 5]).unwrap();
-        std::fs::write(dirs.tmp.join("partial.bin"), vec![3u8; 15]).unwrap();
-
-        assert_eq!(measure_cache_bytes(&dirs), 45);
-        remove_cache_dirs(&dirs);
-        assert_eq!(measure_cache_bytes(&dirs), 0);
-        assert!(export_file.is_file());
-        assert!(!song_cache.exists());
-        assert!(!legacy_cache.exists());
-        assert!(dirs.song_cache.is_dir() && dirs.tmp.is_dir());
-
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn describe_module_maps_arch_stage_and_preset() {
-        let catalog: vopre_protocol::ModelCatalog = serde_json::from_value(serde_json::json!({
-            "sep_modes": {"quality": ["v.ckpt", "k.ckpt"]},
-            "dereverb_tiers": {"quality": {"heavy": "d.ckpt"}},
-            "game_sizes": {"large": ["game:large"]},
-            "shared": ["dettato", "beat_this"],
-            "models": {},
-            "separators": {
-                "v.ckpt": {"name": "V", "arch": "MDXC", "stems": ["vocals"], "sdr": {}, "steps": ["vocals"]},
-                "d.ckpt": {"name": "D", "arch": "MDXC", "stems": [], "sdr": {}, "steps": ["dereverb"]}
-            }
-        }))
-        .unwrap();
-
-        let (arch, _, preset) = super::describe_module(&catalog, "v.ckpt");
-        assert_eq!(arch.as_ref(), "MDXC");
-        assert!(preset.is_some());
-
-        let (game_arch, _, game_preset) = super::describe_module(&catalog, "game:large");
-        assert_eq!(game_arch.as_ref(), "ONNX");
-        assert!(game_preset.is_some());
-
-        let (dett_arch, _, dett_preset) = super::describe_module(&catalog, "dettato");
-        assert_eq!(dett_arch.as_ref(), "PyTorch");
-        assert!(dett_preset.is_none());
     }
 }
