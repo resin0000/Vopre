@@ -9,5 +9,6 @@ pub mod job_steps;
 pub mod library;
 pub mod model_query;
 pub mod settings;
+pub mod setup;
 pub mod stages;
 pub mod units;
