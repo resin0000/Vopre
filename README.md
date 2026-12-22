@@ -114,47 +114,57 @@ Getting the instrumental, backing-vocal stems and MIDI of a song used to look li
 
 ## Under the Hood
 
-<details>
-<summary>See what Vopre takes care of behind the scenes</summary>
+The interface is simple on purpose; behind it is a fair amount of design aimed at being reliable, frugal and clean:
 
-### 🎯 Built for covers and vocal practice
-- **One song, three uses**: a single separation gives you an MMO track for practice, stems and MIDI for working out harmonies, and a DAW project that opens ready to go.
-- **Vocals first**: MIDI is made for the lead and backing vocals only, and backing vocals can be split into separate voices, one track each.
-- **Aligned on arrival**: every stem and MIDI file shares one timeline with the same lead-in, so the first downbeat lands on a bar line; drop them into any DAW at `0:00` and they're on the grid.
-- **Official instrumental assist**: when you have the official instrumental, Vopre isolates the vocals by phase cancellation, lets AI clean up what's left, and keeps the original instrumental at full quality.
+### 🧩 Architecture: native UI × Python AI engine
+- **The right language for each job**: the interface is written in **Rust + [GPUI](https://www.gpui.rs/)**, so it runs natively, starts fast and stays light. AI work stays in the Python ecosystem (PyTorch, audio-separator and friends) and runs in a separate **sidecar** process.
+- **A versioned protocol**: the two talk **JSON-RPC** over stdio. The protocol carries a version number and defines progress, cancellation and errors (see [docs/SIDECAR_PROTOCOL.md](docs/SIDECAR_PROTOCOL.md)).
+- **No leftover processes**: on Windows the sidecar runs inside a **Job Object**, so when the app exits the system closes the engine and everything it started. No zombie process keeps using the GPU.
+- **Mutually exclusive work**: processing and the model library share one activity state. Models can't be deleted or downloaded while a song is processing, and processing can't start while models are downloading.
 
-### 🔒 Offline, clean, and out of your way
-- **Runs entirely on your computer**: your audio is never uploaded. Once models are downloaded, separation and transcription work offline (YouTube links aside).
-- **One folder, nothing scattered**: the Python runtime, AI models, cache and settings all live in the folder you choose. Nothing is written to the registry and your own Python installs are untouched. Delete the folder and Vopre is gone.
-- **Portable**: the folder can be recorded as a relative path, so the app and its folder can move together to another drive or a USB stick.
-- **A single executable**: just `vopre.exe`, no installer. The first launch walks you through language and folder; the rest installs itself.
+### 📦 Embedded engine with two fingerprints
+- **The engine ships inside the executable**: the sidecar's Python source is embedded in `vopre.exe` at build time and unpacked into the data folder on first run; there is no separate code download.
+- **Code and dependencies are fingerprinted separately**:
+  - `SOURCE_HASH` covers only the code and decides which sidecar copy to unpack;
+  - `DEPS_HASH` covers only `pyproject.toml` and `uv.lock` and names the Python environment.
 
-### ⚡ Saves time and disk space
-- **Models on demand**: first-run setup downloads only the separation models; MIDI, lyrics and de-reverb models arrive the first time you use them.
-- **No need to redo a song**: stem caches are identified by source, not by title, so changing the output folder or redoing only the MIDI reuses the existing stems. Different songs with the same title are numbered automatically and never overwrite each other.
-- **Lossless, compact cache**: cached stems are stored as 24-bit FLAC, about half the size of WAV with no loss in quality.
-- **Automatic cleanup**: when the song cache grows past its limit (200 MB by default), the songs used longest ago are removed; Python environments from older versions are removed after an update.
-- **Updates without reinstalling**: code and dependencies are tracked separately, so most updates are ready in seconds; the Python environment is rebuilt only when its packages actually change.
+  So an update that only changes code is **ready in seconds**; the multi-GB PyTorch environment is rebuilt only when dependencies actually change.
+- **Reproducible environments**: [uv](https://github.com/astral-sh/uv) installs from `uv.lock` (`--frozen`), so every computer gets exactly the same package versions. The release script refuses to publish when `uv.lock` and `pyproject.toml` are out of sync, so users never rebuild their environment for nothing.
 
-### 🛡️ Dependable
-- **Downloads survive interruptions**: every download goes to a temporary file, resumes where it left off, and is checked for size and SHA-256 before it's used.
-- **No half-written files**: settings, engine files and updates are written in full first and swapped in at once, so a crash or power cut never leaves a broken file behind.
-- **Safe one-click updates**: press "Update and restart" in Settings; the download is verified before it replaces the app, and the original is put back if the swap fails.
-- **Safe cancel**: cancel any time; Vopre stops after the current step and keeps the stems it has finished.
-- **No conflicts**: models in use can't be deleted while a song is processing, and processing doesn't start while models are downloading.
+### 🔒 One folder, nothing leaks out
+- **Everything in one place**: through `UV_CACHE_DIR`, `UV_PYTHON_INSTALL_DIR`, `UV_NO_CONFIG` and friends, the Python runtime, package cache, virtual environments, models, song cache and settings all live in the folder the user chooses. Nothing is written to the Windows registry (PEP 514), and the user's own uv/Python configuration has no effect.
+- **A portable pointer**: the folder's location is stored in `vopre.toml` next to the executable (or in `~/.vopre/vopre.toml`); a folder inside the app's own directory is stored as a relative path, so the whole bundle can be moved.
+- **Hard links save space**: uv builds environments by hard-linking from its cache, so several environments share the same files instead of duplicating them.
 
-### 🌏 Thoughtful localisation
-- **Five UI languages**: English, 繁體中文, 简体中文, 日本語, 한국어, with automated tests making sure every text is translated in every language.
-- **The right glyphs**: the UI font follows the UI language (for example Yu Gothic UI for Japanese), so Windows doesn't draw Japanese kanji with Chinese glyph shapes.
-- **Lyrics in Japanese and Chinese**: lyrics can be aligned into the MIDI, with optional romaji or pinyin.
+### 🎵 Song cache identity
+- **By source, not by title**: each song is identified by a source ID. Different songs with the same title become "Title_2", "Title_3"… and never overwrite each other.
+- **Cache separate from output**: the cache always lives in `cache/songs/` inside the data folder and is shared wherever you export, so changing the output folder, redoing only the MIDI or making an MMO track all reuse it.
+- **A marker in every output folder**: a tiny `.vopre.json` stays in each output folder. Even after the cache is cleared, Vopre knows the stems there are finished files that already have their lead-in, so redoing the MIDI never pads them twice, and folders Vopre didn't create are never overwritten.
+- **Lossless and compact**: cached stems are 24-bit FLAC, about half the size of WAV; caches in older layouts are moved to the new location when they are next used.
 
-### 🧩 Architecture
-- **Native UI × Python AI engine**: the interface is written in Rust with GPUI, so it starts fast and stays light; AI work runs in a separate Python engine (the sidecar), and the two talk over a versioned JSON-RPC protocol.
-- **Engine built in**: the Python engine's code is embedded in the executable, and [uv](https://github.com/astral-sh/uv) installs exactly the locked package versions, so every computer gets the same environment.
-- **Hardware acceleration**: NVIDIA CUDA on Windows and Apple MPS on macOS, with an adjustable GPU load limit so your computer stays usable.
-- **No leftover processes**: when the app closes, the Python engine and everything it started close with it; nothing keeps using your GPU in the background.
+### ⏱️ One timeline for every output
+- **Raw and finished stems kept apart**: the cache keeps the unpadded raw stems to recompute from; the stems, MIDI and DAW projects you receive all get the same lead-in, so the first downbeat lands on a bar line.
+- **Consistent across DAWs**: everything shares one timeline, whether you open the exported `.dawproject`/`.rpp` or drag the files into Logic, Ableton or FL Studio; line them up at `0:00` and they're on the grid.
 
-</details>
+### 🛡️ Nothing half-written ever looks finished
+- **Downloads**: written to `.partial` first, resumed with HTTP Range requests, and renamed into place only after the size and SHA-256 match. Cancelling deletes the partial file; a network error keeps it for resuming.
+- **Settings**: written to a temporary file and swapped in with an atomic rename.
+- **Sidecar source**: unpacked into a scratch folder, marked `.complete`, then renamed into place as a whole.
+- **One-click updates**: Windows can't overwrite a running executable but can rename it. The new version is downloaded to `vopre.update.exe` and checked against its SHA-256; the running app is renamed to `vopre.old.exe`, the new one takes its place, and the app restarts. If the second step fails the original is put back. Leftovers are removed in the background on the next start.
+
+### 🧹 A folder that tidies itself
+- **Least-recently-used cache cleanup**: the sidecar touches a song's `.last_used` marker whenever a job uses it. When the cache is over its limit, the songs used longest ago go first, and the most recent song is always kept so a song you just processed is never deleted right away.
+- **Old environments recycled**: after an update, Python environments and sidecar copies from older versions are renamed to `.trash-*` and deleted on a background thread, so startup isn't held up. On Windows a folder still used by another running version can't be renamed, so it is skipped and retried next time.
+- **Interrupted runs cleaned up**: temporary files left by an interrupted run are cleared on startup.
+
+### 🌏 Localisation details
+- **Fonts follow the UI language**: Windows picks the UI font from the system language, which draws Japanese kanji with Chinese glyph shapes (and vice versa). Vopre switches to Microsoft JhengHei UI, Microsoft YaHei UI, Yu Gothic UI or Malgun Gothic to match the UI language, so every language shows the right glyphs.
+- **Automated translation checks**: tests make sure every text the code uses exists in all five languages, that placeholders match, and that every text with placeholders is given its values.
+- **Progress messages that don't repeat**: each processing stage has 50 progress lines, so a long wait doesn't show the same sentence over and over.
+
+### 🌐 Restrained networking
+- **Online only when needed**: models download on demand; yt-dlp checks for updates at most once a day and, after a failure, waits an hour before trying again, so an offline machine doesn't wait for a timeout on every start.
+- **Unobtrusive update checks**: checking for a new version happens in the background and fails silently without getting in the way.
 
 ---
 
