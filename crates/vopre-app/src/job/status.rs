@@ -3,7 +3,7 @@ use crate::icons::Lucide;
 
 impl JobView {
     pub(super) fn render_status(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        match &self.run {
+        match self.job.run() {
             Run::Idle => self.render_idle(cx),
             Run::Downloading {
                 ids,
@@ -25,7 +25,7 @@ impl JobView {
                             let (bytes, unknown) = engine::download_bytes(
                                 &self.engine.catalog,
                                 ids,
-                                &self.known_sizes,
+                                &self.job.known_sizes,
                             );
                             if unknown > 0 {
                                 t!("job.downloading.body_unknown", count = ids.len())
@@ -41,7 +41,7 @@ impl JobView {
                     )
                     .child(DownloadProgress::new(
                         "job-download",
-                        what.clone(),
+                        SharedString::from(what.clone()),
                         *done,
                         *total,
                     ))
@@ -87,13 +87,13 @@ impl JobView {
                     .child(Label::new(body).text_color(crate::theme::secondary_text(cx)))
                     .into_any_element()
             }
-            Run::Failed { message, detail } => {
+            Run::Failed(error) => {
                 let log = self.engine.log_path();
-                let detail = detail.clone();
+                let detail = error.detail().map(|d| SharedString::from(d.to_string()));
                 v_flex()
                     .gap_3()
                     .child(
-                        Alert::error("job-error", message.clone())
+                        Alert::error("job-error", self.failure.clone())
                             .title(t!("job.failed.title").into_owned()),
                     )
                     .child(
@@ -148,7 +148,7 @@ impl JobView {
     pub(super) fn render_idle(&self, cx: &mut Context<Self>) -> AnyElement {
         let flow = self.render_idle_flow(cx);
         let compute = self.render_compute_card(cx);
-        let is_mmo = self.mode == JobMode::Mmo;
+        let is_mmo = self.job.mode == JobMode::Mmo;
         let title = if is_mmo {
             t!("job.mmo.idle_title")
         } else {
@@ -203,7 +203,7 @@ impl JobView {
             .border_1()
             .border_color(theme.border)
             .bg(theme.group_box);
-        if self.mode == JobMode::Mmo {
+        if self.job.mode == JobMode::Mmo {
             card = card
                 .child(
                     h_flex()
@@ -237,8 +237,8 @@ impl JobView {
                     false,
                 ));
         } else {
-            let main_on = self.options.effective_main_midi();
-            let back_on = self.options.effective_backing_midi();
+            let main_on = self.job.options.effective_main_midi();
+            let back_on = self.job.options.effective_backing_midi();
             let tag = match (main_on, back_on) {
                 (true, true) => t!("job.flow.tag_both"),
                 (true, false) => t!("job.flow.tag_main"),
@@ -326,7 +326,7 @@ impl JobView {
         cancelling: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let current = stage.map(|s| self.rotator.for_stage(s));
+        let current = stage.map(|s| self.job.rotator.for_stage(s));
         let message: SharedString = stage
             .zip(current)
             .and_then(|(s, n)| stage_text::message(s, n))

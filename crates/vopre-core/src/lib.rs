@@ -4,6 +4,7 @@
 
 pub mod cache_prune;
 pub mod engine;
+pub mod job;
 pub mod job_steps;
 pub mod model_query;
 pub mod settings;

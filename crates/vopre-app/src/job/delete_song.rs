@@ -9,7 +9,7 @@ use vopre_protocol::{SongsDelete, SongsDeleteParams, SongsDeleteResult};
 
 impl JobView {
     pub(super) fn confirm_delete_song(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Run::Done { result, .. } = &self.run else {
+        let Run::Done { result, .. } = self.job.run() else {
             return;
         };
         if self.deleting {
@@ -74,7 +74,8 @@ impl JobView {
         self.deleting = false;
         let note = match result {
             Ok(SongsDeleteResult { kept }) => {
-                self.set_run(Run::Idle, cx);
+                self.job.clear_run();
+                self.on_run_changed(cx);
                 self.load_songs(window, cx);
                 cx.emit(JobEvent::SongDeleted);
                 if kept.is_empty() {

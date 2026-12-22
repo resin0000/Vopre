@@ -42,7 +42,7 @@ impl JobView {
     /// local file. A chosen file takes the box's place until it is cleared.
     pub(super) fn render_inst_row(&self, cx: &mut Context<Self>) -> AnyElement {
         let busy = self.is_busy();
-        let picked: AnyElement = match &self.inst_file {
+        let picked: AnyElement = match &self.job.inst_file {
             Some(path) => {
                 let name: SharedString = path
                     .file_name()
@@ -67,7 +67,7 @@ impl JobView {
                             .label(t!("job.source.inst_clear"))
                             .disabled(busy)
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.inst_file = None;
+                                this.job.inst_file = None;
                                 cx.notify();
                             })),
                     )
@@ -117,7 +117,7 @@ impl JobView {
             .child(
                 Checkbox::new("keep-video")
                     .label(t!("job.source.keep_video").into_owned())
-                    .checked(self.options.keep_video)
+                    .checked(self.job.options.keep_video)
                     .disabled(self.is_busy())
                     .on_click(cx.listener(|this, checked: &bool, _, cx| {
                         let checked = *checked;
@@ -135,10 +135,12 @@ impl JobView {
         let muted_fg = cx.theme().muted_foreground;
         let danger_fg = cx.theme().danger;
         let busy = self.is_busy();
-        let selected = SourceKind::ALL.iter().position(|k| *k == self.source_kind);
-        let body: AnyElement = match self.source_kind {
+        let selected = SourceKind::ALL
+            .iter()
+            .position(|k| *k == self.job.source_kind);
+        let body: AnyElement = match self.job.source_kind {
             SourceKind::File => {
-                let name: SharedString = match &self.file {
+                let name: SharedString = match &self.job.file {
                     Some(path) => path
                         .file_name()
                         .map(|n| n.to_string_lossy().to_string())
@@ -159,7 +161,8 @@ impl JobView {
                                 crate::theme::full_text_on_hover(
                                     div().flex_1().min_w_0().overflow_hidden(),
                                     "source-file-hover",
-                                    self.file
+                                    self.job
+                                        .file
                                         .as_ref()
                                         .map(|p| SharedString::from(p.display().to_string()))
                                         .unwrap_or_else(|| name.clone()),
@@ -167,7 +170,7 @@ impl JobView {
                                 .child(
                                     Label::new(name)
                                         .text_sm()
-                                        .when(self.file.is_none(), |l| l.text_color(muted_fg)),
+                                        .when(self.job.file.is_none(), |l| l.text_color(muted_fg)),
                                 ),
                             )
                             .child(
@@ -278,7 +281,7 @@ impl JobView {
                     .selected_index(selected)
                     .disabled(busy)
                     .on_change(cx.listener(|this, ix: &usize, _, cx| {
-                        this.source_kind = SourceKind::ALL[*ix];
+                        this.job.source_kind = SourceKind::ALL[*ix];
                         this.source_error = None;
                         cx.notify();
                     })),

@@ -16,7 +16,7 @@ impl JobView {
             )
         };
         let busy = self.is_busy();
-        let o = &self.options;
+        let o = &self.job.options;
         let master_on = o.midi_enabled;
         let main_on = o.effective_main_midi();
         let back_on = o.effective_backing_midi();
@@ -172,7 +172,7 @@ impl JobView {
             (theme.radius, theme.border, theme.group_box)
         };
         let busy = self.is_busy();
-        let o = &self.options;
+        let o = &self.job.options;
         let on = o.lyric_enabled;
         let open = self.show_lyric_drawer;
         let text_only = on && !o.effective_main_midi();
@@ -290,7 +290,7 @@ impl JobView {
 
     fn render_auto_dereverb(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let busy = self.is_busy();
-        let level = self.options.dereverb_level;
+        let level = self.job.options.dereverb_level;
         let muted = crate::theme::secondary_text(cx);
         v_flex()
             .gap_1p5()
@@ -351,7 +351,7 @@ impl JobView {
     ) -> impl IntoElement {
         let theme = cx.theme();
         let busy = self.is_busy();
-        let o = &self.options;
+        let o = &self.job.options;
         let voices_text: SharedString = if o.auto_harmony {
             t!("job.harmony.auto_value").into_owned().into()
         } else {
@@ -397,7 +397,7 @@ impl JobView {
     fn render_quantize(&self, show_divider: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let busy = self.is_busy();
-        let o = &self.options;
+        let o = &self.job.options;
         let quantize_text: SharedString = if o.quantize <= 0.0 {
             t!("job.quantize.off").into_owned().into()
         } else {
@@ -508,7 +508,7 @@ impl JobView {
             (theme.radius, theme.border, theme.group_box)
         };
         let busy = self.is_busy();
-        let o = &self.options;
+        let o = &self.job.options;
         v_flex()
             .gap_1p5()
             .p_3()
@@ -573,9 +573,10 @@ impl JobView {
     pub(super) fn render_output_dir_picker(&self, cx: &mut Context<Self>) -> AnyElement {
         let busy = self.is_busy();
         let active_dir = self
+            .job
             .effective_output_dir()
             .unwrap_or_else(|| self.engine.info.paths.songs.clone());
-        let path_text: SharedString = if self.output_dir_override.is_some() {
+        let path_text: SharedString = if self.job.output_dir_override.is_some() {
             t!(
                 "job.output_dir.current_once",
                 path = active_dir.display().to_string()
@@ -626,7 +627,7 @@ impl JobView {
                     .flex_none()
                     .gap_1()
                     .items_center()
-                    .when(self.output_dir_override.is_some(), |row| {
+                    .when(self.job.output_dir_override.is_some(), |row| {
                         row.child(
                             Button::new("clear-output-once")
                                 .xsmall()
@@ -634,7 +635,7 @@ impl JobView {
                                 .label(t!("job.output_dir.clear_once"))
                                 .disabled(busy)
                                 .on_click(cx.listener(|this, _, _, cx| {
-                                    this.output_dir_override = None;
+                                    this.job.output_dir_override = None;
                                     cx.notify();
                                 })),
                         )
