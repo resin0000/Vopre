@@ -226,10 +226,10 @@ class PolishFeaturesTest(unittest.TestCase):
 
         self.assertEqual(list(cfg.SEP_MODES.keys()), ["fast", "balanced", "quality"])
         self.assertEqual(cfg.SEP_MODES["balanced"]["stage1"], "UVR-MDX-NET-Voc_FT.onnx")
-        self.assertEqual(cfg.SEP_MODES["balanced"]["stage2"], "UVR_MDXNET_KARA_2.onnx")
+        self.assertEqual(cfg.SEP_MODES["balanced"]["stage2"], "bs_roformer_karaoke_anvuew.ckpt")
 
         cat = models.catalog(allow_network=False)
-        self.assertEqual(cat["sep_modes"]["balanced"], ["UVR-MDX-NET-Voc_FT.onnx", "UVR_MDXNET_KARA_2.onnx"])
+        self.assertEqual(cat["sep_modes"]["balanced"], ["UVR-MDX-NET-Voc_FT.onnx", "bs_roformer_karaoke_anvuew.ckpt"])
         self.assertIn("UVR-MDX-NET-Voc_FT.onnx", cat["models"])
 
 if __name__ == "__main__":

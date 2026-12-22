@@ -17,7 +17,7 @@ import time
 from dataclasses import fields
 
 from .i18n import LANGUAGES, set_language
-from .rpc import MODELS_MISSING, REQUEST_CANCELLED, InvalidParams, Request, RpcError, Server
+from .rpc import INTERNAL_ERROR, MODELS_MISSING, REQUEST_CANCELLED, InvalidParams, Request, RpcError, Server
 
 PROTOCOL_VERSION = 5
 
@@ -68,6 +68,18 @@ def register(server: Server) -> None:
         from .song_cache import cached_song_paths, list_cached_songs
 
         return {"songs": [{"name": n, "dir": cached_song_paths(n).song_dir} for n in list_cached_songs()]}
+
+    @server.method("songs.delete", exclusive=True)
+    def songs_delete(req: Request):
+        from .song_delete import SongDeleteError, delete_song
+
+        name, song_dir = req.params.get("name"), req.params.get("dir")
+        if not isinstance(name, str) or not isinstance(song_dir, str):
+            raise InvalidParams("name and dir must be strings")
+        try:
+            return {"kept": delete_song(name, song_dir)}
+        except SongDeleteError as exc:
+            raise RpcError(INTERNAL_ERROR, str(exc)) from exc
 
     @server.method("job.run", exclusive=True)
     def job_run(req: Request):
@@ -154,6 +166,7 @@ def register(server: Server) -> None:
             output_dir = output_dir.strip()
 
         reuse_stem_cache = bool(req.params.get("reuse_stem_cache", True))
+        keep_video = bool(req.params.get("keep_video", False))
         temp_dir = tempfile.mkdtemp(prefix="vopre_job_")
         try:
             source_file = source.get("file")
@@ -188,6 +201,7 @@ def register(server: Server) -> None:
                     use_gpu_pref=use_gpu_pref,
                     gpu_limit_pct=gpu_limit_pct,
                     reuse_stem_cache=reuse_stem_cache,
+                    keep_video=keep_video,
                 )
             if "song" in source:
                 return pipeline.run_midi_only_pipeline(
@@ -221,6 +235,7 @@ def register(server: Server) -> None:
                 run_backing_midi=run_backing_midi,
                 use_gpu_pref=use_gpu_pref,
                 gpu_limit_pct=gpu_limit_pct,
+                keep_video=keep_video,
             )
         except pipeline.PipelineCancelled as exc:
             raise RpcError(REQUEST_CANCELLED, "cancelled", {"after_stage": exc.stage}) from None

@@ -28,7 +28,7 @@ native libraries and child processes such as ffmpeg can neither corrupt the stre
 3. `shutdown` replies and exits. The sidecar also exits when stdin closes. On Windows the app holds it
    in a Job Object, so the whole process tree dies with the app even after a crash.
 
-Requests run concurrently on a small thread pool. The **exclusive** method (`job.run`) runs one
+Requests run concurrently on a small thread pool. The **exclusive** methods (`job.run`, `songs.delete`) run one
 at a time: a second call gets `BUSY` right away rather than waiting in a hidden queue.
 
 ## Methods
@@ -40,6 +40,7 @@ at a time: a second call gets `BUSY` right away rather than waiting in a hidden 
 | `set_language` | ✓ | | `{language}` | `null` |
 | `models.catalog` | | | – | every model file and where it comes from, see [Models](#models) |
 | `songs.list` | | | – | `{songs: [{name, dir}]}` |
+| `songs.delete` | | ✓ | `{name, dir}` (a job result's `song` and `song_dir`) | `{kept: [file name]}`, see below |
 | `job.run` | | ✓ | see below | see below |
 | `shutdown` | ✓ | | – | `null` |
 
@@ -66,6 +67,7 @@ finished job follows a later language switch. UI text belongs to the app.
  "sep_mode": "fast",
  "dereverb": "UVR-DeEcho-DeReverb.pth",
  "reuse_stem_cache": true,
+ "keep_video": false,
  "run_main_midi": true,
  "run_backing_midi": true,
  "use_gpu": true,
@@ -90,6 +92,12 @@ usage and duty-cycle throttling. `output_dir` optionally overrides the base outp
 run. `lyric` optionally enables `08_Lyrics.txt` export (and lyric alignment to notes when
 `run_main_midi` is `true`, using `language` `zh` | `ja`, `include_romanization` and optional
 `reference_lyrics`).
+
+`keep_video` (default `false`), for a `url` source, also writes the video without sound as
+`00_Video.mp4` (`<song>_MMO.mp4` in `mmo` mode): up to 1080p H.264, with black frames at the start
+for the same lead-in as the stems, and as long as they are. It goes into the `.rpp`, not the
+`.dawproject`. A video already in the song folder is remade whenever the lead-in changes. A video
+failure is reported in `summary_md` and doesn't fail the job.
 
 `quantize_strength` 0 turns quantizing off (0.8 at most). `quantize_mode` is `smart` (re-notate each
 phrase as readable note values; strength sets how simple) or `soft` (pull note starts part of the
@@ -127,6 +135,15 @@ The last one redoes the MIDI from cached stems. The result holds `song`, `song_d
 `bpm` is a string: a detected tempo is rounded to the nearest integer (149.92 → `"150"`), a manual one is kept.
 Audio never travels over the protocol, only paths in the data folder.
 
+`preview` lists what the app can play, in display order: `[{kind, path, lead_in_sec}]` with `kind`
+`original`, `instrumental`, `main_vocal`, `backing_vocal` or `mmo`. All of them share the timeline of
+the output files; `lead_in_sec` is the silence before a file starts on it (the original has no
+lead-in of its own). Songs cached before the original was kept have no `original` entry.
+
+`songs.delete` removes the files Vopre writes for a song and its cache. Files it didn't write stay,
+along with the folder, and are returned in `kept`. It fails without deleting anything when `dir`
+has no `.vopre.json` of this song, or when another program holds one of the output files open.
+
 Before any work, `job.run` checks that the models it needs are in the models folder: the
 `sep_mode` pair or the two `custom_sep` ids (not for `{"song": …}`, which reuses cached stems),
 the `dereverb` model when it isn't `null`, `game:<game_model_size>` and `shared`. If any is
@@ -150,7 +167,7 @@ the models folder, then calls `job.run`.
 
 ```json
 {"sep_modes": {"fast": ["Kim_Vocal_2.onnx", "UVR_MDXNET_KARA_2.onnx"],
-               "balanced": ["UVR-MDX-NET-Voc_FT.onnx", "UVR_MDXNET_KARA_2.onnx"], "quality": ["…", "…"]},
+               "balanced": ["UVR-MDX-NET-Voc_FT.onnx", "bs_roformer_karaoke_anvuew.ckpt"], "quality": ["…", "…"]},
  "dereverb_tiers": {
    "fast": {"balanced": "UVR-De-Reverb-aufr33-jarredou.pth", "heavy": "UVR-DeEcho-DeReverb.pth"},
    "balanced": {"balanced": "dereverb_mel_band_roformer_less_aggressive_anvuew_sdr_18.8050.ckpt",
@@ -219,7 +236,7 @@ the models folder, then calls `job.run`.
 | sidecar → app | `job.progress` | `{request, fraction, stage, step_fraction}` |
 
 `stage` values, in order: `probe_source`, `prepare_audio`, `sep_vocals`, `sep_karaoke`,
-`dereverb`, `beat_grid`, `analyze_key`, `pad_stems`, `main_midi`, `backing_midi`, `mix_mmo`, `export`.
+`dereverb`, `beat_grid`, `analyze_key`, `pad_stems`, `main_midi`, `backing_midi`, `mix_mmo`, `video`, `export`.
 Stages can be skipped: separation when cached stems are reused, `dereverb` when de-reverb is off
 or its cached copies fit, `beat_grid` and `analyze_key` when the cached analysis is still valid.
 The app owns their display text. Clients must ignore notifications and stage values they don't know.

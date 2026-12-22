@@ -223,6 +223,15 @@ pub struct JobOptions {
     pub lyric_romanization: bool,
     /// Play a sound when a job finishes (a different one when it fails).
     pub sound: bool,
+    /// Volume of the preview player, 0–100.
+    pub preview_volume: u32,
+    /// Keep the video of a YouTube source, muted and aligned with the stems.
+    #[serde(default)]
+    pub keep_video: bool,
+    /// The tier hasn't been picked for this computer yet (a fresh install): setup starts on
+    /// Fast where there is no GPU. Settings files from before this have already picked.
+    #[serde(default)]
+    pub tier_pending: bool,
     // Fields of older files, moved onto the ones above by [`Self::sanitized`]; never written.
     #[serde(skip_serializing)]
     pub sep: Option<LegacyChoice>,
@@ -268,6 +277,9 @@ impl Default for JobOptions {
             lyric_language: LyricLanguage::Ja,
             lyric_romanization: false,
             sound: true,
+            preview_volume: 80,
+            keep_video: false,
+            tier_pending: true,
             sep: None,
             sep_vocals: None,
             sep_karaoke: None,
@@ -675,6 +687,14 @@ mod tests {
         assert_eq!(loaded.language(), Some(Language::Ja));
         assert_eq!(loaded.job.current_preset().unwrap().name, "J-pop");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn only_fresh_installs_have_the_tier_pending() {
+        let fresh = JobOptions::default();
+        assert!(fresh.tier_pending);
+        let upgraded: JobOptions = toml::from_str("tier = \"quality\"").unwrap();
+        assert!(!upgraded.tier_pending);
     }
 
     #[test]

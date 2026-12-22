@@ -4,11 +4,13 @@ r"""
 輸出資料夾（預設 songs\<歌名>\，可改到使用者指定的資料夾）只放成品：
     01_Instrumental.wav ~ 03_Backing_Vocal.wav   給使用者的分軌（已補前置空白，第一小節對齊格線）
     04_Main_Vocal.mid、05_Backing_Vocal.mid      MIDI（與上面的分軌同一條時間軸）
+    00_Video.mp4                                 靜音影片（YouTube 來源且有勾選時，見 source_video.py）
     其他匯出檔
 
 快取一律放在資料夾裡（cache\songs\<歌名>\），不論輸出到哪裡都共用同一份：
     stems\01~03_*.flac                           分離出來的原始分軌（未補空白，重跑時的依據；舊版為 .wav）
     02_Main_Vocal_dry.flac                       主唱去混響後的版本（只給轉 MIDI 用）
+    00_Original.flac                             原曲（只給完成畫面試聽對照用，見 preview.py）
     meta.json                                    來源識別、分離版本、BPM、第一小節位置、上次的輸出位置等
 
 舊版把快取放在輸出資料夾的 .cache\ 裡；碰到時會搬進資料夾的快取（migrate_output_cache）。
@@ -32,6 +34,7 @@ from .config import BASE_OUTPUT_DIR, SONG_CACHE_DIR
 STEM_FILENAMES = ("01_Instrumental.wav", "02_Main_Vocal.wav", "03_Backing_Vocal.wav")
 SONG_MARKER = ".vopre.json"
 LAST_USED = ".last_used"  # 每次工作用到這首歌就更新時間；App 自動清理快取時依此刪最久沒用的
+MMO_FORMATS = ("wav", "flac", "mp3")
 _STEM_BASES = ("01_Instrumental", "02_Main_Vocal", "03_Backing_Vocal")
 
 
@@ -129,6 +132,21 @@ class SongPaths:
         return os.path.join(self.cache_dir, "02_Main_Vocal_dry.flac")
 
     @property
+    def original(self):
+        """原曲的試聽副本；這個功能出現前做的快取沒有這個檔。"""
+        return os.path.join(self.cache_dir, "00_Original.flac")
+
+    # --- 輸出資料夾裡的成品（新增一種成品時，也要加進 output_files） ---
+    @property
+    def video(self):
+        return os.path.join(self.song_dir, "00_Video.mp4")
+
+    @property
+    def mmo_video(self):
+        """MMO 不補前置空白，和三軌分離的影片分開存。"""
+        return os.path.join(self.song_dir, f"{self.song_name}_MMO.mp4")
+
+    @property
     def out_inst(self):
         return os.path.join(self.song_dir, STEM_FILENAMES[0])
 
@@ -147,6 +165,40 @@ class SongPaths:
     @property
     def backing_mid(self):
         return os.path.join(self.song_dir, "05_Backing_Vocal.mid")
+
+    @property
+    def info_txt(self):
+        return os.path.join(self.song_dir, "06_Song_Info.txt")
+
+    @property
+    def musicxml(self):
+        return os.path.join(self.song_dir, "07_Score_Melody.musicxml")
+
+    @property
+    def lyrics_txt(self):
+        return os.path.join(self.song_dir, "08_Lyrics.txt")
+
+    @property
+    def dawproject(self):
+        return os.path.join(self.song_dir, f"{self.song_name}.dawproject")
+
+    @property
+    def rpp(self):
+        return os.path.join(self.song_dir, f"{self.song_name}.rpp")
+
+    def mmo(self, ext):
+        return os.path.join(self.song_dir, f"{self.song_name}_MMO.{ext}")
+
+    def output_files(self):
+        """Vopre 可能寫進輸出資料夾的所有成品（不含標記檔）；刪除歌曲時只刪這些。"""
+        return [
+            self.out_inst, self.out_main, self.out_backing,
+            self.main_mid, self.backing_mid,
+            self.info_txt, self.musicxml, self.lyrics_txt,
+            self.dawproject, self.rpp,
+            self.video, self.mmo_video,
+            *(self.mmo(ext) for ext in MMO_FORMATS),
+        ]
 
     def has_raw_stems(self):
         return all(os.path.exists(p) for p in (self.raw_inst, self.raw_main, self.raw_backing))
@@ -206,7 +258,7 @@ def mark_song_dir(paths, source_id):
         pass
 
 
-def _marker(paths):
+def load_marker(paths):
     """標記檔內容；沒有標記檔時回傳 None。"""
     if not os.path.exists(paths.marker_path):
         return None
@@ -217,7 +269,7 @@ def _output_dir_free_for(paths, source_id):
     """這個輸出資料夾能不能給這個來源用：不存在、是空的、或標記檔寫的就是這個來源。"""
     if not os.path.isdir(paths.song_dir) or not os.listdir(paths.song_dir):
         return True
-    marker = _marker(paths)
+    marker = load_marker(paths)
     return marker is not None and marker.get("source_id") == source_id
 
 
@@ -229,7 +281,7 @@ def _output_dir_free_for_cached(paths, source_id, meta):
     """已有快取的歌要寫進這個輸出資料夾：空／不存在、同來源標記、或尚未補標記的舊版同曲資料夾才可用。"""
     if not os.path.isdir(paths.song_dir) or not os.listdir(paths.song_dir):
         return True
-    marker = _marker(paths)
+    marker = load_marker(paths)
     if marker is not None:
         return marker.get("source_id") in (None, source_id)
     remembered = meta.get("output_dir")

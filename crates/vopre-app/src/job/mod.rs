@@ -44,13 +44,17 @@ use crate::engine::{self, Engine};
 use crate::job_steps::{JobSteps, PlanSpec, StepState};
 use crate::model_list::{ModelList, ModelRow, ModelState, ModelStatus};
 use crate::model_picker::{ModelPicker, PickerEvent};
+use crate::player::{PlayerEvent, PlayerView};
 use crate::settings::{
     DereverbLevel, GameChoice, JobOptions, MAX_BPM, MAX_GPU_LIMIT_PCT, MAX_HARMONY_VOICES,
     MAX_MMO_GAIN_DB, MAX_QUANTIZE, MIN_GPU_LIMIT_PCT, MIN_MMO_GAIN_DB, SepMethod, Tier,
 };
 use crate::sound;
 use crate::stage_text::{self, MessageRotator};
-use crate::{CancelJob, StartJob, units, work};
+use crate::{
+    CancelJob, NextTrack, PreviousTrack, SeekBack, SeekForward, StartJob, TogglePlayback, units,
+    work,
+};
 
 /// Seconds a rotating message stays before the next one.
 const MESSAGE_SECONDS: u64 = 4;
@@ -59,6 +63,7 @@ const AUDIO_EXTENSIONS: [&str; 3] = ["wav", "flac", "mp3"];
 pub enum JobEvent {
     OptionsChanged(Box<JobOptions>),
     ComputeChanged { use_gpu: bool, gpu_limit_pct: u32 },
+    SongDeleted,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -209,6 +214,11 @@ pub struct JobView {
     activity: Entity<Activity>,
     models_revision: u64,
     run: Run,
+    /// Plays the finished song; only there with `Run::Done`.
+    player: Option<Entity<PlayerView>>,
+    _player_events: Option<Subscription>,
+    /// The finished song is being deleted.
+    deleting: bool,
     rotator: MessageRotator,
     ticks: u64,
     show_detail: bool,
@@ -237,6 +247,7 @@ impl Drop for JobView {
 
 mod actions;
 mod compute_card;
+mod delete_song;
 mod midi_panel;
 mod mmo_panel;
 mod models_panel;
@@ -294,6 +305,11 @@ impl Render for JobView {
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::on_start_action))
             .on_action(cx.listener(Self::on_cancel_action))
+            .on_action(cx.listener(Self::on_toggle_playback))
+            .on_action(cx.listener(Self::on_previous_track))
+            .on_action(cx.listener(Self::on_next_track))
+            .on_action(cx.listener(Self::on_seek_back))
+            .on_action(cx.listener(Self::on_seek_forward))
             .size_full()
             .items_stretch()
             .child(self.render_options(cx))

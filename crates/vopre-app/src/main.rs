@@ -22,6 +22,7 @@ mod engine;
 mod first_run;
 #[cfg(test)]
 mod i18n_check;
+mod icons;
 mod job;
 mod job_steps;
 mod locale;
@@ -30,6 +31,7 @@ mod model_notes;
 mod model_picker;
 mod model_query;
 mod models;
+mod player;
 mod settings;
 mod settings_view;
 mod setup;
@@ -45,7 +47,21 @@ use std::path::PathBuf;
 use gpui_kit::*;
 use vopre_env::SourceMode;
 
-actions!(vopre, [Quit, Confirm, StartJob, CancelJob, GoBack]);
+actions!(
+    vopre,
+    [
+        Quit,
+        Confirm,
+        StartJob,
+        CancelJob,
+        TogglePlayback,
+        PreviousTrack,
+        NextTrack,
+        SeekBack,
+        SeekForward,
+        GoBack
+    ]
+);
 
 /// How this run was launched.
 #[derive(Debug, Clone)]
@@ -97,13 +113,20 @@ fn main() {
     let launch = Launch::from_args();
     vopre_env::cleanup_after_update();
 
-    application().with_assets(assets::Assets).run(move |cx| {
+    application().with_assets(icons::AppAssets).run(move |cx| {
         init(cx);
         theme::install(cx);
         cx.bind_keys([
             KeyBinding::new("enter", Confirm, Some("SetupView")),
             KeyBinding::new("ctrl-enter", StartJob, Some("JobView")),
             KeyBinding::new("escape", CancelJob, Some("JobView")),
+            KeyBinding::new("space", TogglePlayback, Some("JobView")),
+            KeyBinding::new("q", PreviousTrack, Some("JobView")),
+            KeyBinding::new("a", SeekBack, Some("JobView")),
+            KeyBinding::new("left", SeekBack, Some("JobView")),
+            KeyBinding::new("e", NextTrack, Some("JobView")),
+            KeyBinding::new("d", SeekForward, Some("JobView")),
+            KeyBinding::new("right", SeekForward, Some("JobView")),
             KeyBinding::new("escape", GoBack, Some("ModelsView")),
             KeyBinding::new("ctrl-q", Quit, None),
         ]);

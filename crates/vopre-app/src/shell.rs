@@ -222,7 +222,8 @@ impl AppShell {
         let source = self.launch.source.clone();
         let language = self.language;
         let tier = self.settings.job.tier;
-        let view = cx.new(|cx| SetupView::new(root, source, language, tier, window, cx));
+        let pending = self.settings.job.tier_pending;
+        let view = cx.new(|cx| SetupView::new(root, source, language, tier, pending, window, cx));
         self._screen_subscription = Some(cx.subscribe_in(
             &view,
             window,
@@ -232,6 +233,7 @@ impl AppShell {
                 }
                 SetupEvent::TierChosen(tier) => {
                     this.settings.job.tier = *tier;
+                    this.settings.job.tier_pending = false;
                     this.save_settings_later(cx);
                 }
                 SetupEvent::ChangeFolder => {
@@ -359,6 +361,11 @@ impl AppShell {
                     this.settings.gpu_limit_pct = *gpu_limit_pct;
                     this.sync_settings_view(window, cx);
                     this.save_settings_later(cx);
+                }
+                JobEvent::SongDeleted => {
+                    if let Some(settings) = &this.settings_view {
+                        settings.update(cx, |settings, cx| settings.scan_cache_size(cx));
+                    }
                 }
             },
         ));

@@ -1,4 +1,5 @@
 use super::*;
+use crate::icons::Lucide;
 
 impl JobView {
     pub(super) fn render_status(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -576,16 +577,33 @@ impl JobView {
                 )
             })
             .child(
-                h_flex().gap_2().flex_wrap().child(
-                    Button::new("open-song-folder")
-                        .primary()
-                        .icon(IconName::FolderOpen)
-                        .label(t!("job.done.open_folder"))
-                        .on_click(move |_, _, _| {
-                            let _ = open::that_detached(&song_dir);
-                        }),
-                ),
+                h_flex()
+                    .gap_2()
+                    .flex_wrap()
+                    .justify_between()
+                    .child(
+                        Button::new("open-song-folder")
+                            .primary()
+                            .icon(IconName::FolderOpen)
+                            .label(t!("job.done.open_folder"))
+                            .on_click(move |_, _, _| {
+                                let _ = open::that_detached(&song_dir);
+                            }),
+                    )
+                    .child(
+                        Button::new("delete-song")
+                            .ghost()
+                            .text_color(theme.danger)
+                            .icon(Icon::new(Lucide::Trash))
+                            .label(t!("job.delete.button"))
+                            .loading(self.deleting)
+                            .disabled(self.deleting)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.confirm_delete_song(window, cx)
+                            })),
+                    ),
             )
+            .children(self.player.clone())
             .child(
                 v_flex()
                     .gap_2()

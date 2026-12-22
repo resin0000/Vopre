@@ -316,7 +316,7 @@ def separate_three_stems(source_wav, temp_dir, paths, use_gpu=True, device_label
     再將相減後的音訊送進第一步去人聲模型清理殘留，提升人聲分離品質。
     sep_info 是 config.resolve_sep_mode() 的結果（預設輕量版）：
     - 輕量（fast）：Kim_Vocal_2.onnx → UVR_MDXNET_KARA_2.onnx
-    - 平衡（balanced）：UVR-MDX-NET-Voc_FT.onnx → UVR_MDXNET_KARA_2.onnx
+    - 平衡（balanced）：UVR-MDX-NET-Voc_FT.onnx → BS-RoFormer Karaoke (anvuew)
     - 最高精度（quality）：BS-RoFormer → BS-RoFormer Karaoke (anvuew)
     - 自訂（custom）：使用者選的第一步（人聲）與第二步（Karaoke）模型
     """

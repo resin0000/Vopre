@@ -81,8 +81,11 @@ def _midi_track_block(name, color_hex, notes, bpm, length_sec, channel=0):
     ]
 
 
-def export_reaper_rpp(song_title, out_rpp_path, audio_tracks, midi_files, bpm):
-    """audio_tracks / midi_files 格式同 dawproject_export.generate_dawproject。"""
+def export_reaper_rpp(song_title, out_rpp_path, audio_tracks, midi_files, bpm, video=None):
+    """
+    audio_tracks / midi_files 格式同 dawproject_export.generate_dawproject。
+    video：(影片路徑, 秒數)，放成第一軌；片長與分軌相同。
+    """
     bpm = float(bpm)
     lines = [
         '<REAPER_PROJECT 0.1 "7.0" 1700000000',
@@ -91,6 +94,8 @@ def export_reaper_rpp(song_title, out_rpp_path, audio_tracks, midi_files, bpm):
         f"  TEMPO {bpm:.3f} 4 4",
     ]
     song_len_sec = 0.0
+    if video and os.path.exists(video[0]):
+        lines += _track_block("00_Video", "#A855F7", video[1], "VIDEO", os.path.basename(video[0]))
     for name, wav_path, color in audio_tracks:
         if wav_path and os.path.exists(wav_path):
             info = sf.info(wav_path)

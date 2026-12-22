@@ -3,6 +3,14 @@
 
 use super::*;
 
+/// Both "choose a file" buttons get this width, fitting the longest label.
+const CHOOSE_BUTTON_REMS: f32 = 7.5;
+
+const KEEP_VIDEO_ROW_REMS: f32 = 1.25;
+/// The tallest source body (YouTube: link `h_8`, instrumental `h_6`, "keep the video", and two
+/// `gap_2`). The others reserve it too, so switching the source doesn't move what's below.
+const SOURCE_BODY_REMS: f32 = 2.0 + 0.5 + 1.5 + 0.5 + KEEP_VIDEO_ROW_REMS;
+
 impl JobView {
     /// Wraps an input so a right-click pastes straight away, as in a terminal, instead of
     /// opening the Cut/Copy/Paste menu. Each box holds one link, so the pasted one replaces
@@ -85,7 +93,8 @@ impl JobView {
             .child(picked)
             .child(
                 Button::new("choose-inst-file")
-                    .xsmall()
+                    .small()
+                    .w(rems(CHOOSE_BUTTON_REMS))
                     .icon(IconName::FolderOpen)
                     .label(t!("job.source.inst_choose"))
                     .disabled(busy)
@@ -97,6 +106,29 @@ impl JobView {
                 cx,
             ))
             .into_any_element()
+    }
+
+    /// Only a YouTube source has a video to keep.
+    fn render_keep_video(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        h_flex()
+            .h(rems(KEEP_VIDEO_ROW_REMS))
+            .gap_2()
+            .items_center()
+            .child(
+                Checkbox::new("keep-video")
+                    .label(t!("job.source.keep_video").into_owned())
+                    .checked(self.options.keep_video)
+                    .disabled(self.is_busy())
+                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                        let checked = *checked;
+                        this.update_options(cx, |o| o.keep_video = checked);
+                    })),
+            )
+            .child(crate::theme::info_hint(
+                "keep-video-hint",
+                t!("job.source.keep_video_hint"),
+                cx,
+            ))
     }
 
     pub(super) fn render_source(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -141,12 +173,21 @@ impl JobView {
                             .child(
                                 Button::new("choose-file")
                                     .small()
+                                    .w(rems(CHOOSE_BUTTON_REMS))
                                     .icon(IconName::FolderOpen)
                                     .label(t!("job.source.choose"))
                                     .disabled(busy)
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.choose_file(window, cx)
                                     })),
+                            )
+                            // As wide as the hint icon after the official instrumental's
+                            // button, so the two buttons line up.
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .invisible()
+                                    .child(Icon::new(IconName::Info).xsmall()),
                             ),
                     )
                     .child(self.render_inst_row(cx))
@@ -162,6 +203,7 @@ impl JobView {
                     ),
                 )
                 .child(self.render_inst_row(cx))
+                .child(self.render_keep_video(cx))
                 .into_any_element(),
             SourceKind::Song => {
                 let inner: AnyElement = match &self.songs {
@@ -241,7 +283,7 @@ impl JobView {
                         cx.notify();
                     })),
             )
-            .child(body)
+            .child(div().min_h(rems(SOURCE_BODY_REMS)).child(body))
             .when_some(self.source_error.clone(), |el, err| {
                 el.child(Label::new(err).text_xs().text_color(danger_fg))
             })

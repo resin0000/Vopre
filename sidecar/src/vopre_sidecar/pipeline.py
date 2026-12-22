@@ -8,7 +8,7 @@ MMO 也共用同一份分軌快取（_prepare_stems），只是最後改成混�
 快取放在資料夾裡（song_cache.SONG_CACHE_DIR），輸出資料夾只放成品。
 
 產出流程：去混響（可關閉）→ 拍點／調性分析 → 決定 BPM 與前置空白 → 輸出補好空白的分軌
-          → 主唱 MIDI → 和聲 MIDI → 各格式匯出與打包
+          → 主唱 MIDI → 和聲 MIDI → 靜音影片（YouTube 來源） → 各格式匯出與打包
 
 取消只在步驟之間生效（_checkpoint），不中斷進行中的運算；
 需要立刻停止時，前端直接結束整個 sidecar 行程（已完成的步驟都在快取裡）。
@@ -19,6 +19,8 @@ step_fraction 是階段內的進度或 None（見 progress.py）；顯示文字�
 import os
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+
+import soundfile as sf
 
 from . import runtime_env  # noqa: F401  # 必須最先載入：設定 CPU 執行緒上限
 from .audio_sep import (
@@ -47,8 +49,10 @@ from .midi_transcribe import transcribe_backing_vocal, transcribe_main_vocal
 from .mmo_export import mix_mmo_audio
 from .music_key import estimate_key, estimate_key_segments
 from .pack_export import resolve_midi_tempo, write_exports_and_info
+from .preview import mmo_tracks, save_original, stem_tracks
 from .progress import StepProgress, report_stage
 from .song_cache import (
+    MMO_FORMATS,
     cached_song_paths,
     load_meta,
     migrate_legacy_layout,
@@ -58,6 +62,7 @@ from .song_cache import (
     save_meta,
     touch_last_used,
 )
+from .source_video import sync_video, youtube_url
 
 
 @dataclass
@@ -103,6 +108,7 @@ def _separate_new_stems(paths, source_id, url, source_file, use_gpu, device_labe
     report_stage(progress, "prepare_audio")
     source_wav = prepare_source_wav(url, source_file, temp_dir)
     _checkpoint(cancel_event, "prepare_audio")
+    save_original(source_wav, paths)
     separate_three_stems(
         source_wav, temp_dir, paths,
         use_gpu=use_gpu, device_label=device_label, progress=progress, sep_info=mode_info,
@@ -132,8 +138,20 @@ def _dry_stems_ready(paths, meta, model):
     return paths.has_dry_stems() and meta.get("dereverb_model", DEFAULT_DEREVERB) == model
 
 
+def _make_video(paths, out_path, audio_path, pad_sec, wanted, use_gpu, temp_dir, progress, cancel_event):
+    """對齊 audio_path（成品音檔）做靜音影片。回傳 ((路徑, 秒數) 或 None, 是否失敗)。"""
+    meta = load_meta(paths)
+    duration = sf.info(audio_path).duration
+    video, failed = sync_video(
+        meta, out_path, youtube_url(meta.get("source_id")), pad_sec, duration, wanted, use_gpu, temp_dir, progress,
+    )
+    save_meta(paths, meta)
+    _checkpoint(cancel_event, "video")
+    return ((video, duration) if video else None), failed
+
+
 def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems, cancel_event, badge=None,
-                     dereverb=DEFAULT_DEREVERB, run_main_midi=True, run_backing_midi=True):
+                     dereverb=DEFAULT_DEREVERB, run_main_midi=True, run_backing_midi=True, keep_video=False):
     """
     從快取裡的原始分軌產出所有成品，回傳結果 dict。
     dereverb：去混響模型 id；None = 不去混響，直接用原始分軌轉 MIDI。
@@ -147,6 +165,9 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
         for raw, out in ((paths.raw_inst, paths.out_inst), (paths.raw_main, paths.out_main), (paths.raw_backing, paths.out_backing)):
             write_padded_wav(raw, out, 0.0)
         _checkpoint(cancel_event, "pad_stems")
+        video, video_failed = _make_video(
+            paths, paths.video, paths.out_inst, 0.0, keep_video, use_gpu, temp_dir, progress, cancel_event,
+        )
         report_stage(progress, "export")
         summary_md, _ = write_exports_and_info(
             paths,
@@ -162,6 +183,8 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
             backing_midi=False,
             lyric_options=settings.lyric_options,
             project_bpm=resolve_midi_tempo(meta.get("bpm_detected"), settings.manual_bpm)[0],
+            video=video,
+            video_failed=video_failed,
         )
         _checkpoint(cancel_event, "export")
         return {
@@ -176,6 +199,7 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
             "backing_voices": 0,
             "stems": {"instrumental": paths.out_inst, "main_vocal": paths.out_main, "backing_vocal": paths.out_backing},
             "midi": {},
+            "preview": stem_tracks(paths),
         }
 
     effective_dereverb = dereverb if run_main_midi else None
@@ -269,6 +293,10 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
         )
         _checkpoint(cancel_event, "backing_midi")
 
+    video, video_failed = _make_video(
+        paths, paths.video, paths.out_inst, pad_sec, keep_video, use_gpu, temp_dir, progress, cancel_event,
+    )
+
     # 5. 匯出（不再打包 ZIP，避免多佔一份硬碟空間）
     report_stage(progress, "export")
     summary_md, _ = write_exports_and_info(
@@ -289,6 +317,8 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
         lyric_options=settings.lyric_options,
         main_midi=run_main_midi,
         backing_midi=run_backing_midi,
+        video=video,
+        video_failed=video_failed,
     )
     if cancel_event.is_set():
         raise PipelineCancelled("export")
@@ -309,6 +339,7 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
         "backing_voices": used_voices or 0,
         "stems": {"instrumental": paths.out_inst, "main_vocal": paths.out_main, "backing_vocal": paths.out_backing},
         "midi": midi_out,
+        "preview": stem_tracks(paths, pad_sec),
     }
 
 
@@ -371,11 +402,12 @@ def _prepare_stems(url, source_file, sep_mode, custom_sep, inst_file, reuse_stem
 
 def run_full_pipeline(url, source_file, sep_mode, reuse_stem_cache, settings, temp_dir, progress, cancel_event,
                       custom_sep=None, dereverb=DEFAULT_DEREVERB, inst_file=None, inst_url=None, output_dir=None,
-                      run_main_midi=True, run_backing_midi=True, use_gpu_pref=True, gpu_limit_pct=100):
+                      run_main_midi=True, run_backing_midi=True, use_gpu_pref=True, gpu_limit_pct=100, keep_video=False):
     """
     sep_mode: "fast" / "quality", or "custom" with custom_sep = {"vocals": model id, "karaoke": model id}.
     dereverb: the de-reverb model id, or None to make MIDI from the stems as separated.
     inst_file / inst_url: optional official instrumental (a local file or a YouTube link) to align and use.
+    keep_video: for a YouTube source, also keep its video, muted and aligned with the stems.
     """
     use_gpu, device_label = _effective_gpu_choice(use_gpu_pref)
     with compute_device_context(use_gpu), gpu_throttle(_effective_throttle(use_gpu, gpu_limit_pct)):
@@ -387,6 +419,7 @@ def run_full_pipeline(url, source_file, sep_mode, reuse_stem_cache, settings, te
         return _produce_outputs(
             paths, settings, use_gpu, temp_dir, progress, reused_stems=stems_ready, cancel_event=cancel_event,
             dereverb=dereverb, run_main_midi=run_main_midi, run_backing_midi=run_backing_midi,
+            keep_video=keep_video,
         )
 
 
@@ -411,13 +444,13 @@ def run_midi_only_pipeline(song_name, settings, temp_dir, progress, cancel_event
 
 def run_mmo_pipeline(url, source_file, song_name, sep_mode, temp_dir, progress, cancel_event,
                      custom_sep=None, inst_file=None, inst_url=None, output_dir=None, backing_gain_db=0.0,
-                     mmo_format="wav", use_gpu_pref=True, gpu_limit_pct=100, reuse_stem_cache=True):
+                     mmo_format="wav", use_gpu_pref=True, gpu_limit_pct=100, reuse_stem_cache=True, keep_video=False):
     """
     Music Minus One：只混出 Inst + Backing 單一音檔，輸出資料夾不放 Main_Vocal 與 MIDI。
     分軌和「分離＋MIDI」共用資料夾裡的同一份快取：做過的歌不必再分離一次。
     """
     use_gpu, device_label = _effective_gpu_choice(use_gpu_pref)
-    ext = mmo_format if mmo_format in ("wav", "flac", "mp3") else "wav"
+    ext = mmo_format if mmo_format in MMO_FORMATS else "wav"
 
     with compute_device_context(use_gpu), gpu_throttle(_effective_throttle(use_gpu, gpu_limit_pct)):
         if song_name is not None:
@@ -441,20 +474,28 @@ def run_mmo_pipeline(url, source_file, song_name, sep_mode, temp_dir, progress, 
 
         report_stage(progress, "mix_mmo")
         os.makedirs(out_dir, exist_ok=True)
-        out_name = f"{title}_MMO.{ext}"
-        mmo_out_path = os.path.join(out_dir, out_name)
+        mmo_out_path = paths.mmo(ext)
+        out_name = os.path.basename(mmo_out_path)
         mix_mmo_audio(inst_wav, backing_wav, mmo_out_path, backing_gain_db=backing_gain_db, audio_format=ext)
         _checkpoint(cancel_event, "mix_mmo")
+        video, video_failed = _make_video(
+            paths, paths.mmo_video, mmo_out_path, 0.0, keep_video, use_gpu, temp_dir, progress, cancel_event,
+        )
 
         report_stage(progress, "export")
         gain_txt = f"{backing_gain_db:+.1f} dB" if abs(backing_gain_db) >= 0.05 else "0 dB"
 
         def _summary():
-            return "\n".join([
+            lines = [
                 "### " + title + tr("punct.parenthesized", value=tr("badge.mmo")),
                 tr("summary.mmo_file", name=out_name),
                 tr("summary.mmo_gain", gain=gain_txt),
-            ])
+            ]
+            if video:
+                lines.append(tr("summary.video_file", name=os.path.basename(video[0])))
+            if video_failed:
+                lines.append(tr("summary.video_failed"))
+            return "\n".join(lines)
 
         return {
             "song": title,
@@ -468,4 +509,5 @@ def run_mmo_pipeline(url, source_file, song_name, sep_mode, temp_dir, progress, 
             "backing_voices": 0,
             "stems": {"mmo": mmo_out_path},
             "midi": {},
+            "preview": mmo_tracks(paths, mmo_out_path),
         }

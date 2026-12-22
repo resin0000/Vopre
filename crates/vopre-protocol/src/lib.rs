@@ -56,6 +56,12 @@ request!(Initialize, "initialize", InitializeParams, InitializeResult);
 request!(SetLanguage, "set_language", LanguageParams, Option<Value>);
 request!(ModelsCatalog, "models.catalog", Empty, ModelCatalog);
 request!(SongsList, "songs.list", Empty, SongsListResult);
+request!(
+    SongsDelete,
+    "songs.delete",
+    SongsDeleteParams,
+    SongsDeleteResult
+);
 request!(JobRun, "job.run", JobRunParams, JobResult);
 request!(Shutdown, "shutdown", Empty, Option<Value>);
 
@@ -477,6 +483,21 @@ pub struct Song {
     pub dir: PathBuf,
 }
 
+/// Delete what Vopre made for a song: its outputs in `dir` and its cache.
+#[derive(Debug, Clone, Serialize)]
+pub struct SongsDeleteParams {
+    /// [`JobResult::song`]
+    pub name: String,
+    /// [`JobResult::song_dir`]
+    pub dir: PathBuf,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SongsDeleteResult {
+    /// Files left in the folder because Vopre didn't make them.
+    pub kept: Vec<String>,
+}
+
 // ---------------------------------------------------------------------------
 // job.run
 // ---------------------------------------------------------------------------
@@ -746,6 +767,8 @@ pub struct JobRunParams {
     pub lyric: Option<LyricSettings>,
     /// Reuse cached stems when the same song was separated before with the same models.
     pub reuse_stem_cache: bool,
+    /// For a YouTube source: also keep its video, muted and aligned with the stems.
+    pub keep_video: bool,
     pub midi: MidiSettings,
 }
 
@@ -767,6 +790,30 @@ pub struct JobResult {
     pub backing_voices: u32,
     pub stems: Stems,
     pub midi: VocalMidi,
+    /// What the done screen can play, in display order.
+    #[serde(default)]
+    pub preview: Vec<PreviewTrack>,
+}
+
+/// An audio file to listen to. All of a job's tracks share the timeline of its output files.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct PreviewTrack {
+    pub kind: PreviewKind,
+    pub path: PathBuf,
+    /// Seconds on the timeline before the file starts.
+    #[serde(default)]
+    pub lead_in_sec: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PreviewKind {
+    /// The song as it was before separation.
+    Original,
+    Instrumental,
+    MainVocal,
+    BackingVocal,
+    Mmo,
 }
 
 /// Text the sidecar writes once per language (`{"zhtw": ..., "en": ..., "ja": ...}`), so a
@@ -819,6 +866,7 @@ pub enum Stage {
     MainMidi,
     BackingMidi,
     MixMmo,
+    Video,
     Export,
     #[serde(other)]
     Unknown,
@@ -892,6 +940,7 @@ mod tests {
             output_dir: None,
             lyric: None,
             reuse_stem_cache: true,
+            keep_video: false,
             midi: MidiSettings::default(),
         };
         let v = serde_json::to_value(&p).unwrap();

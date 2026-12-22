@@ -9,7 +9,7 @@ use crate::stage_text::{self, MESSAGES_PER_STAGE};
 
 const LOCALES: [&str; 5] = ["en", "zh-TW", "zh-CN", "ja", "ko"];
 
-const SOURCES: [(&str, &str); 29] = [
+const SOURCES: [(&str, &str); 32] = [
     ("model_list.rs", include_str!("model_list.rs")),
     ("main.rs", include_str!("main.rs")),
     ("shell.rs", include_str!("shell.rs")),
@@ -26,6 +26,9 @@ const SOURCES: [(&str, &str); 29] = [
     ("job/models_panel.rs", include_str!("job/models_panel.rs")),
     ("job/compute_card.rs", include_str!("job/compute_card.rs")),
     ("job/status.rs", include_str!("job/status.rs")),
+    ("job/delete_song.rs", include_str!("job/delete_song.rs")),
+    ("player/view.rs", include_str!("player/view.rs")),
+    ("player/track.rs", include_str!("player/track.rs")),
     ("engine.rs", include_str!("engine.rs")),
     ("download_progress.rs", include_str!("download_progress.rs")),
     ("stage_text.rs", include_str!("stage_text.rs")),

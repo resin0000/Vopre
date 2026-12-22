@@ -114,9 +114,9 @@ SEP_MODES = {
         "stage2": MDX_KARAOKE_MODEL,
     },
     "balanced": {
-        "quality_name": "MDX (UVR-MDX-NET-Voc_FT + UVR_MDXNET_KARA_2)",
+        "quality_name": "UVR-MDX-NET-Voc_FT + BS-RoFormer Karaoke (anvuew)",
         "stage1": MDX_VOCFT_MODEL,
-        "stage2": MDX_KARAOKE_MODEL,
+        "stage2": KARAOKE_MODEL_NAME,
     },
     "quality": {
         "quality_name": "BS-RoFormer + BS-RoFormer Karaoke (anvuew)",

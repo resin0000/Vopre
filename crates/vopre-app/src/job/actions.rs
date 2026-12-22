@@ -168,6 +168,9 @@ impl JobView {
             activity,
             models_revision,
             run: Run::Idle,
+            player: None,
+            _player_events: None,
+            deleting: false,
             rotator: MessageRotator::default(),
             ticks: 0,
             show_detail: false,
@@ -198,8 +201,28 @@ impl JobView {
             sound::play(cue);
         }
         self.run = run;
+        self.open_player(cx);
         let busy = self.is_busy();
         self.activity.update(cx, |a, cx| a.set_job_busy(busy, cx));
+    }
+
+    /// A player for the finished song, or none (which stops one that was playing).
+    pub(super) fn open_player(&mut self, cx: &mut Context<Self>) {
+        self.player = match &self.run {
+            Run::Done { result, .. } => PlayerView::open(
+                &result.preview,
+                self.options.preview_volume,
+                self.focus.clone(),
+                cx,
+            ),
+            _ => None,
+        };
+        self._player_events = self.player.as_ref().map(|player| {
+            cx.subscribe(player, |this, _, event: &PlayerEvent, cx| {
+                let PlayerEvent::VolumeChanged(pct) = *event;
+                this.update_options(cx, |o| o.preview_volume = pct);
+            })
+        });
     }
 
     /// Refill the preset menu from the saved presets and select the current one.
@@ -638,6 +661,7 @@ impl JobView {
             mode: self.mode,
             // Matching cached stems are always reused (the sidecar checks source and models).
             reuse_stem_cache: true,
+            keep_video: o.keep_video && matches!(source, Source::Url(_)),
             sep_mode,
             custom_sep,
             // Start is blocked while de-reverb is on with no model.
@@ -671,7 +695,7 @@ impl JobView {
     }
 
     pub(super) fn start(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        if self.is_busy() || self.start_blocker(cx).is_some() {
+        if self.is_busy() || self.deleting || self.start_blocker(cx).is_some() {
             return;
         }
         let checked = self.source(cx).and_then(|source| {
@@ -798,6 +822,7 @@ impl JobView {
             dereverb: params.dereverb.is_some(),
             run_main_midi: params.run_main_midi,
             run_backing_midi: params.run_backing_midi,
+            keep_video: params.keep_video,
         });
         self.set_run(
             Run::Running {
@@ -969,6 +994,69 @@ impl JobView {
         cx: &mut Context<Self>,
     ) {
         self.start(window, cx);
+    }
+
+    /// Space plays or pauses.
+    pub(super) fn on_toggle_playback(
+        &mut self,
+        _: &TogglePlayback,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.player_key(window, cx, PlayerView::toggle);
+    }
+
+    /// Q.
+    pub(super) fn on_previous_track(
+        &mut self,
+        _: &PreviousTrack,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.player_key(window, cx, |player, cx| player.step_track(-1, cx));
+    }
+
+    /// E.
+    pub(super) fn on_next_track(
+        &mut self,
+        _: &NextTrack,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.player_key(window, cx, |player, cx| player.step_track(1, cx));
+    }
+
+    /// A or the left arrow.
+    pub(super) fn on_seek_back(
+        &mut self,
+        _: &SeekBack,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.player_key(window, cx, |player, cx| player.skip(false, cx));
+    }
+
+    /// D or the right arrow.
+    pub(super) fn on_seek_forward(
+        &mut self,
+        _: &SeekForward,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.player_key(window, cx, |player, cx| player.skip(true, cx));
+    }
+
+    /// Give a key to the player, unless it is meant for a text box or a focused control.
+    fn player_key(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        run: impl FnOnce(&mut PlayerView, &mut Context<PlayerView>),
+    ) {
+        match &self.player {
+            Some(player) if self.focus.is_focused(window) => player.update(cx, run),
+            _ => cx.propagate(),
+        }
     }
 
     pub(super) fn on_cancel_action(

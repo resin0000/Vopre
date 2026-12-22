@@ -44,6 +44,7 @@ pub struct PlanSpec {
     pub dereverb: bool,
     pub run_main_midi: bool,
     pub run_backing_midi: bool,
+    pub keep_video: bool,
 }
 
 impl JobSteps {
@@ -57,6 +58,7 @@ impl JobSteps {
             dereverb,
             run_main_midi: true,
             run_backing_midi: true,
+            keep_video: false,
         })
     }
 
@@ -67,7 +69,7 @@ impl JobSteps {
         };
         let any_midi =
             spec.mode == JobMode::Separate && (spec.run_main_midi || spec.run_backing_midi);
-        let steps = base
+        let mut steps: Vec<_> = base
             .iter()
             .copied()
             .filter(|s| {
@@ -89,6 +91,14 @@ impl JobSteps {
             })
             .map(|s| (s, StepState::Pending))
             .collect();
+        // The video is made right before the exports, which may put it in the project file.
+        if spec.keep_video {
+            let export = steps.iter().position(|(s, _)| *s == Stage::Export);
+            steps.insert(
+                export.unwrap_or(steps.len()),
+                (Stage::Video, StepState::Pending),
+            );
+        }
         Self { steps }
     }
 
@@ -177,6 +187,7 @@ mod tests {
             dereverb: true,
             run_main_midi: true,
             run_backing_midi: true,
+            keep_video: false,
         })
         .iter()
         .map(|(s, _)| s)
@@ -199,6 +210,7 @@ mod tests {
             dereverb: true,
             run_main_midi: false,
             run_backing_midi: false,
+            keep_video: false,
         })
         .iter()
         .map(|(s, _)| s)
@@ -221,6 +233,7 @@ mod tests {
             dereverb: true,
             run_main_midi: false,
             run_backing_midi: true,
+            keep_video: false,
         })
         .iter()
         .map(|(s, _)| s)
@@ -229,6 +242,23 @@ mod tests {
         assert!(!backing_only.contains(&Stage::MainMidi));
         assert!(backing_only.contains(&Stage::BackingMidi));
         assert!(backing_only.contains(&Stage::BeatGrid));
+    }
+
+    #[test]
+    fn keeping_the_video_adds_a_step_before_the_export() {
+        let mut spec = PlanSpec {
+            mode: JobMode::Mmo,
+            cached_song: false,
+            dereverb: false,
+            run_main_midi: false,
+            run_backing_midi: false,
+            keep_video: true,
+        };
+        for mode in [JobMode::Mmo, JobMode::Separate] {
+            spec.mode = mode;
+            let steps: Vec<Stage> = JobSteps::from_plan(spec).iter().map(|(s, _)| s).collect();
+            assert_eq!(steps[steps.len() - 2..], [Stage::Video, Stage::Export]);
+        }
     }
 
     #[test]

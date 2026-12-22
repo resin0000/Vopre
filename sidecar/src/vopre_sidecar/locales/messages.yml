@@ -28,6 +28,18 @@ error.song_stems_missing:
   en: "Stems for this song are missing. Please process it again."
   ja: "この曲の分離データが見つかりません。最初から処理し直してください。"
   ko: "이 곡의 분리 스템 파일을 찾을 수 없습니다. 전체 과정을 다시 실행해 주세요."
+error.delete_not_vopre:
+  zh-TW: "這個資料夾不是 Vopre 為這首歌建立的，沒有刪除任何檔案：{path}"
+  zh-CN: "这个文件夹不是 Vopre 为这首歌创建的，没有删除任何文件：{path}"
+  en: "Vopre did not create this folder for this song, so nothing was deleted: {path}"
+  ja: "この曲のために Vopre が作成したフォルダーではないため、何も削除しませんでした：{path}"
+  ko: "Vopre가 이 곡을 위해 만든 폴더가 아니므로 아무것도 삭제하지 않았습니다: {path}"
+error.delete_in_use:
+  zh-TW: "檔案正被其他程式使用，請先關閉後再刪除：{path}"
+  zh-CN: "文件正被其他程序使用，请先关闭后再删除：{path}"
+  en: "A file is open in another program. Close it and try again: {path}"
+  ja: "ファイルが別のアプリで使用中です。閉じてからもう一度お試しください：{path}"
+  ko: "파일이 다른 프로그램에서 사용 중입니다. 닫은 후 다시 시도해 주세요: {path}"
 
 # Punctuation
 punct.list_separator:
@@ -170,6 +182,12 @@ info.file.rpp:
   en: "REAPER project"
   ja: "REAPER プロジェクト"
   ko: "REAPER 프로젝트 파일"
+info.file.video:
+  zh-TW: "靜音影片"
+  zh-CN: "静音视频"
+  en: "Muted video"
+  ja: "無音動画"
+  ko: "무음 영상"
 info.file.musicxml:
   zh-TW: "MusicXML 樂譜檔"
   zh-CN: "MusicXML 乐谱文件"
@@ -232,6 +250,18 @@ summary.mmo_file:
   en: "- **Output file**: {name} (Instrumental + Backing mixed; Main vocal discarded)"
   ja: "- **出力ファイル**：{name}（伴奏＋ハモリのみ、メインボーカルは保存せず）"
   ko: "- **출력 파일**: {name} (반주 + 화음 믹스, 메인 보컬 제외)"
+summary.video_file:
+  zh-TW: "- **靜音影片**：{name}"
+  zh-CN: "- **静音视频**：{name}"
+  en: "- **Muted video**: {name}"
+  ja: "- **無音動画**：{name}"
+  ko: "- **무음 영상**: {name}"
+summary.video_failed:
+  zh-TW: "- **影片沒有存到**：下載或轉檔失敗，其他檔案不受影響"
+  zh-CN: "- **视频未保存**：下载或转码失败，其他文件不受影响"
+  en: "- **Video not saved**: the download or conversion failed; other files are unaffected"
+  ja: "- **動画は保存できませんでした**：ダウンロードか変換に失敗しました。他のファイルには影響ありません"
+  ko: "- **영상 저장 실패**: 다운로드 또는 변환에 실패했습니다. 다른 파일에는 영향이 없습니다"
 summary.mmo_gain:
   zh-TW: "- **和聲音量調整**：{gain}"
   zh-CN: "- **和声音量调整**：{gain}"

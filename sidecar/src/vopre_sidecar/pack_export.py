@@ -94,6 +94,8 @@ def write_exports_and_info(
     main_midi=True,
     backing_midi=True,
     project_bpm=None,
+    video=None,
+    video_failed=False,
 ):
     """
     產生各格式匯出檔與 06_Song_Info.txt（工作階段的語言），
@@ -103,13 +105,13 @@ def write_exports_and_info(
     資料夾裡上次留下的 .mid（速度、前置空白可能不同）不會混進來；樂譜只在本次有主唱 MIDI 時才出。
     key_segments：轉調區段 [(開始秒, 結束秒, KeyInfo)]，在各語言摘要裡各自格式化。
     project_bpm：bpm 為 None（不寫進資訊檔）時工程檔用的速度，預設 120。
+    video：已和分軌對齊的靜音影片 (路徑, 秒數)，只放進 .rpp（DAWproject 的影片沒有 DAW 確定讀得到）。
     """
     fmt_set = set(export_formats if export_formats is not None else DEFAULT_EXPORT_FORMATS)
-    song_dir = paths.song_dir
-    info_txt_path = os.path.join(song_dir, "06_Song_Info.txt")
-    dawproject_path = os.path.join(song_dir, f"{song_title}.dawproject")
-    rpp_path = os.path.join(song_dir, f"{song_title}.rpp")
-    musicxml_path = os.path.join(song_dir, "07_Score_Melody.musicxml")
+    info_txt_path = paths.info_txt
+    dawproject_path = paths.dawproject
+    rpp_path = paths.rpp
+    musicxml_path = paths.musicxml
 
     def bpm_text():
         hint = bpm_hint(bpm, tempo_confidence)
@@ -139,7 +141,7 @@ def write_exports_and_info(
     ):
         written.add(dawproject_path)
     if "rpp" in fmt_set and _export_safely(
-        "REAPER (.rpp)", export_reaper_rpp, song_title, rpp_path, audio_tracks, midi_tracks, daw_bpm
+        "REAPER (.rpp)", export_reaper_rpp, song_title, rpp_path, audio_tracks, midi_tracks, daw_bpm, video=video
     ):
         written.add(rpp_path)
     if "musicxml" in fmt_set and main_midi and os.path.exists(paths.main_mid) and _export_safely(
@@ -147,7 +149,7 @@ def write_exports_and_info(
     ):
         written.add(musicxml_path)
 
-    lyrics_txt_path = os.path.join(song_dir, "08_Lyrics.txt")
+    lyrics_txt_path = paths.lyrics_txt
     if lyric_options and getattr(lyric_options, "enabled", False) and getattr(lyric_options, "reference_lyrics", "").strip():
         lang = str(getattr(lyric_options, "language", "ja") or "ja").strip().lower()
         inc_rom = lyric_options.resolved_output_mode() in ("pinyin", "romaji")
@@ -173,6 +175,8 @@ def write_exports_and_info(
         f.write(tr("info.lead_in", value=pad_text()) + "\n")
         f.write(tr("info.lead_in_note_1") + "\n")
         f.write(tr("info.lead_in_note_2") + "\n")
+        if video:
+            f.write(f"{tr('info.file.video')}: {os.path.basename(video[0])}\n")
         if backing_voices_used is not None:
             f.write(tr("info.harmony_parts", count=backing_voices_used) + "\n")
         if overlap_warnings:
@@ -202,6 +206,10 @@ def write_exports_and_info(
                 if backing_voices_used > 0
                 else tr("summary.harmony_none")
             )
+        if video:
+            lines.append(tr("summary.video_file", name=os.path.basename(video[0])))
+        if video_failed:
+            lines.append(tr("summary.video_failed"))
         if overlap_warnings:
             lines.append(tr("summary.harmony_bleed", value=warnings_text()))
         return "\n".join(lines)

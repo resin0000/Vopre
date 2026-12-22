@@ -822,6 +822,12 @@ stage:
     zh-CN: "导出文件"
     ja: "ファイルの書き出し"
     ko: "파일 내보내기"
+  video:
+    en: "Preparing the video"
+    zh-TW: "處理影片"
+    zh-CN: "处理视频"
+    ja: "動画を処理中"
+    ko: "영상 처리 중"
   mix_mmo:
     en: "Mixing MMO audio"
     zh-TW: "混音產生 MMO 音檔"
@@ -885,6 +891,18 @@ job:
       zh-CN: "选择文件…"
       ja: "ファイル…"
       ko: "파일…"
+    keep_video:
+      en: "Keep the video (muted)"
+      zh-TW: "保留影片（靜音）"
+      zh-CN: "保留视频（静音）"
+      ja: "動画も保存（無音）"
+      ko: "영상 저장 (무음)"
+    keep_video_hint:
+      en: "Saves the video (up to 1080p H.264) without sound next to the stems, with black frames added at the start so it lines up with them."
+      zh-TW: "把影片（最高 1080p H.264）去掉聲音存在分軌旁邊，開頭補黑畫面，和分軌從 0 秒對齊。"
+      zh-CN: "把视频（最高 1080p H.264）去掉声音保存在分轨旁，开头补黑画面，与分轨从 0 秒对齐。"
+      ja: "動画（最大 1080p H.264）を無音でステムと同じ場所に保存します。先頭に黒画面を加えて、ステムと 0 秒から揃えます。"
+      ko: "영상(최대 1080p H.264)을 소리 없이 트랙 옆에 저장합니다. 앞에 검은 화면을 넣어 트랙과 0초부터 맞춥니다."
     inst_url:
       en: "Official instrumental link"
       zh-TW: "官方伴奏連結"
@@ -2180,6 +2198,159 @@ job:
       zh-CN: "摘要"
       ja: "概要"
       ko: "요약"
+  delete:
+    button:
+      en: "Delete this song"
+      zh-TW: "刪除這首歌"
+      zh-CN: "删除这首歌"
+      ja: "この曲を削除"
+      ko: "이 곡 삭제"
+    title:
+      en: "Delete “%{name}”?"
+      zh-TW: "刪除「%{name}」？"
+      zh-CN: "删除“%{name}”？"
+      ja: "「%{name}」を削除しますか？"
+      ko: "“%{name}”을(를) 삭제할까요?"
+    body:
+      en: "This deletes the files Vopre made for this song and its cache. It can't be undone."
+      zh-TW: "會刪除 Vopre 為這首歌產生的檔案與快取，無法復原。"
+      zh-CN: "会删除 Vopre 为这首歌生成的文件与缓存，无法恢复。"
+      ja: "この曲のために Vopre が作成したファイルとキャッシュを削除します。元に戻せません。"
+      ko: "Vopre가 이 곡을 위해 만든 파일과 캐시를 삭제합니다. 되돌릴 수 없습니다."
+    output:
+      en: "Output: %{path}"
+      zh-TW: "輸出：%{path}"
+      zh-CN: "输出：%{path}"
+      ja: "出力：%{path}"
+      ko: "출력: %{path}"
+    cache:
+      en: "Cache: %{size}"
+      zh-TW: "快取：%{size}"
+      zh-CN: "缓存：%{size}"
+      ja: "キャッシュ：%{size}"
+      ko: "캐시: %{size}"
+    after:
+      en: "Processing this song again will separate it from scratch. Files you added to the folder yourself are kept."
+      zh-TW: "之後再處理這首歌時會從頭重新分離。你自己放進資料夾的檔案會保留。"
+      zh-CN: "之后再处理这首歌时会从头重新分离。你自己放进文件夹的文件会保留。"
+      ja: "もう一度処理するときは最初から分離し直します。自分でフォルダーに入れたファイルは残ります。"
+      ko: "이 곡을 다시 처리하면 처음부터 분리합니다. 폴더에 직접 넣은 파일은 유지됩니다."
+    confirm:
+      en: "Delete"
+      zh-TW: "刪除"
+      zh-CN: "删除"
+      ja: "削除"
+      ko: "삭제"
+    done:
+      en: "Deleted “%{name}”"
+      zh-TW: "已刪除「%{name}」"
+      zh-CN: "已删除“%{name}”"
+      ja: "「%{name}」を削除しました"
+      ko: "“%{name}”을(를) 삭제했습니다"
+    done_kept:
+      en: "Deleted “%{name}”. %{count} of your own files or folders are still in its folder"
+      zh-TW: "已刪除「%{name}」；資料夾內另有 %{count} 個你自己的檔案或資料夾，已保留"
+      zh-CN: "已删除“%{name}”；文件夹内另有 %{count} 个你自己的文件或文件夹，已保留"
+      ja: "「%{name}」を削除しました。自分で追加したファイルやフォルダー %{count} 件は残しています"
+      ko: "“%{name}”을(를) 삭제했습니다. 직접 추가한 파일이나 폴더 %{count}개는 남겨 두었습니다"
+    failed:
+      en: "Couldn't delete the song. %{error}"
+      zh-TW: "無法刪除這首歌。%{error}"
+      zh-CN: "无法删除这首歌。%{error}"
+      ja: "曲を削除できませんでした。%{error}"
+      ko: "곡을 삭제하지 못했습니다. %{error}"
+player:
+  title:
+    en: "Preview"
+    zh-TW: "試聽"
+    zh-CN: "试听"
+    ja: "試聴"
+    ko: "미리 듣기"
+  hint:
+    en: "Switching tracks continues from the same moment. Space plays or pauses; Q/E switch tracks; A/D or the arrow keys jump 5 seconds."
+    zh-TW: "切換音軌時會從同一個時間點繼續播放；按空白鍵播放／暫停，Q／E 切換音軌，A／D 或左右方向鍵倒退／快轉 5 秒。"
+    zh-CN: "切换音轨时会从同一个时间点继续播放；按空格键播放/暂停，Q/E 切换音轨，A/D 或左右方向键后退/前进 5 秒。"
+    ja: "トラックを切り替えても同じ位置から続けて再生します。スペースキーで再生／一時停止、Q／E でトラック切り替え、A／D か左右の矢印キーで 5 秒戻る／進む。"
+    ko: "트랙을 바꿔도 같은 지점부터 이어서 재생됩니다. 스페이스 키로 재생/일시정지, Q/E로 트랙 전환, A/D 또는 좌우 방향키로 5초 뒤로/앞으로."
+  track:
+    original:
+      en: "Original"
+      zh-TW: "原曲"
+      zh-CN: "原曲"
+      ja: "原曲"
+      ko: "원곡"
+    instrumental:
+      en: "Instrumental"
+      zh-TW: "伴奏"
+      zh-CN: "伴奏"
+      ja: "伴奏"
+      ko: "반주"
+    main_vocal:
+      en: "Lead vocal"
+      zh-TW: "主唱"
+      zh-CN: "主唱"
+      ja: "メインボーカル"
+      ko: "메인 보컬"
+    backing_vocal:
+      en: "Backing vocal"
+      zh-TW: "和聲"
+      zh-CN: "和声"
+      ja: "ハモリ"
+      ko: "화음"
+    mmo:
+      en: "MMO"
+      zh-TW: "MMO"
+      zh-CN: "MMO"
+      ja: "MMO"
+      ko: "MMO"
+  play:
+    en: "Play"
+    zh-TW: "播放"
+    zh-CN: "播放"
+    ja: "再生"
+    ko: "재생"
+  pause:
+    en: "Pause"
+    zh-TW: "暫停"
+    zh-CN: "暂停"
+    ja: "一時停止"
+    ko: "일시정지"
+  back:
+    en: "Back to the start"
+    zh-TW: "回到開頭"
+    zh-CN: "回到开头"
+    ja: "最初に戻る"
+    ko: "처음으로"
+  mute:
+    en: "Mute"
+    zh-TW: "靜音"
+    zh-CN: "静音"
+    ja: "ミュート"
+    ko: "음소거"
+  unmute:
+    en: "Unmute"
+    zh-TW: "取消靜音"
+    zh-CN: "取消静音"
+    ja: "ミュート解除"
+    ko: "음소거 해제"
+  volume:
+    en: "Volume"
+    zh-TW: "音量"
+    zh-CN: "音量"
+    ja: "音量"
+    ko: "음량"
+  failed:
+    en: "Can't play this track: %{error}"
+    zh-TW: "無法播放這一軌：%{error}"
+    zh-CN: "无法播放这一轨：%{error}"
+    ja: "このトラックを再生できません：%{error}"
+    ko: "이 트랙을 재생할 수 없습니다: %{error}"
+  device_lost:
+    en: "The sound device was disconnected. Press play to continue on the current one."
+    zh-TW: "音訊裝置已中斷，按播放即可改用目前的裝置繼續。"
+    zh-CN: "音频设备已断开，按播放即可改用当前的设备继续。"
+    ja: "音声デバイスが切断されました。再生を押すと現在のデバイスで続けます。"
+    ko: "오디오 장치 연결이 끊어졌습니다. 재생을 누르면 현재 장치로 이어서 재생합니다."
 picker:
   title:
     en: "Choose a model · %{step}"

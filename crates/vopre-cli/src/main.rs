@@ -112,6 +112,9 @@ enum Cmd {
         /// Separate again even if cached stems exist.
         #[arg(long)]
         no_cache: bool,
+        /// Keep the YouTube video too, muted and aligned with the stems. Ignored with --file.
+        #[arg(long)]
+        keep_video: bool,
         /// The song's official instrumental: aligned, kept as the instrumental stem and used to
         /// clean the vocal split. Ignored with --song.
         #[arg(long, value_name = "PATH", conflicts_with = "inst_url")]
@@ -481,6 +484,7 @@ fn run(cli: Cli) -> Result<()> {
             dereverb,
             formats,
             no_cache,
+            keep_video,
             inst_file,
             inst_url,
             quantize,
@@ -526,6 +530,7 @@ fn run(cli: Cli) -> Result<()> {
                 output_dir: None,
                 lyric: None,
                 reuse_stem_cache: !no_cache,
+                keep_video,
                 mode: JobMode::Separate,
                 run_main_midi: true,
                 run_backing_midi: true,
@@ -1005,6 +1010,7 @@ fn stage_label(stage: Stage) -> &'static str {
         Stage::MainMidi => "Lead vocal → MIDI",
         Stage::BackingMidi => "Harmony → MIDI",
         Stage::MixMmo => "Mixing MMO audio",
+        Stage::Video => "Preparing the video",
         Stage::Export => "Exporting files",
         Stage::Unknown => "Working",
     }

@@ -77,6 +77,9 @@ pub struct SetupView {
     language: Language,
     /// The tier picked on the models step (the saved one to start with).
     tier: Tier,
+    /// Nothing picked the tier yet: choose it by the device once the engine reports it.
+    tier_pending: bool,
+    cpu_only: bool,
     phase: Phase,
     /// The step vopre-env is on (its own words, shown as detail).
     step: Option<SharedString>,
@@ -103,6 +106,7 @@ impl SetupView {
         source: SourceMode,
         language: Language,
         tier: Tier,
+        tier_pending: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -113,6 +117,8 @@ impl SetupView {
             source,
             language,
             tier,
+            tier_pending,
+            cpu_only: false,
             phase: Phase::Environment,
             step: None,
             download: None,
@@ -211,6 +217,13 @@ impl SetupView {
                 match result {
                     Ok((engine, events)) => {
                         let engine = Arc::new(engine);
+                        this.cpu_only = !engine.info.device.use_gpu;
+                        if std::mem::take(&mut this.tier_pending) {
+                            if this.cpu_only {
+                                this.tier = Tier::Fast;
+                            }
+                            cx.emit(SetupEvent::TierChosen(this.tier));
+                        }
                         let needs = Tier::ALL.map(|t| tier_missing(&engine, t));
                         if needs[tier_index(this.tier)].is_empty() {
                             cx.emit(SetupEvent::Ready { engine, events });
@@ -476,6 +489,14 @@ impl SetupView {
         }
     }
 
+    fn recommended_tier(&self) -> Tier {
+        if self.cpu_only {
+            Tier::Fast
+        } else {
+            Tier::Balanced
+        }
+    }
+
     /// One tier to pick: name, a hardware suggestion and what it still needs to download.
     fn render_tier_card(
         &self,
@@ -523,7 +544,7 @@ impl SetupView {
                     .gap_2()
                     .items_center()
                     .child(Label::new(name).font_semibold())
-                    .when(tier == Tier::Balanced, |el| {
+                    .when(tier == self.recommended_tier(), |el| {
                         el.child(Tag::secondary().child(t!("setup.models.recommended")))
                     }),
             )

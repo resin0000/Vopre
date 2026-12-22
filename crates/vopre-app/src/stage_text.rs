@@ -38,6 +38,7 @@ pub fn key(stage: Stage) -> &'static str {
         Stage::MainMidi => "main_midi",
         Stage::BackingMidi => "backing_midi",
         Stage::MixMmo => "mix_mmo",
+        Stage::Video => "video",
         Stage::Export => "export",
         Stage::Unknown => "unknown",
     }
@@ -54,7 +55,7 @@ pub fn message(stage: Stage, n: u32) -> Option<String> {
         return None;
     }
     let progress_key = match stage {
-        Stage::MixMmo => "export",
+        Stage::MixMmo | Stage::Video => "export",
         _ => key(stage),
     };
     Some(t!(format!("progress.{progress_key}.{n}")).into_owned())
