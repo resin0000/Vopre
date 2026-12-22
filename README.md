@@ -22,10 +22,63 @@ A native desktop tool for **vocal stem separation and vocal MIDI transcription**
 
 ---
 
+## Why Vopre
+
+### 🎤 One app instead of a whole toolchain
+
+Getting the instrumental, backing-vocal stems and MIDI of a song used to look like this:
+
+1. Save the YouTube video as audio with a downloader
+2. Open a separation app and split vocals from the instrumental
+3. Run separation again to split lead from backing vocals (after hunting for a suitable model)
+4. Use another tool to turn the vocals into MIDI
+5. Open your DAW, drag every file in, and line up the beats by hand
+6. Find yet another tool if you want the lyrics aligned
+
+**In Vopre, you paste a link and press Start.** Downloading, separation, transcription, alignment and DAW export all happen in one window, and you get one tidy folder at the end.
+
+| | The usual way | Vopre |
+|---|---|---|
+| Apps needed | Downloader, separator, transcriber, DAW… | **One** |
+| Steps | Export, import and rename by hand at every stage | **Paste a link → Start** |
+| Choosing models | Research which model suits each step | **Pick Efficient / Balanced / Quality** |
+| Beat alignment | Drag clips into place in the DAW | **Drop everything at `0:00` and it's on the grid** |
+| Doing it again | Start over from scratch | **Reuse the stems, done in seconds** |
+
+### 🙌 No technical background needed
+
+- **Download and run**: a single `vopre.exe`. No Python to install, no commands to type, nothing to configure.
+- **Guided first launch**: choose your language and a folder; everything else is set up for you.
+- **No need to know AI models**: in Automatic mode just pick Efficient, Balanced or Quality and Vopre chooses the model for every step. Advanced users can switch to Manual and pick each one.
+- **A workflow you can read**: before you start, the right panel lists the steps that will run and the files you'll get; while it runs you see each step's progress and the time elapsed, so you always know what it's doing.
+- **Tells you when it's done**: a sound plays when processing finishes, so you can do something else in the meantime.
+
+### 🎯 Ready to use the moment it's done
+
+- **Clear, ordered file names**: `01_Instrumental`, `02_Main_Vocal`, `03_Backing_Vocal`, `04_Main_Vocal.mid`… you know what each file is at a glance.
+- **DAW projects that just open**: export projects for REAPER, Bitwig, Studio One or Cubase with every track laid out and on the beat.
+- **MMO tracks for practice**: remove the lead vocal in one click, keep the instrumental and backing vocals, adjust the backing level, and get a single file to sing along to.
+- **Harmony split into parts**: backing-vocal MIDI is split into separate voices, one track each, so you can practise exactly the part you want.
+- **Song info included**: BPM, key and key changes are written to a text file, handy for transcribing, arranging and practising.
+
+### 🔁 Gets easier the more you use it
+
+- **Come back to any song**: change MIDI settings, export another format, or make an MMO track from a song you already separated, without separating it again; just choose **Processed song** as the source.
+- **Remembers how you work**: save your favourite settings as presets, and your last options are kept automatically.
+- **Looks after itself**: the cache cleans itself up and updates take one click, so there's no disk space to babysit and no new versions to hunt down.
+
+### 🌏 Made for everyone
+
+- **Five UI languages**: English, 繁體中文, 简体中文, 日本語, 한국어, chosen on first launch.
+- **Japanese and Chinese lyrics**: align lyrics to the melody automatically, with optional romaji or pinyin, which makes learning songs in another language easier.
+- **Fits your computer**: uses your graphics card when there is one and falls back to the CPU when there isn't. Lower the GPU load limit and your computer stays usable while Vopre works.
+
+---
+
 ## Features
 
 - **Native desktop UI (Rust + GPUI)**: two-column workspace with a live **Output workflow preview** and **Compute device** controls on the right, plus top tabs for **3-Stem Separation**, **MMO (Inst + Backing)**, and **Settings**.
-- **Five languages**: English, 繁體中文, 简体中文, 日本語, 한국어 (configurable in **Settings**).
+- **Five languages**: English, 繁體中文, 简体中文, 日本語, 한국어 (chosen on first launch, changeable in **Settings**).
 - **Light & dark themes**: warm grey light theme and cool slate-blue dark theme, toggled from the top-right title bar and persisted in `settings.toml`.
 - **Two main workflows**:
   - **3-Stem Separation**: splits a song into Instrumental, Main vocal, and Backing vocals, with optional vocal-to-MIDI transcription (off by default for fast stem-only runs).
@@ -54,7 +107,54 @@ A native desktop tool for **vocal stem separation and vocal MIDI transcription**
   - Logic Pro, Ableton Live, FL Studio: drag the output stems and MIDI files directly onto `0:00` — all files share the same short lead-in silence so the first downbeat lands on a bar line.
 - **Hardware acceleration & load control**:
   - Automatically uses **NVIDIA CUDA** on Windows or **Apple MPS** on macOS when available, with a one-click **GPU acceleration / CPU only** toggle and a **GPU load limit** slider.
-- **Safe cancel & cache management**: stops cleanly after the current step while keeping finished stems cached; clear cached stems anytime from **Settings**.
+- **Safe cancel & cache management**: stops cleanly after the current step while keeping finished stems cached. When the cache grows past its limit (200 MB by default, adjustable or off in **Settings**), the songs used longest ago are cleaned up automatically; you can also clear it anytime.
+- **One-click updates**: when a new version is out, press **Update and restart** in **Settings** to download, verify and relaunch.
+
+---
+
+## Under the Hood
+
+<details>
+<summary>See what Vopre takes care of behind the scenes</summary>
+
+### 🎯 Built for covers and vocal practice
+- **One song, three uses**: a single separation gives you an MMO track for practice, stems and MIDI for working out harmonies, and a DAW project that opens ready to go.
+- **Vocals first**: MIDI is made for the lead and backing vocals only, and backing vocals can be split into separate voices, one track each.
+- **Aligned on arrival**: every stem and MIDI file shares one timeline with the same lead-in, so the first downbeat lands on a bar line; drop them into any DAW at `0:00` and they're on the grid.
+- **Official instrumental assist**: when you have the official instrumental, Vopre isolates the vocals by phase cancellation, lets AI clean up what's left, and keeps the original instrumental at full quality.
+
+### 🔒 Offline, clean, and out of your way
+- **Runs entirely on your computer**: your audio is never uploaded. Once models are downloaded, separation and transcription work offline (YouTube links aside).
+- **One folder, nothing scattered**: the Python runtime, AI models, cache and settings all live in the folder you choose. Nothing is written to the registry and your own Python installs are untouched. Delete the folder and Vopre is gone.
+- **Portable**: the folder can be recorded as a relative path, so the app and its folder can move together to another drive or a USB stick.
+- **A single executable**: just `vopre.exe`, no installer. The first launch walks you through language and folder; the rest installs itself.
+
+### ⚡ Saves time and disk space
+- **Models on demand**: first-run setup downloads only the separation models; MIDI, lyrics and de-reverb models arrive the first time you use them.
+- **No need to redo a song**: stem caches are identified by source, not by title, so changing the output folder or redoing only the MIDI reuses the existing stems. Different songs with the same title are numbered automatically and never overwrite each other.
+- **Lossless, compact cache**: cached stems are stored as 24-bit FLAC, about half the size of WAV with no loss in quality.
+- **Automatic cleanup**: when the song cache grows past its limit (200 MB by default), the songs used longest ago are removed; Python environments from older versions are removed after an update.
+- **Updates without reinstalling**: code and dependencies are tracked separately, so most updates are ready in seconds; the Python environment is rebuilt only when its packages actually change.
+
+### 🛡️ Dependable
+- **Downloads survive interruptions**: every download goes to a temporary file, resumes where it left off, and is checked for size and SHA-256 before it's used.
+- **No half-written files**: settings, engine files and updates are written in full first and swapped in at once, so a crash or power cut never leaves a broken file behind.
+- **Safe one-click updates**: press "Update and restart" in Settings; the download is verified before it replaces the app, and the original is put back if the swap fails.
+- **Safe cancel**: cancel any time; Vopre stops after the current step and keeps the stems it has finished.
+- **No conflicts**: models in use can't be deleted while a song is processing, and processing doesn't start while models are downloading.
+
+### 🌏 Thoughtful localisation
+- **Five UI languages**: English, 繁體中文, 简体中文, 日本語, 한국어, with automated tests making sure every text is translated in every language.
+- **The right glyphs**: the UI font follows the UI language (for example Yu Gothic UI for Japanese), so Windows doesn't draw Japanese kanji with Chinese glyph shapes.
+- **Lyrics in Japanese and Chinese**: lyrics can be aligned into the MIDI, with optional romaji or pinyin.
+
+### 🧩 Architecture
+- **Native UI × Python AI engine**: the interface is written in Rust with GPUI, so it starts fast and stays light; AI work runs in a separate Python engine (the sidecar), and the two talk over a versioned JSON-RPC protocol.
+- **Engine built in**: the Python engine's code is embedded in the executable, and [uv](https://github.com/astral-sh/uv) installs exactly the locked package versions, so every computer gets the same environment.
+- **Hardware acceleration**: NVIDIA CUDA on Windows and Apple MPS on macOS, with an adjustable GPU load limit so your computer stays usable.
+- **No leftover processes**: when the app closes, the Python engine and everything it started close with it; nothing keeps using your GPU in the background.
+
+</details>
 
 ---
 
