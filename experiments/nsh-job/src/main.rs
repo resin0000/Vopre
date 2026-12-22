@@ -2,6 +2,9 @@
 //! Windows and Liquid Glass on macOS? The job is simulated; nothing is downloaded or written.
 //!
 //! `VOPRE_BACKDROP` = popover (Acrylic, default) | window (Mica) | sidebar (Mica Alt) | none
+//! `VOPRE_GLASS` = regular (default) | clear | off, on macOS 26+; `VOPRE_BACKDROP` counts when off
+//! `VOPRE_WASH` = 0 to 100: how much of the sidebar's color covers the glass
+//! `VOPRE_GLASS_TEST` = 1: a piece of glass over stripes, to see what it does to them
 //! `VOPRE_LANG` = zh-TW (default) | zh-CN | en | ja | ko; `VOPRE_THEME` = light | dark
 
 #![cfg_attr(
@@ -20,13 +23,13 @@ mod ui;
 mod units;
 
 use nsh_base::{input, number_input, progress, theme};
-use nsh_core::GlassEffect;
 use nsh_core::desktop::{Backdrop, TitleBarOptions, TitleBarStyle, WindowAttributes};
 use nsh_core::element::desktop::{title_bar, window as app_window};
 use nsh_core::file_dialog::FileFilter;
 use nsh_core::geometry::size;
 use nsh_core::platform::{Appearance, Locale};
 use nsh_core::prelude::*;
+use nsh_core::{Color, GlassEffect};
 use vopre_protocol::{LyricLanguage, QuantizeGrid, QuantizeMode, Stage};
 
 use job::{Job, Run, SourceKind, Tier};
@@ -59,9 +62,33 @@ fn backdrop() -> Backdrop {
     }
 }
 
-/// How much of a surface's own color covers the material behind it.
+/// The Liquid Glass under the whole window. It needs a transparent window without a backdrop: over
+/// a backdrop it only samples that already blurred material and looks like plain blur.
+fn glass() -> GlassEffect {
+    if !cfg!(target_os = "macos") {
+        return GlassEffect::None;
+    }
+    match setting("VOPRE_GLASS").as_str() {
+        "off" => GlassEffect::None,
+        "clear" => GlassEffect::Clear,
+        _ => GlassEffect::Regular,
+    }
+}
+
+/// How much of the title bar's and sidebar's color covers the glass or material behind them.
+fn wash(material: f32) -> f32 {
+    if glass() == GlassEffect::None {
+        return cover(material);
+    }
+    setting("VOPRE_WASH")
+        .parse::<f32>()
+        .map_or(0.25, |percent| (percent / 100.0).clamp(0.0, 1.0))
+}
+
+/// How much of a surface's own color covers the material behind it. With glass, the surfaces that
+/// use this stay solid, so results are easy to read.
 fn cover(alpha: f32) -> f32 {
-    if backdrop() == Backdrop::None {
+    if glass() != GlassEffect::None || backdrop() == Backdrop::None {
         1.0
     } else {
         alpha
@@ -298,9 +325,8 @@ fn sidebar(job: Job) -> View {
     let busy = move || job.busy();
     view()
         .w(px(432.0))
-        .bg(move || theme().sidebar.opacity(cover(0.55)))
-        // Liquid Glass on macOS 26+; elsewhere the window's material shows through instead.
-        .glass_effect(GlassEffect::Regular)
+        // No glass here: the window's glass (macOS) or material (Windows) shows through.
+        .bg(move || theme().sidebar.opacity(wash(0.55)))
         .border_r_1()
         .border_color(move || theme().sidebar_border.opacity(0.7))
         .child(
@@ -627,6 +653,31 @@ fn bar(language: Signal<Option<SharedString>>, dark: Signal<bool>) -> View {
         )
 }
 
+/// Glass over sharp stripes. Liquid Glass bends them near its edge and has a bright rim;
+/// plain blur does neither.
+fn glass_test() -> View {
+    let stripes = (0..24).map(|i| {
+        view().flex_1().bg(match i % 3 {
+            0 => Color::rgba(255, 90, 80, 255),
+            1 => Color::rgba(250, 250, 250, 255),
+            _ => Color::rgba(40, 110, 240, 255),
+        })
+    });
+    view()
+        .h(px(180.0))
+        .child(view().absolute().inset_0().flex_row().children(stripes))
+        .child(
+            view()
+                .absolute()
+                .top(px(40.0))
+                .left(px(60.0))
+                .w(px(300.0))
+                .h(px(100.0))
+                .rounded(px(50.0))
+                .glass_effect(glass()),
+        )
+}
+
 #[native_module("vopre/experiment")]
 fn native(registry: &mut Registry) {
     registry.register::<App>();
@@ -656,7 +707,11 @@ pub fn App() -> impl IntoElement {
     title.height = Some(px(40.0));
     let mut attributes = WindowAttributes::default();
     attributes.title_bar = Some(title);
-    attributes.backdrop = Some(backdrop());
+    if glass() == GlassEffect::None {
+        attributes.backdrop = Some(backdrop());
+    } else {
+        attributes.transparent = Some(true);
+    }
     attributes.min_size = Some(Some(size(px(920.0), px(640.0))));
 
     app_window()
@@ -667,8 +722,9 @@ pub fn App() -> impl IntoElement {
         .content(move || {
             view()
                 .flex_1()
+                .glass_effect(glass())
                 .text_color(move || theme().foreground)
-                .child(bar(language, dark).bg(move || theme().sidebar.opacity(cover(0.35))))
+                .child(bar(language, dark).bg(move || theme().sidebar.opacity(wash(0.35))))
                 .child(
                     view()
                         .flex_1()
@@ -684,7 +740,10 @@ pub fn App() -> impl IntoElement {
                                     scroll()
                                         .flex_1()
                                         .child(view().flex_1().p_6().child(status(job))),
-                                ),
+                                )
+                                .when(setting("VOPRE_GLASS_TEST") == "1", |work| {
+                                    work.child(glass_test())
+                                }),
                         ),
                 )
         })

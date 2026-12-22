@@ -4,6 +4,7 @@
 use nsh_base::{
     ButtonElement, SelectItem, SliderValue, button, checkbox, select, slider, switch, theme,
 };
+use nsh_core::GlassEffect;
 use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
 
@@ -30,7 +31,7 @@ pub fn row() -> View {
 }
 
 /// A panel on the sidebar. Translucent, so the window's material shows through a little; not
-/// glass itself, because it sits on the sidebar's glass.
+/// glass itself, because it sits on the window's glass.
 pub fn card() -> View {
     view()
         .p_3()
@@ -38,7 +39,15 @@ pub fn card() -> View {
         .rounded(move || theme().radius)
         .border_1()
         .border_color(move || theme().border.opacity(0.7))
-        .bg(move || theme().card.opacity(0.6))
+        .bg(move || {
+            theme()
+                .card
+                .opacity(if crate::glass() == GlassEffect::None {
+                    0.6
+                } else {
+                    0.35
+                })
+        })
 }
 
 #[derive(Clone, Copy, PartialEq)]

@@ -17,6 +17,9 @@ cargo run
 | Variable | Values (default first) |
 |---|---|
 | `VOPRE_BACKDROP` | `popover` (Acrylic), `window` (Mica), `sidebar` (Mica Alt), `none` |
+| `VOPRE_GLASS` | macOS 26+: `regular`, `clear`, `off` (uses `VOPRE_BACKDROP` instead; choose this before macOS 26) |
+| `VOPRE_WASH` | `25`; 0 to 100, how much of the sidebar's color covers the glass |
+| `VOPRE_GLASS_TEST` | unset; `1` adds a piece of glass over stripes |
 | `VOPRE_THEME` | `dark`, `light` |
 | `VOPRE_LANG` | `zh-TW`, `zh-CN`, `en`, `ja`, `ko` |
 
@@ -33,13 +36,15 @@ cancels.
 `nightly` moves; `Cargo.lock` pins the commit, so every machine builds the same one. To take a newer
 one, run `cargo update nsh-core` and commit `Cargo.lock`. nsh needs Rust 1.97 or later.
 
-## To check on macOS (not run yet)
+## To check on macOS
 
-Needs macOS 14 or later; Liquid Glass needs macOS 26 or later.
+Needs macOS 14 or later; Liquid Glass needs macOS 26 or later. nsh has no strength setting, only
+`regular` or `clear` glass and a tint; what covers the glass and what lies behind it decide the rest.
 
-- [ ] It builds and opens.
-- [ ] The sidebar is Liquid Glass (`.glass_effect(..)` in `sidebar`). If the glass looks covered, lower
-      the sidebar's own tint there, or try `VOPRE_BACKDROP=none`.
+- [x] It builds and opens, and the layout is right.
+- [ ] With `VOPRE_GLASS_TEST=1`, the glass bends the stripes near its edge and has a bright rim. With
+      `VOPRE_GLASS=off` as well, it is gone.
+- [ ] The title bar and sidebar look like glass. Compare `VOPRE_GLASS=clear` and `VOPRE_WASH=0`.
 - [ ] The traffic lights sit well in the 40-point title bar, and the bar drags the window.
 - [ ] Text is readable over a busy wallpaper, in light and dark.
 - [ ] Typing Chinese or Japanese in the link and lyrics boxes, slider dragging, the file dialog.
