@@ -50,7 +50,7 @@ $cargo = [regex]::new('(?m)^version = "[^"]+"').Replace($cargo, "version = `"$Ve
 [IO.File]::WriteAllText((Resolve-Path Cargo.toml), $cargo)
 
 Invoke-Step 'Update Cargo.lock' { cargo update --workspace --offline }
-Invoke-Step 'Run tests' { cargo test -p vopre-app -p vopre-env }
+Invoke-Step 'Run tests' { cargo test -p vopre-app -p vopre-core -p vopre-env }
 Invoke-Step 'Build release executable' { cargo build --release -p vopre-app }
 
 $exe = 'target\release\vopre.exe'

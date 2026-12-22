@@ -4,12 +4,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_yaml::Value;
+use vopre_core::stages::{self, MESSAGES_PER_STAGE};
 
-use crate::stage_text::{self, MESSAGES_PER_STAGE};
+use crate::stage_text;
 
 const LOCALES: [&str; 5] = ["en", "zh-TW", "zh-CN", "ja", "ko"];
 
-const SOURCES: [(&str, &str); 32] = [
+const SOURCES: [(&str, &str); 28] = [
     ("model_list.rs", include_str!("model_list.rs")),
     ("main.rs", include_str!("main.rs")),
     ("shell.rs", include_str!("shell.rs")),
@@ -29,16 +30,12 @@ const SOURCES: [(&str, &str); 32] = [
     ("job/delete_song.rs", include_str!("job/delete_song.rs")),
     ("player/view.rs", include_str!("player/view.rs")),
     ("player/track.rs", include_str!("player/track.rs")),
-    ("engine.rs", include_str!("engine.rs")),
     ("download_progress.rs", include_str!("download_progress.rs")),
     ("stage_text.rs", include_str!("stage_text.rs")),
     ("locale.rs", include_str!("locale.rs")),
-    ("settings.rs", include_str!("settings.rs")),
-    ("units.rs", include_str!("units.rs")),
     ("models/mod.rs", include_str!("models/mod.rs")),
     ("models/actions.rs", include_str!("models/actions.rs")),
     ("models/view.rs", include_str!("models/view.rs")),
-    ("model_query.rs", include_str!("model_query.rs")),
     ("activity.rs", include_str!("activity.rs")),
     ("model_picker.rs", include_str!("model_picker.rs")),
     ("model_notes.rs", include_str!("model_notes.rs")),
@@ -194,8 +191,8 @@ fn texts_with_placeholders_get_arguments() {
 #[test]
 fn every_stage_has_a_label_and_fifty_messages() {
     let keys = all_keys();
-    for stage in stage_text::STAGES {
-        let name = stage_text::key(stage);
+    for stage in stages::STAGES {
+        let name = stages::key(stage);
         assert!(keys.contains_key(&format!("stage.{name}")), "stage.{name}");
         for n in 1..=MESSAGES_PER_STAGE {
             assert!(

@@ -5,11 +5,10 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rust_i18n::t;
 use vopre_env::{CancelToken, DataDir, Progress, Ready};
 use vopre_protocol::{
-    DeviceInfo, DeviceStatus, Empty, Initialize, InitializeParams, InitializeResult, JobMode,
-    Language, ModelCatalog, ModelsCatalog, SepMode,
+    Empty, Initialize, InitializeParams, InitializeResult, JobMode, Language, ModelCatalog,
+    ModelsCatalog, SepMode,
 };
 use vopre_sidecar::{Event, Sidecar};
 
@@ -115,23 +114,4 @@ pub fn download_bytes(
         }
     }
     (total, unknown)
-}
-
-/// One line about the compute device, for the header.
-pub fn device_text(device: &DeviceInfo) -> String {
-    match device.status {
-        DeviceStatus::Cuda => t!(
-            "device.cuda",
-            name = device.gpu_name.as_deref().unwrap_or("NVIDIA")
-        )
-        .into_owned(),
-        DeviceStatus::Mps => t!(
-            "device.mps",
-            name = device.gpu_name.as_deref().unwrap_or("Apple GPU")
-        )
-        .into_owned(),
-        DeviceStatus::CpuBuild => t!("device.cpu_build").into_owned(),
-        DeviceStatus::NoGpu => t!("device.no_gpu").into_owned(),
-        DeviceStatus::Unknown => t!("device.unknown").into_owned(),
-    }
 }

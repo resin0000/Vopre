@@ -13,7 +13,7 @@ impl JobView {
         let has_cuda = matches!(status, DeviceStatus::Cuda);
         let active_gpu = has_gpu && self.use_gpu;
         let status_text: SharedString = if active_gpu {
-            engine::device_text(&self.engine.info.device).into()
+            device_text(&self.engine.info.device).into()
         } else {
             t!("job.compute.cpu_active").into_owned().into()
         };
@@ -111,5 +111,24 @@ impl JobView {
                 )
             })
             .into_any_element()
+    }
+}
+
+/// One line about the compute device.
+fn device_text(device: &DeviceInfo) -> String {
+    match device.status {
+        DeviceStatus::Cuda => t!(
+            "device.cuda",
+            name = device.gpu_name.as_deref().unwrap_or("NVIDIA")
+        )
+        .into_owned(),
+        DeviceStatus::Mps => t!(
+            "device.mps",
+            name = device.gpu_name.as_deref().unwrap_or("Apple GPU")
+        )
+        .into_owned(),
+        DeviceStatus::CpuBuild => t!("device.cpu_build").into_owned(),
+        DeviceStatus::NoGpu => t!("device.no_gpu").into_owned(),
+        DeviceStatus::Unknown => t!("device.unknown").into_owned(),
     }
 }

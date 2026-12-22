@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use vopre_protocol::{JobMode, Stage};
 
-use crate::stage_text::STAGES;
+use crate::stages::STAGES;
 
 const MMO_STAGES: [Stage; 6] = [
     Stage::ProbeSource,
@@ -108,6 +108,10 @@ impl JobSteps {
 
     pub fn len(&self) -> usize {
         self.steps.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.steps.is_empty()
     }
 
     /// Index of the running step.

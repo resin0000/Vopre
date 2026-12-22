@@ -30,18 +30,19 @@ use gpui_kit::component::{Disableable as _, StyledExt as _, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rust_i18n::t;
+use vopre_core::job_steps::{JobSteps, PlanSpec, StepState};
+use vopre_core::stages::MessageRotator;
 use vopre_env::CancelToken;
 use vopre_protocol::{
-    DeviceStatus, Empty, GameSize, JobMode, JobProgress, JobResult, JobRun, JobRunParams, Language,
-    LyricLanguage, LyricSettings, MidiSettings, MmoFormat, ModelsMissing, QuantizeGrid,
-    QuantizeMode, SepMode, SepStep, Song, SongsList, Source, Stage, error_code,
+    DeviceInfo, DeviceStatus, Empty, GameSize, JobMode, JobProgress, JobResult, JobRun,
+    JobRunParams, Language, LyricLanguage, LyricSettings, MidiSettings, MmoFormat, ModelsMissing,
+    QuantizeGrid, QuantizeMode, SepMode, SepStep, Song, SongsList, Source, Stage, error_code,
 };
 use vopre_sidecar::RequestId;
 
 use crate::activity::Activity;
 use crate::download_progress::DownloadProgress;
 use crate::engine::{self, Engine};
-use crate::job_steps::{JobSteps, PlanSpec, StepState};
 use crate::model_list::{ModelList, ModelRow, ModelState, ModelStatus};
 use crate::model_picker::{ModelPicker, PickerEvent};
 use crate::player::{PlayerEvent, PlayerView};
@@ -50,7 +51,7 @@ use crate::settings::{
     MAX_MMO_GAIN_DB, MAX_QUANTIZE, MIN_GPU_LIMIT_PCT, MIN_MMO_GAIN_DB, SepMethod, Tier,
 };
 use crate::sound;
-use crate::stage_text::{self, MessageRotator};
+use crate::stage_text;
 use crate::{
     CancelJob, NextTrack, PreviousTrack, SeekBack, SeekForward, StartJob, TogglePlayback, units,
     work,

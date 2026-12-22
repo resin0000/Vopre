@@ -16,35 +16,31 @@
 rust_i18n::i18n!("locales", fallback = "en");
 
 mod activity;
-mod cache_prune;
 mod download_progress;
-mod engine;
 mod first_run;
 #[cfg(test)]
 mod i18n_check;
 mod icons;
 mod job;
-mod job_steps;
 mod locale;
 mod model_list;
 mod model_notes;
 mod model_picker;
-mod model_query;
 mod models;
 mod player;
-mod settings;
 mod settings_view;
 mod setup;
 mod shell;
 mod sound;
 mod stage_text;
 mod theme;
-mod units;
 mod work;
 
 use std::path::PathBuf;
 
 use gpui_kit::*;
+// The logic lives in vopre-core; the screens reach it as `crate::settings` and so on.
+use vopre_core::{cache_prune, engine, model_query, settings, units};
 use vopre_env::SourceMode;
 
 actions!(

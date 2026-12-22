@@ -22,6 +22,7 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sys-locale = "0.3.2"
 toml = "0.9"
+vopre-core = { version = "1.0.0", path = "../vopre-core" }
 vopre-env = { version = "1.0.0", path = "../vopre-env" }
 vopre-protocol = { version = "1.0.0", path = "../vopre-protocol" }
 vopre-sidecar = { version = "1.0.0", path = "../vopre-sidecar" }
