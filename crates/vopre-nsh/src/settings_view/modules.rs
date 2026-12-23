@@ -89,7 +89,10 @@ impl SettingsScreen {
 
     fn modules_dialog_content(self) -> View {
         let empty = computed(move || self.installed.with(|all| all.modules.is_empty()));
+        let width = signal(0.0_f32);
+        let stacked = computed(move || width.get() > 0.0 && width.get() < table_width());
         col()
+            .on_layout(move |frame: &Bounds<Points>| width.set(frame.size.width.0))
             .gap_3()
             .min_h_0()
             .flex_shrink(1.0)
@@ -102,7 +105,7 @@ impl SettingsScreen {
                 })
                 .text_color(|| theme().muted_foreground),
             )
-            .child(header())
+            .child(when(move || !stacked.get(), header))
             .child(
                 when(empty, || {
                     view().p_5().child(
@@ -115,7 +118,9 @@ impl SettingsScreen {
                         view().w_full().child(each(
                             move || self.installed.with(|all| all.modules.clone()),
                             |module| module.id.clone(),
-                            move |module, _| self.module_row(module),
+                            move |module, _| {
+                                dynamic(move || self.module_row(module, stacked.get()))
+                            },
                         )),
                     )
                 }),
@@ -128,9 +133,9 @@ impl SettingsScreen {
             )
     }
 
-    fn module_row(self, module: ReadSignal<InstalledModule>) -> View {
+    fn module_row(self, module: ReadSignal<InstalledModule>, stacked: bool) -> View {
         let id = stored(module.with_untracked(|m| m.id.clone()));
-        columns([
+        let cells = [
             full_text_on_hover(
                 move || module.with(|m| m.name.clone()),
                 |name| label(name).font_weight(FontWeight::MEDIUM),
@@ -164,7 +169,12 @@ impl SettingsScreen {
                     .text_color(|| theme().muted_foreground),
             ),
             self.delete_controls(id),
-        ])
+        ];
+        if stacked {
+            two_lines(cells)
+        } else {
+            columns(cells)
+        }
         .py(px(10.0))
         .border_b_1()
         .border_color(|| theme().border)
@@ -259,6 +269,27 @@ impl SettingsScreen {
             },
         );
     }
+}
+
+/// The least width at which [`columns`] leave room for the name.
+fn table_width() -> f32 {
+    const GAPS_AND_PADDING: f32 = 92.0;
+    rem(49.0)().0 + GAPS_AND_PADDING
+}
+
+/// One line of the table in a dialog too narrow for [`columns`] (a small window, a large UI
+/// scale), where the name and the buttons would be pushed out.
+fn two_lines(cells: [View; 6]) -> View {
+    let [name, arch, stage, tier, size, buttons] = cells;
+    col()
+        .gap(px(6.0))
+        .px_4()
+        .child(
+            row()
+                .child(name.flex_1().min_w_0())
+                .child(buttons.flex_none()),
+        )
+        .child(row().child(arch).child(stage).child(tier).child(size))
 }
 
 /// One line of the table: name, architecture, stage, tier, size, buttons.
