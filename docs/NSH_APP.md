@@ -1,0 +1,165 @@
+# The nsh app
+
+How `vopre-nsh` is put together, and the parts of nsh that surprise. Read it before changing a
+screen. The logic is in `vopre-core`; the texts are still in `vopre-app/locales`.
+
+## Screens
+
+All screens have the same form:
+
+- `Screen::new(props, on_event)` runs once, under an owner made for the screen. The screen is a
+  `Copy` struct of signals; keep `scope: Owner::current()` in it.
+- `view(self)` is called each time the screen is shown. Tabs drop the view and call it again later,
+  so state belongs in `new`, not in `view`.
+- Requests to the shell are events. Don't write settings: send the event. The shell saves
+  `settings.toml`, 400 ms after the last change.
+- When the shell replaces the screen it disposes the scope: signals, tasks and timers end, and
+  `cleanup` runs. Cancel `CancelToken`s there. Events of a replaced screen are dropped.
+
+| Screen | Lives | Shell calls | Events |
+|---|---|---|---|
+| `FirstRun` | until a folder is chosen | `view` | `Language`, `Chosen` |
+| `Setup` | until the engine is ready | `view` | `TierChosen`, `Ready` (last), `ChangeFolder` |
+| `Job` | as long as the engine | `focus is_busy mode set_mode set_sound set_gpu_limit set_default_output_dir load_songs on_progress on_engine_exited view` | `OptionsChanged`, `ComputeChanged`, `SongDeleted` |
+| `Models` | from first opening, as long as the engine | `show hide view` | `Back` |
+| `SettingsScreen` | as long as the engine | `scan_cache_size view` | see `SettingsEvent` |
+
+Between screens:
+
+- **Job → Player**: `scope.run(|| Player::open(&tracks, volume, on_volume))`, then `view`, `toggle`,
+  `step_track`, `skip`, `close`. The job screen binds the keys, the player doesn't. `close` frees
+  the player's signals: take its view away first (set the signal holding it to `None`), then close.
+- **Job → ModelPicker**: made inside the content of a `ui::dialog` that the job screen owns; the
+  example is in `models/picker.rs`. It reports `Chosen` or `Cancelled` and the job closes the dialog.
+- **`Activity`** (`Copy`): the job screen sets `job_busy`, the library sets `library_busy`. Whoever
+  installs or deletes a model calls `models_changed()`; the others follow `models_revision()`.
+- **Engine**: an `Arc<Engine>` in the props. Await its requests in a `work::spawn_in` task; run what
+  blocks (downloads, disk scans) in `work::run`. Only the shell reads engine events and kills the
+  engine. Exception: `Setup` kills one that it started but
+  hasn't handed over.
+
+Use the models of `vopre-core` (`JobModel`, `SetupModel`, ...) for the logic, in a `Stored` or a
+`Signal`; don't write it again.
+
+## Signals
+
+A component body and `view()` run once. Only closures, signals and memos given to a setter update.
+
+```rust
+label(move || t!("models.title"))                       // follows the language
+label(t!("models.title"))                               // WRONG: stays in the first language
+let ready = computed(move || !url.with(String::is_empty) && !busy.get());
+button(|| t!("job.start")).primary().disabled(move || !ready.get()).on_press(move || self.start())
+when(open, move || details()).otherwise(|| hint())   // structure
+each(move || songs.get(), |song| song.id.clone(), |song, _at| row_of(song))
+```
+
+- `signal(v)` needs `PartialEq`; for other types `signal_with(v, SignalEquals::Never)`.
+- `.update(..)` needs `T: Clone`. Data that nothing shows: `stored(v)`.
+- `.get()`/`.with()` track. Use `get_untracked`/`with_untracked` in handlers and in `new`.
+- `text(..)` and the `ui` texts take a `&str`, a `String` or a closure, not a `Signal<String>`:
+  write `move || s.get()`.
+- Write signals in handlers, tasks and effects, not while building a view (nsh logs a warning).
+- Not `Copy` (an `Arc`, a `PathBuf`)? Put it in a `stored(..)` so the screen stays `Copy`.
+
+## Work, timers, files, sound
+
+```rust
+use crate::services::{files, open, sound, work};
+
+let sidecar = self.engine.with(|engine| engine.sidecar.clone());
+work::spawn_in(self.scope, async move {                       // ask the engine
+    let result = match sidecar.request::<SongsList>(&Empty {}) {
+        Ok(pending) => pending.wait_async().await,
+        Err(err) => Err(err),
+    };
+    self.show_songs(result);
+});
+work::run(self.scope, move || scan(&folder), move |size| self.size.set(size)); // blocking work
+work::run_with_progress(self.scope, move |report| download(report), on_batch, on_done);
+work::after(self.scope, Duration::from_secs(2), move || self.copied.set(false));
+let search = work::Debounce::new(Duration::from_millis(150)); // in `new`; then search.run(..)
+work::spawn_in(self.scope, async move {
+    if let Some(path) = files::pick_audio(t!("job.source.choose_prompt")).await { self.set_file(path) }
+});
+open::path(&folder); open::url(&link); sound::play(sound::Cue::Done);
+```
+
+**Always pass the screen's scope.** nsh's own `spawn`, `set_timeout` and `set_interval` belong to
+the current owner, and in a button's handler that is the button: the task ends when the tab
+changes. Cancelling a task stops its callbacks, not blocking work, which needs a `CancelToken`.
+
+## Controls (`crate::ui`)
+
+See them all with `--gallery`; `src/demo/gallery.rs` is the example code.
+
+- **Layout**: `page(max_width, content)`, `card`, `row`, `col`, `field_box`, `divider`,
+  `view_of_width`, `rem(n)`. Text: `heading`, `card_title`, `label`, `body_text`, `secondary`,
+  `muted`, `code`, `full_text_on_hover(text, look)`.
+- **Buttons**: `button(text)`, `icon_button(icon, name)`; then `.primary() .ghost() .danger()
+  .danger_outline() .info()`, `.small() .xsmall() .grow()`, `.icon(..) .disabled(..) .loading(..)
+  .selected(..) .tooltip(..) .on_press(..)`. A loading button can't be pressed.
+- **Choices**: `segments`, `radio_group` (both with `Choice::new(value, text)`), `select`,
+  `checkbox`, `switch`, `slider(..)`, plus `.on_change_end(..)` for what is applied after a drag.
+- **Input**: `text_input`, `text_area`, `search_input`, `number_input` (`None` = empty).
+- **Feedback**: `alert(Tone, text)` (add a button with `.child`), `progress_bar(name, fraction)`
+  (0 to 1, `None` = unknown), `spinner`, `tag`, `kbd`, `skeleton`, `info_hint`, `with_hint`.
+- **Lists**: `disclosure_button` with `collapsible`; `virtual_list(count, row_height, row)`. A row
+  is built once per cell and reused: read `at.index()` inside the closures.
+- **Icons**: `icon(Icon::X, rems)`, Lucide only. Add another in `ui/icons.rs` with its SVG.
+
+Every control takes a `name` or text for screen readers. Give it a translated one.
+
+```rust
+confirm(self.scope, Confirm { title, body, action, danger: true }, move || self.delete(id));
+toast(ToastKind::Error, t!("job.failed.title"));
+dialog(open, || t!("models.title"), 40.0, move || open.set(false), move || content())
+```
+
+The shell shows confirmations and toasts; toasts also appear above an open dialog. `dialog(..)`
+goes anywhere in your view and disappears with it.
+
+Sizes: use `ui::rem(..)` for widths, heights and icons, or they ignore the UI scale. The shortcuts
+`.p_4()`, `.gap_3()` don't scale (known limit of nsh).
+
+## Keys
+
+Bind in `view()`, so that the key lives as long as the view: `on_key("escape", move |_| ..)`.
+
+- The newest binding wins, and nsh also fires a window's keys under an open dialog or drop-down.
+  `ui::dialog` and `ui::confirm` take Escape themselves; bind other keys only while
+  `!confirming() && !select_open()` and none of the screen's own dialogs is open.
+- Plain keys and Escape don't fire while a text field has the focus. For that use `on_key_with` and
+  `KeyOptions { when: When::Always, .. }`.
+- Return and Space belong to the focused control. `over_focused: OverFocused::Pointer` takes them
+  after a mouse click on one (the player's Space).
+- Ctrl+Q, Alt+F4 and Cmd+Q can't be bound (`on_key` panics); the shell handles quitting.
+
+## Traps
+
+- **`cleanup` runs after the owner's `Stored` and signal values are gone**, so `try_with` there
+  silently does nothing. What to stop must be captured by the closure: see `Running` in
+  `setup/mod.rs`.
+- Reading a signal inside `Stored::with` or `Memo::with` can reach the same value again and panic.
+  Read it first.
+
+## nsh rules here
+
+- Never use nsh's system notifications, login item, URL schemes or file types: they write to the
+  registry or profile. Nothing may be written outside the data folder.
+- Rust only: no TSX, no webview, no installer, nothing system-wide.
+- Code for one OS goes behind `#[cfg(target_os = "..")]`.
+- nsh source and docs: `%CARGO_HOME%\git\checkouts\nsh-*\d596c3c`, docs in `website/docs`, Rust
+  examples in `examples/gallery-rs`. Always build with `--locked`, or the `nightly` tag may move.
+- Showing a toast logs one `a signal was written in a component body` warning from `toast/root.rs`.
+  That one is nsh's own; any other is yours.
+
+## Run and look
+
+```powershell
+cargo run -p vopre-nsh --locked -- --demo --data-dir <new folder>      # with a pretend engine
+cargo run -p vopre-nsh --locked -- --gallery --data-dir <new folder>   # every control
+```
+
+Both are only in debug builds. Without `--data-dir` the app uses the real data folder. Setup with
+invented steps: set `VOPRE_PREVIEW_SETUP` (see `setup/preview.rs`).

@@ -32,6 +32,7 @@ crates/
   vopre-cli/              dev/test CLI and lifecycle tests
   vopre-core/             app logic without any UI: settings, engine, job, model library, setup
   vopre-app/              the desktop app (gpui-kit); UI text in locales/*.yml (rust-i18n)
+  vopre-nsh/              the same app on nsh, being ported screen by screen; uses vopre-app's locales
 sidecar/                  Python project (pyproject.toml + uv.lock), src/vopre_sidecar/
                           (its own text: src/vopre_sidecar/locales/messages.yml)
 docs/SIDECAR_PROTOCOL.md  the protocol
