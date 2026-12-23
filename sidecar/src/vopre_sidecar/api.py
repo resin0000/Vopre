@@ -172,7 +172,7 @@ def register(server: Server) -> None:
         keep_video = bool(req.params.get("keep_video", False))
         temp_dir = tempfile.mkdtemp(prefix="vopre_job_")
         try:
-            require_free_space(temp_dir, config.BASE_OUTPUT_DIR if output_dir is None else output_dir)
+            require_free_space(temp_dir, output_dir or _default_output_dir(source))
             source_file = source.get("file")
             if source_file is not None and not os.path.isfile(source_file):
                 raise InvalidParams(f"file not found: {source_file}")
@@ -284,6 +284,18 @@ def _load_engine() -> dict:
         "paths": {"data": config.APP_HOME, "models": config.MODEL_DIR, "songs": config.BASE_OUTPUT_DIR},
         "load_seconds": round(time.monotonic() - started, 2),
     }
+
+
+def _default_output_dir(source) -> str:
+    """Where a job without `output_dir` writes: a processed song goes back to its last folder (see cached_song_paths)."""
+    from . import config
+    from .song_cache import SongPaths, load_meta
+
+    if "song" in source:
+        remembered = load_meta(SongPaths(source["song"])).get("output_dir")
+        if remembered and os.path.isdir(remembered):
+            return remembered
+    return config.BASE_OUTPUT_DIR
 
 
 def _custom_sep(models, raw) -> dict:

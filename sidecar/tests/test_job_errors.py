@@ -4,7 +4,7 @@ import threading
 
 import pytest
 
-from vopre_sidecar import api, i18n, models, pipeline, rpc
+from vopre_sidecar import api, i18n, models, pipeline, rpc, song_cache, user_errors
 from vopre_sidecar.i18n import tr
 
 
@@ -64,3 +64,17 @@ def test_other_kinds_of_errors_keep_their_code(run_job, tmp_path):
 def test_a_song_without_stems_is_explained_in_plain_words(run_job, mode):
     error = run_job(source={"song": "no such song"}, mode=mode)
     assert error["message"] == tr("error.song_stems_missing")
+
+
+def test_redoing_a_song_checks_the_drive_it_was_written_to(run_job, monkeypatch, tmp_path):
+    monkeypatch.setattr(song_cache, "SONG_CACHE_DIR", str(tmp_path / "cache"))
+    full = tmp_path / "full"
+    full.mkdir()
+    song_cache.save_meta(song_cache.SongPaths("Demo"), {"output_dir": str(full)})
+
+    def usage(path):
+        return type("Usage", (), {"free": 0 if str(path) == str(full) else 1024**4})
+
+    monkeypatch.setattr(user_errors.shutil, "disk_usage", usage)
+    assert "Not enough space" in run_job(source={"song": "Demo"})["message"]
+    assert run_job(source={"song": "Other"})["message"] == tr("error.song_stems_missing")
