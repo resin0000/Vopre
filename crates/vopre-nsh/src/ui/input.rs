@@ -34,7 +34,11 @@ pub fn text_input(
     value: impl IntoReactive<String>,
     on_change: impl Fn(&str) + 'static,
 ) -> Input {
-    field(name, value, on_change).h(rem(2.0)).px_2()
+    field(name, value, on_change)
+        // Enter keeps the focus here; nsh's default takes it away.
+        .submit_behavior(SubmitBehavior::Submit)
+        .h(rem(2.0))
+        .px_2()
 }
 
 /// Several lines (lyrics): `rows` lines high, then it scrolls.

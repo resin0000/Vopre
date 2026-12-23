@@ -159,7 +159,6 @@ impl FirstRun {
                                 )
                                 .auto_focus(true)
                                 // Stay in the field when the folder can't be used.
-                                .submit_behavior(SubmitBehavior::Submit)
                                 .on_submit(move |_: &str| self.confirm())
                                 .flex_1()
                                 .min_w_0(),
