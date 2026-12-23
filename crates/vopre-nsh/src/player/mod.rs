@@ -71,6 +71,8 @@ pub struct Player {
     volume_pct: Signal<u32>,
     muted: Signal<bool>,
     problem: Signal<Option<Problem>>,
+    /// The volume slider has the keyboard focus.
+    on_slider: Signal<bool>,
     on_volume: Stored<Box<dyn Fn(u32)>>,
 }
 
@@ -101,6 +103,7 @@ impl Player {
             volume_pct: signal(volume_pct.min(100)),
             muted: signal(false),
             problem: signal(None),
+            on_slider: signal(false),
             on_volume: stored(Box::new(on_volume)),
         });
         player.scope = scope;
@@ -140,6 +143,11 @@ impl Player {
         } else {
             now.saturating_sub(SKIP)
         });
+    }
+
+    /// Whether the volume slider has the focus and uses the arrow keys itself. Tracked.
+    pub fn uses_arrows(self) -> bool {
+        self.on_slider.get()
     }
 
     /// Stop playing and free the sound device and everything else. Take the view away first.

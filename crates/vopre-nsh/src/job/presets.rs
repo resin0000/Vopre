@@ -144,6 +144,7 @@ impl Screen {
                             },
                         )
                         .placeholder(|| t!("job.preset.name_placeholder"))
+                        .on_submit(move |_: &str| submit())
                         .auto_focus(true),
                     )
                     .child(when(taken, || {

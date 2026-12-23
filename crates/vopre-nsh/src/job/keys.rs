@@ -1,5 +1,5 @@
-//! The screen's shortcuts. nsh fires a window's shortcuts under an open dialog too, so they are
-//! only bound while none is open.
+//! The screen's shortcuts. nsh fires a window's shortcuts under an open dialog or drop-down too, so
+//! they are only bound while none is open.
 
 use nsh_core::element::{KeyOptions, on_key_with};
 use nsh_core::keymap::{OverFocused, When};
@@ -7,7 +7,7 @@ use nsh_core::prelude::*;
 
 use super::Screen;
 use crate::player::Player;
-use crate::ui::confirming;
+use crate::ui::{confirming, select_open};
 
 impl Screen {
     /// The shortcuts live as long as the view that calls this.
@@ -29,6 +29,7 @@ impl Screen {
             self.picking.with(Option::is_none)
                 && self.preset_dialog.with(Option::is_none)
                 && !confirming()
+                && !select_open()
         });
         // Also from a text box, as in the lyrics, and with a button focused.
         let anywhere = KeyOptions {
@@ -79,8 +80,9 @@ impl Screen {
         self.options_area.on_focus_in(move || in_options.set(true));
         self.options_area
             .on_focus_out(move || in_options.set(false));
+        let on_slider = move || matches!(self.player.get(), Some(player) if player.uses_arrows());
         effect(move || {
-            if playing.get() && !in_options.get() {
+            if playing.get() && !in_options.get() && !on_slider() {
                 play("left", held, |player| player.skip(false));
                 play("right", held, |player| player.skip(true));
             }

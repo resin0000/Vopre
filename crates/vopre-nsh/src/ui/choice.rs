@@ -2,9 +2,9 @@
 //! asks for to `on_change`, where the screen stores it.
 
 use nsh_base::{
-    CheckboxElement, SelectItem, SliderElement, SliderValue, SwitchElement, checkbox as checkbox_,
-    radio, radio_group as radio_group_, select as select_, slider as slider_, switch as switch_,
-    theme,
+    CheckboxElement, SelectEvent, SelectItem, SliderElement, SliderValue, SwitchElement,
+    checkbox as checkbox_, radio, radio_group as radio_group_, select as select_,
+    slider as slider_, switch as switch_, theme,
 };
 use nsh_core::element::StyleRefinement;
 use nsh_core::geometry::Axis;
@@ -263,6 +263,15 @@ pub fn slider(
         })
 }
 
+/// How many drop-downs are open.
+#[derive(Clone, Copy, Default)]
+struct OpenSelects(usize);
+
+/// Whether a drop-down is open. Tracked. For shortcuts: the keys are the list's then.
+pub fn select_open() -> bool {
+    global::<OpenSelects>().with(|open| open.0 > 0)
+}
+
 /// A drop-down of `choices`, a closure so that texts and items follow what it reads. Shows
 /// nothing while `value` is none of them. Give it a width with a view around it.
 pub fn select<T: Clone + PartialEq + 'static>(
@@ -276,6 +285,18 @@ pub fn select<T: Clone + PartialEq + 'static>(
     let value = value.into_reactive();
     let disabled = signal_like_bool(disabled);
     let choices = computed(choices);
+    let open = std::cell::Cell::new(false);
+    let note_open = std::rc::Rc::new(move |now: bool| {
+        if open.replace(now) != now {
+            global::<OpenSelects>().update(|open| match now {
+                true => open.0 += 1,
+                false => open.0 -= 1,
+            });
+        }
+    });
+    // It can go while its list is open.
+    let gone = note_open.clone();
+    cleanup(move || gone(false));
     // nsh's select knows items by a string: their position.
     let picked = computed(move || {
         let value = value.get()?;
@@ -298,6 +319,11 @@ pub fn select<T: Clone + PartialEq + 'static>(
             });
             if let Some(chosen) = chosen {
                 on_change(chosen);
+            }
+        })
+        .on_open_change(move |event: &SelectEvent| {
+            if let SelectEvent::OpenChange(now, _) = event {
+                note_open(*now);
             }
         })
         .disabled(disabled)

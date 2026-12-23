@@ -173,6 +173,9 @@ impl Player {
 
     fn volume(self) -> View {
         let silent = computed(move || self.muted.get() || self.volume_pct.get() == 0);
+        let slider_area = element_ref();
+        slider_area.on_focus_in(move || self.on_slider.set(true));
+        slider_area.on_focus_out(move || self.on_slider.set(false));
         row()
             .child(
                 icon_button(
@@ -187,7 +190,7 @@ impl Player {
                 )
                 .on_press(move || self.toggle_mute()),
             )
-            .child(view_of_width(6.5).child(slider(
+            .child(view_of_width(6.5).element_ref(&slider_area).child(slider(
                 || t!("player.volume"),
                 move || f64::from(self.volume_pct.get()),
                 (0.0, 100.0, 1.0),

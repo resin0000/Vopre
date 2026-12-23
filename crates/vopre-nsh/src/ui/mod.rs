@@ -23,7 +23,7 @@ pub use self::{
         success_color, surface, view_of_width, warning_color,
     },
     button::{Button, button, icon_button},
-    choice::{Choice, checkbox, radio_group, segments, select, slider, switch},
+    choice::{Choice, checkbox, radio_group, segments, select, select_open, slider, switch},
     dialog::{Confirm, confirm, confirm_host, confirming, dialog, dialog_actions},
     feedback::{Tone, alert, kbd, progress_bar, skeleton, spinner, tag},
     icons::{Icon, icon},

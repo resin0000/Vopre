@@ -128,12 +128,8 @@ fn toasts_in(layer: usize) -> AnyElement {
                     .on_expanded_change(|expanded: &bool| {
                         global::<Paused>().set(Paused(*expanded));
                     })
-                    .on_cancel(move || {
-                        if let Some((newest, ..)) = shown.with_untracked(|all| all.last().cloned())
-                        {
-                            dismiss(newest);
-                        }
-                    })
+                    // Escape is the screen's: it cancels a job, also while a toast shows.
+                    .close_on_escape(false)
                     .w(rem(24.0))
                     .child(each(shown, |shown| shown.0, one)),
             )
