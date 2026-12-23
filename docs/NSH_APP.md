@@ -1,34 +1,11 @@
-# vopre-nsh: contract for the screen ports
+# The nsh app
 
-Temporary: delete this file when the migration from `vopre-app` (gpui-kit) to nsh is done.
+How `vopre-nsh` is put together, and the parts of nsh that surprise. Read it before changing a
+screen. The logic is in `vopre-core`; the texts are still in `vopre-app/locales`.
 
-Goal of each port: the same behaviour, texts and settings as the `vopre-app` screen, on `ui/`. The
-look is the one of the foundation; it is discussed after the migration, so don't design new things.
+## Screens
 
-## Who owns what
-
-| Agent | Owns (edit freely, add files) | Port from `crates/vopre-app/src/` |
-|---|---|---|
-| Start | `src/first_run/`, `src/setup/` | `first_run.rs`, `setup.rs` |
-| Job | `src/job/` | `job/{mod,actions,compute_card,delete_song,midi_panel,mmo_panel,models_panel,sep_panel,sidebar,source_panel,status}.rs` |
-| Player | `src/player/` | `player/{mod,envelope,output,track,view,waveform}.rs` |
-| Models | `src/models/` (with `picker.rs`) | `models/{mod,actions,view}.rs`, `model_picker.rs` |
-| Settings | `src/settings_view/` | `settings_view.rs` |
-
-Nobody edits `main.rs`, `shell/`, `ui/`, `services/`, `shared/`, `window.rs`, `i18n.rs`,
-`activity.rs`, `demo/`, `Cargo.toml`, `Cargo.lock`, `theme.json`, another screen, `vopre-app`, its
-`locales/`, or `vopre-core`. If something there is missing or wrong, build it privately in your
-directory and report it.
-
-Already ported to `shared/`: `model_list.rs`, `model_notes.rs`, `download_progress.rs`,
-`stage_text.rs`, and the names of languages, roles, steps, presets and tiers.
-
-Remove `#![allow(dead_code, ..)]` from your `mod.rs` when you are done.
-
-## Contracts
-
-The types and doc comments in each `mod.rs` are the contract: props, events, methods. Their
-signatures stay as they are; fill in the bodies. All screens have the same form:
+All screens have the same form:
 
 - `Screen::new(props, on_event)` runs once, under an owner made for the screen. The screen is a
   `Copy` struct of signals; keep `scope: Owner::current()` in it.
@@ -129,7 +106,7 @@ See them all with `--gallery`; `src/demo/gallery.rs` is the example code.
   (0 to 1, `None` = unknown), `spinner`, `tag`, `kbd`, `skeleton`, `info_hint`, `with_hint`.
 - **Lists**: `disclosure_button` with `collapsible`; `virtual_list(count, row_height, row)`. A row
   is built once per cell and reused: read `at.index()` inside the closures.
-- **Icons**: `icon(Icon::X, rems)`, Lucide only. Need another? Report it.
+- **Icons**: `icon(Icon::X, rems)`, Lucide only. Add another in `ui/icons.rs` with its SVG.
 
 Every control takes a `name` or text for screen readers. Give it a translated one.
 
@@ -147,58 +124,42 @@ Sizes: use `ui::rem(..)` for widths, heights and icons, or they ignore the UI sc
 
 ## Keys
 
-The old bindings are in `vopre-app/src/main.rs` (lines 116 to 126): Enter in setup; Ctrl+Enter,
-Escape, Space, Q, E, A, D, Left and Right in the job screen; Escape in the library.
+Bind in `view()`, so that the key lives as long as the view: `on_key("escape", move |_| ..)`.
 
-Bind in `view()`, so that the key lives as long as the view: `on_key("escape", move |_| ..)`. A
-plain key like `space` or `a` doesn't fire while the user types in a field; check that when you
-port one. Ctrl+Q, Alt+F4 and Cmd+Q can't be bound (`on_key` panics); the shell handles quitting.
+- The newest binding wins, and nsh also fires a window's keys under an open dialog or drop-down.
+  `ui::dialog` and `ui::confirm` take Escape themselves; bind other keys only while
+  `!confirming() && !select_open()` and none of the screen's own dialogs is open.
+- Plain keys and Escape don't fire while a text field has the focus. For that use `on_key_with` and
+  `KeyOptions { when: When::Always, .. }`.
+- Return and Space belong to the focused control. `over_focused: OverFocused::Pointer` takes them
+  after a mouse click on one (the player's Space).
+- Ctrl+Q, Alt+F4 and Cmd+Q can't be bound (`on_key` panics); the shell handles quitting.
 
-## Texts
+## Traps
 
-`t!("key", name = value)` returns a `String`. The texts are `vopre-app/locales/*.yml`, the single
-source; don't copy or change them. All keys should exist already. If one is missing, report it.
-Outside a closure `t!` doesn't follow the language. A test checks each literal key and that a text
-with `%{..}` gets arguments (not their names).
+- **`cleanup` runs after the owner's `Stored` and signal values are gone**, so `try_with` there
+  silently does nothing. What to stop must be captured by the closure: see `Running` in
+  `setup/mod.rs`.
+- Reading a signal inside `Stored::with` or `Memo::with` can reach the same value again and panic.
+  Read it first.
 
 ## nsh rules here
 
 - Never use nsh's system notifications, login item, URL schemes or file types: they write to the
   registry or profile. Nothing may be written outside the data folder.
-- Rust only: no TSX, no webview, no new dependency (`rodio` is there for the player).
+- Rust only: no TSX, no webview, no installer, nothing system-wide.
 - Code for one OS goes behind `#[cfg(target_os = "..")]`.
 - nsh source and docs: `%CARGO_HOME%\git\checkouts\nsh-*\d596c3c`, docs in `website/docs`, Rust
   examples in `examples/gallery-rs`. Always build with `--locked`, or the `nightly` tag may move.
 - Showing a toast logs one `a signal was written in a component body` warning from `toast/root.rs`.
   That one is nsh's own; any other is yours.
 
-## Run and check
+## Run and look
 
 ```powershell
-cargo build -p vopre-nsh --locked
-target\debug\vopre-nsh.exe --demo --data-dir <new folder>      # job, library, settings
-target\debug\vopre-nsh.exe --gallery --data-dir <new folder>   # controls
-target\debug\vopre-nsh.exe --data-dir <new folder>             # setup
+cargo run -p vopre-nsh --locked -- --demo --data-dir <new folder>      # with a pretend engine
+cargo run -p vopre-nsh --locked -- --gallery --data-dir <new folder>   # every control
 ```
 
-`--demo` is only in debug builds. Its pretend engine has songs, 170+ models with downloads from a
-local server, jobs with progress and cancel, and short WAV previews. `--demo-update` adds an update
-notice. Setup and first run have no demo: a real setup downloads several GB.
-
-**Always pass `--data-dir` with a scratch folder.** Without it the app opens the user's real data
-folder. Confirming the first-run screen writes `vopre.toml` next to the exe: don't do it on the
-user's checkout (a separate worktree has its own `target`, unless `CARGO_TARGET_DIR` is set).
-
-Before handing over:
-
-```powershell
-cargo fmt --check
-cargo clippy -p vopre-nsh --all-targets --locked -- -D warnings
-cargo clippy -p vopre-nsh --release --locked -- -D warnings
-cargo test -p vopre-nsh --locked
-```
-
-To drive the app without faking mouse or keys, use Windows UI Automation. Setting a slider's value
-that way moves it only one step per call (nsh does that).
-
-Look at your screen in light and dark, in two languages, at 920×640 and at 150% UI scale.
+Both are only in debug builds. Without `--data-dir` the app uses the real data folder. Setup with
+invented steps: set `VOPRE_PREVIEW_SETUP` (see `setup/preview.rs`).
