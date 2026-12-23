@@ -20,6 +20,27 @@ class DownloadError(Exception):
         ("ERROR: [youtube] a: Video unavailable", "error.download.unavailable"),
         ("ERROR: Unable to download webpage: getaddrinfo failed", "error.download.network"),
         ("ERROR: something new", "error.download.other"),
+        # As yt-dlp 2026.12.12 words them
+        ("ERROR: [youtube] a: Video unavailable. This video is private", "error.download.private"),
+        (
+            "ERROR: [youtube] a: The uploader has not made this video available in your country\n"
+            "You might want to use a VPN or a proxy server (with --proxy) to workaround.",
+            "error.download.region",
+        ),
+        (
+            "ERROR: [youtube] a: Video unavailable. This video contains content from X, who has blocked it in your "
+            "country on copyright grounds",
+            "error.download.region",
+        ),
+        (
+            "ERROR: [youtube] a: Video unavailable. This content isn't available, try again later. The current "
+            "session has been rate-limited by YouTube for up to an hour.",
+            "error.download.rate_limited",
+        ),
+        ("ERROR: unable to download video data: HTTP Error 429: Too Many Requests", "error.download.rate_limited"),
+        ("ERROR: \r[download] Got error: 1024 bytes read, 4096 more expected", "error.download.network"),
+        ("ERROR: unable to write data: [Errno 28] No space left on device", "error.disk_full"),
+        ("ERROR: unable to open for writing: [WinError 112] 磁碟空間不足。: 'raw_audio.webm'", "error.disk_full"),
     ],
 )
 def test_download_errors_are_translated(text, key):

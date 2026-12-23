@@ -34,6 +34,12 @@ error.download.bot:
   en: "YouTube asks to confirm you're not a bot. Try again later or from another network."
   ja: "YouTube がロボットでないことの確認を求めています。時間をおくか、別のネットワークでお試しください。"
   ko: "YouTube에서 로봇이 아닌지 확인을 요청합니다. 잠시 후 다시 시도하거나 다른 네트워크를 사용하세요."
+error.download.rate_limited:
+  zh-TW: "YouTube 暫時限制了這個網路的下載次數。請過一小時再試，或換一個網路。"
+  zh-CN: "YouTube 暂时限制了这个网络的下载次数。请过一小时再试，或换一个网络。"
+  en: "YouTube is limiting downloads from this network for now. Try again in an hour or from another network."
+  ja: "YouTube がこのネットワークからのダウンロードを一時的に制限しています。1 時間ほど待つか、別のネットワークでお試しください。"
+  ko: "YouTube에서 이 네트워크의 다운로드를 일시적으로 제한하고 있습니다. 한 시간 후 다시 시도하거나 다른 네트워크를 사용하세요."
 error.download.members:
   zh-TW: "這是頻道會員限定影片，無法下載。"
   zh-CN: "这是频道会员专享视频，无法下载。"

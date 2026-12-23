@@ -18,14 +18,21 @@ class UserError(ValueError):
 
 # (yt-dlp 訊息裡的片段, 我們的訊息鍵)；由上往下比對
 _DOWNLOAD_HINTS = (
-    (("private video",), "error.download.private"),
+    # yt-dlp 把寫檔失敗也包成 DownloadError，只剩文字（中文 Windows 的 WinError 訊息是中文，所以也比對代碼）
+    (("no space left on device", "winerror 112"), "error.disk_full"),
+    (("private video", "video is private"), "error.download.private"),
     (("confirm your age", "age-restricted"), "error.download.age"),
-    (("not a bot",), "error.download.bot"),
+    (("not a bot", "captcha challenge"), "error.download.bot"),
+    (("rate-limited", "http error 429"), "error.download.rate_limited"),
     (("members-only", "members only", "join this channel"), "error.download.members"),
-    (("not available in your country", "geo restriction", "geo-restricted"), "error.download.region"),
+    # yt-dlp 對所有地區限制錯誤都會附上 "You might want to use a VPN"
+    (("in your country", "geo restriction", "geo-restricted", "use a vpn"), "error.download.region"),
+    # YouTube 的原因常以 "Video unavailable. " 開頭，所以要排在上面幾種之後
     (("video unavailable", "has been removed", "no longer available"), "error.download.unavailable"),
     (("unsupported url", "is not a valid url"), "error.download.unsupported"),
-    (("getaddrinfo", "timed out", "connection", "network is unreachable", "temporary failure"), "error.download.network"),
+    # "more expected"：下載到一半斷線（IncompleteRead）
+    (("getaddrinfo", "timed out", "connection", "network is unreachable", "temporary failure", "more expected"),
+     "error.download.network"),
 )
 
 
