@@ -33,6 +33,7 @@ from .i18n import tr
 from .models import DRY_STEMS
 from .progress import StepProgress, report_stage, separator_progress
 from .song_cache import save_cached_audio
+from .user_errors import UserError
 
 if HAS_TORCH:
     import torch
@@ -107,11 +108,11 @@ def probe_source(url, uploaded_audio):
         with yt_dlp.YoutubeDL({**_youtube_options(), "extract_flat": "in_playlist", "playlistend": 1}) as ydl:
             info = ydl.extract_info(url.strip(), download=False)
         if info.get("_type") == "playlist":
-            raise ValueError(tr("error.playlist_link"))
+            raise UserError(tr("error.playlist_link"))
         title = sanitize_filename(info.get("title", "Unknown_Song"))
         return title, f"youtube:{info.get('id') or url.strip()}"
 
-    raise ValueError(tr("error.no_source"))
+    raise UserError(tr("error.no_source"))
 
 
 def prepare_source_wav(url, uploaded_audio, work_dir):
@@ -140,7 +141,7 @@ def prepare_source_wav(url, uploaded_audio, work_dir):
     wav_candidates = [f for f in os.listdir(work_dir) if f.lower().endswith(".wav")]
     if wav_candidates:
         return os.path.join(work_dir, wav_candidates[0])
-    raise FileNotFoundError(tr("error.youtube_no_wav"))
+    raise UserError(tr("error.youtube_no_wav"))
 
 
 # ---------------------------------------------------------------------------
