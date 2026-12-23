@@ -136,6 +136,11 @@ pub fn confirm(scope: Owner, question: Confirm, on_confirm: impl FnOnce() + 'sta
     })));
 }
 
+/// Whether such a question is open. Tracked. For shortcuts, which nsh also fires under a dialog.
+pub fn confirming() -> bool {
+    global::<Asking>().with(|asking| asking.0.is_some())
+}
+
 /// Shows the question asked with [`confirm`]. The shell has it once.
 pub fn confirm_host() -> AnyElement {
     let asking = global::<Asking>();

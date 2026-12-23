@@ -24,7 +24,7 @@ pub use self::{
     },
     button::{Button, button, icon_button},
     choice::{Choice, checkbox, radio_group, segments, select, slider, switch},
-    dialog::{Confirm, confirm, confirm_host, dialog, dialog_actions},
+    dialog::{Confirm, confirm, confirm_host, confirming, dialog, dialog_actions},
     feedback::{Tone, alert, kbd, progress_bar, skeleton, spinner, tag},
     icons::{Icon, icon},
     input::{number_input, search_input, text_area, text_input},

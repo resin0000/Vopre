@@ -101,8 +101,6 @@ struct Screen {
     /// The step the open model picker is for.
     picking: Signal<Option<SepStep>>,
     preset_dialog: Signal<Option<PresetDialog>>,
-    /// The question about deleting the song is open (see `keys`).
-    asking: Signal<bool>,
 
     /// Plays the finished song; only there with `Run::Done`.
     player: Signal<Option<Player>>,
@@ -178,6 +176,7 @@ impl Job {
         self.0.get().view()
     }
 }
+
 impl Screen {
     fn new(props: JobProps, on_event: impl Fn(JobEvent) + 'static) -> Self {
         let JobProps {
@@ -213,7 +212,6 @@ impl Screen {
             show_error_detail: signal(false),
             picking: signal(None),
             preset_dialog: signal(None),
-            asking: signal(false),
             player: signal_with(None, SignalEquals::Never),
             task: stored(None),
             ticker: stored(None),

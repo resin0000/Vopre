@@ -30,11 +30,7 @@ impl Screen {
             action: t!("job.delete.confirm"),
             danger: true,
         };
-        self.asking.set(true);
-        confirm(self.scope, question, move || {
-            self.asking.set(false);
-            self.delete_song(song);
-        });
+        confirm(self.scope, question, move || self.delete_song(song));
     }
 
     fn delete_song(self, song: SongsDeleteParams) {

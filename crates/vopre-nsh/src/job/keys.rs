@@ -7,23 +7,28 @@ use nsh_core::prelude::*;
 
 use super::Screen;
 use crate::player::Player;
+use crate::ui::confirming;
 
 impl Screen {
     /// The shortcuts live as long as the view that calls this.
     pub(super) fn bind_keys(self) {
-        // A dialog takes the focus and gives it back when it closes. The one that asks about the
-        // deletion is the shell's and doesn't tell when it closes: this does.
+        // A closed question gives the focus back to the delete button, which Space would press
+        // again: take it from there.
+        let asked = stored(false);
+        effect(move || {
+            if confirming() {
+                asked.replace(true);
+            }
+        });
         self.root.on_focus_in(move || {
-            if self.asking.get_untracked() {
-                self.asking.set(false);
-                // Not to the delete button, which Space would press again.
+            if !untracked(confirming) && asked.replace(false) {
                 self.focus();
             }
         });
         let free = computed(move || {
             self.picking.with(Option::is_none)
                 && self.preset_dialog.with(Option::is_none)
-                && !self.asking.get()
+                && !confirming()
         });
         // Also from a text box, as in the lyrics, and with a button focused.
         let anywhere = KeyOptions {
