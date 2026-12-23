@@ -1,0 +1,554 @@
+//! The app shell: owns the window's state machine (first run → setup → job), the app settings,
+//! the language and theme, and the running engine with its event stream. The screens get what
+//! they need when they are made and ask for everything else with events, which end up here.
+
+mod view;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use nsh_core::desktop::QuitMode;
+use nsh_core::element::create_root;
+use nsh_core::element::desktop::{MenuItem, quit, set_application_menu, set_quit_mode, window};
+use nsh_core::platform::Appearance;
+use nsh_core::prelude::*;
+use vopre_core::engine::Engine;
+use vopre_core::settings::{MAX_UI_SCALE_PCT, MIN_UI_SCALE_PCT, Settings, ThemeChoice};
+use vopre_env::ReleaseUpdate;
+use vopre_protocol::{JobMode, Language, LanguageParams, Notification, SepStep, SetLanguage};
+use vopre_sidecar::Event;
+
+use crate::Launch;
+use crate::activity::Activity;
+use crate::first_run::{FirstRun, FirstRunEvent, FirstRunProps};
+use crate::i18n;
+use crate::job::{Job, JobEvent, JobProps};
+use crate::models::{Models, ModelsEvent, ModelsProps};
+use crate::services::{open, work};
+use crate::settings_view::{SettingsEvent, SettingsProps, SettingsScreen};
+use crate::setup::{Setup, SetupEvent, SetupProps};
+use crate::{ui, window as app_window};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    Separate,
+    Mmo,
+    Settings,
+}
+
+impl Tab {
+    const ALL: [Self; 3] = [Self::Separate, Self::Mmo, Self::Settings];
+
+    /// The job mode the tab shows.
+    fn mode(self) -> Option<JobMode> {
+        match self {
+            Self::Separate => Some(JobMode::Separate),
+            Self::Mmo => Some(JobMode::Mmo),
+            Self::Settings => None,
+        }
+    }
+}
+
+/// The screens of a running engine.
+#[derive(Clone, Copy)]
+struct Running {
+    job: Job,
+    settings: SettingsScreen,
+    activity: Activity,
+    /// The model library, made when it is first opened.
+    models: Signal<Option<Models>>,
+}
+
+#[derive(Clone, Copy)]
+enum Screen {
+    /// Only while the shell is being built.
+    Blank,
+    FirstRun(FirstRun),
+    Setup(Setup),
+    Job(Running),
+}
+
+#[derive(Clone, Copy)]
+struct Shell {
+    /// The app's owner. Everything here runs under it, so nothing it makes dies with the button
+    /// that started it.
+    root: Owner,
+    screen: Signal<Screen>,
+    /// The owner of the current screen and all it started.
+    screen_scope: Stored<Option<Owner>>,
+    /// Counts screens: an event of a screen that was replaced meanwhile is dropped.
+    turn: Stored<u64>,
+    settings: Signal<Settings>,
+    /// `None` until the user picked a folder (first run).
+    data_root: Stored<Option<PathBuf>>,
+    engine: Stored<Option<Arc<Engine>>>,
+    /// The engine process ended while the app was running.
+    engine_stopped: Signal<bool>,
+    tab: Signal<Tab>,
+    showing_models: Signal<bool>,
+    update: Signal<Option<ReleaseUpdate>>,
+    save: work::Debounce,
+}
+
+#[component]
+pub fn App() -> impl IntoElement {
+    set_quit_mode(QuitMode::LastWindowClosed);
+    // macOS has Cmd+Q in the menu it makes, and Linux handles Ctrl+Q. Windows has neither; the
+    // menu isn't shown (we draw our own title bar), only its shortcut counts.
+    if cfg!(target_os = "windows") {
+        set_application_menu(Some(vec![MenuItem::submenu(
+            "Vopre",
+            [MenuItem::new("Quit").shortcut("ctrl+q").on_select(quit)],
+        )]));
+    }
+    let shell = Shell::new();
+    window()
+        .id("main")
+        .title("Vopre".to_owned())
+        .default_size(app_window::initial_size())
+        .attributes(app_window::attributes())
+        .content(move || shell.view())
+}
+
+impl Shell {
+    fn new() -> Self {
+        let launch = Launch::get();
+        let settings = launch
+            .data_root
+            .as_deref()
+            .map(Settings::load)
+            .unwrap_or_default();
+        i18n::apply(i18n::initial_language(
+            settings.language(),
+            i18n::system_locale().as_deref(),
+        ));
+        apply_theme(&settings);
+        let shell = Self {
+            root: Owner::current(),
+            screen: signal_with(Screen::Blank, SignalEquals::Never),
+            screen_scope: stored(None),
+            turn: stored(0),
+            settings: signal(settings),
+            data_root: stored(launch.data_root.clone()),
+            engine: stored(None),
+            engine_stopped: signal(false),
+            tab: signal(Tab::Separate),
+            showing_models: signal(false),
+            update: signal(None),
+            // Settings change in bursts (sliders); write once things settle.
+            save: work::Debounce::new(Duration::from_millis(400)),
+        };
+        #[cfg(debug_assertions)]
+        if shell.start_demo(launch) {
+            return shell;
+        }
+        work::run(shell.root, vopre_env::check_latest_release, move |found| {
+            if found.is_some() {
+                shell.update.set(found);
+            }
+        });
+        if launch.data_root.is_some() {
+            shell.show_setup();
+        } else {
+            shell.show_first_run(vopre_env::location::default_data_dir(), true);
+        }
+        shell
+    }
+
+    /// `--demo`: the job screen with a pretend engine, no setup and no network. `--gallery`: no
+    /// screen at all.
+    #[cfg(debug_assertions)]
+    fn start_demo(self, launch: &'static Launch) -> bool {
+        self.update.set(launch.demo.update());
+        let (true, Some(root)) = (launch.demo.engine, launch.data_root.clone()) else {
+            return launch.demo.gallery;
+        };
+        let language = untracked(i18n::language);
+        work::run(
+            self.root,
+            move || crate::demo::start_engine(&root, language),
+            move |(engine, events)| self.show_job(Arc::new(engine), events),
+        );
+        true
+    }
+
+    // -- screens ------------------------------------------------------------------------
+
+    /// Make the next screen in a scope of its own and show it. `make` gets a function for the
+    /// screen's events; it runs `on_event` under the shell's owner while the screen is current.
+    fn show<E: 'static>(
+        self,
+        make: impl FnOnce(Box<dyn Fn(E)>) -> Screen,
+        on_event: impl Fn(Self, E) + 'static,
+    ) {
+        self.root.run(|| {
+            let turn = self.turn.with(|turn| {
+                *turn += 1;
+                *turn
+            });
+            let emit = self.emitter(turn, on_event);
+            let (scope, screen) = create_root(|| make(emit));
+            let old = self.screen_scope.replace(Some(scope));
+            self.screen.set(screen);
+            if let Some(old) = old {
+                // Later: the event being handled comes from the old screen, whose view is still
+                // there until this update is done.
+                set_timeout(Duration::ZERO, move || old.dispose());
+            }
+        });
+    }
+
+    fn emitter<E: 'static>(
+        self,
+        turn: u64,
+        on_event: impl Fn(Self, E) + 'static,
+    ) -> Box<dyn Fn(E)> {
+        Box::new(move |event| {
+            if self.turn.get() == turn {
+                self.root.run(|| on_event(self, event));
+            }
+        })
+    }
+
+    fn show_first_run(self, initial: PathBuf, ask_language: bool) {
+        self.stop_engine();
+        self.show(
+            |emit| {
+                Screen::FirstRun(FirstRun::new(
+                    FirstRunProps {
+                        initial,
+                        ask_language,
+                    },
+                    emit,
+                ))
+            },
+            |shell, event| match event {
+                FirstRunEvent::Language(language) => shell.set_language(language),
+                FirstRunEvent::Chosen(root) => shell.use_data_folder(root),
+            },
+        );
+    }
+
+    fn use_data_folder(self, root: PathBuf) {
+        // Keep what the user already chose in this session (language, theme) for a new folder.
+        let mut settings = Settings::load(&root);
+        if settings.language.is_none() {
+            settings.language = Some(i18n::language().locale().to_string());
+            settings.theme = self.settings.with(|s| s.theme);
+        }
+        if let Some(language) = settings.language() {
+            i18n::apply(language);
+        }
+        apply_theme(&settings);
+        if let Err(err) = settings.save(&root) {
+            log::warn!("could not save settings: {err}");
+        }
+        self.settings.set(settings);
+        self.data_root.replace(Some(root));
+        self.show_setup();
+    }
+
+    fn show_setup(self) {
+        let Some(data_root) = self.data_root.get() else {
+            return;
+        };
+        self.stop_engine();
+        let (tier, tier_pending) = self
+            .settings
+            .with_untracked(|s| (s.job.tier, s.job.tier_pending));
+        self.show(
+            |emit| {
+                Screen::Setup(Setup::new(
+                    SetupProps {
+                        data_root,
+                        source: Launch::get().source.clone(),
+                        tier,
+                        tier_pending,
+                    },
+                    emit,
+                ))
+            },
+            |shell, event| match event {
+                SetupEvent::Ready { engine, events } => shell.show_job(engine, events),
+                SetupEvent::TierChosen(tier) => shell.change_settings(|s| {
+                    s.job.tier = tier;
+                    s.job.tier_pending = false;
+                }),
+                SetupEvent::ChangeFolder => shell.change_data_folder(),
+            },
+        );
+    }
+
+    fn change_data_folder(self) {
+        let current = self
+            .data_root
+            .get()
+            .unwrap_or_else(vopre_env::location::default_data_dir);
+        self.show_first_run(current, false);
+    }
+
+    fn show_job(self, engine: Arc<Engine>, events: flume::Receiver<Event>) {
+        self.engine.replace(Some(engine.clone()));
+        self.engine_stopped.set(false);
+        self.tab.set(Tab::Separate);
+        self.show(
+            |emit| {
+                let settings = self.settings.get_untracked();
+                let activity = Activity::new();
+                let job = Job::new(
+                    JobProps {
+                        engine: engine.clone(),
+                        options: settings.job,
+                        use_gpu: settings.use_gpu,
+                        gpu_limit_pct: settings.gpu_limit_pct,
+                        activity,
+                    },
+                    emit,
+                );
+                let settings = SettingsScreen::new(
+                    SettingsProps {
+                        engine,
+                        activity,
+                        settings: self.settings.read_only(),
+                        update: self.update.read_only(),
+                    },
+                    self.emitter(self.turn.get(), Self::on_settings_event),
+                );
+                self.pump_events(events);
+                Screen::Job(Running {
+                    job,
+                    settings,
+                    activity,
+                    models: signal_with(None, SignalEquals::Never),
+                })
+            },
+            Self::on_job_event,
+        );
+    }
+
+    /// The screens of the running engine, if it is there. Tracked.
+    fn running(self) -> Option<Running> {
+        match self.screen.get() {
+            Screen::Job(running) => Some(running),
+            _ => None,
+        }
+    }
+
+    /// The model library while it covers the tabs. Tracked.
+    fn models_shown(self) -> Option<Models> {
+        let running = self.running()?;
+        if self.showing_models.get() {
+            running.models.get()
+        } else {
+            None
+        }
+    }
+
+    fn on_job_event(self, event: JobEvent) {
+        match event {
+            JobEvent::OptionsChanged(options) => self.change_settings(|s| s.job = *options),
+            JobEvent::ComputeChanged {
+                use_gpu,
+                gpu_limit_pct,
+            } => self.change_settings(|s| {
+                s.use_gpu = use_gpu;
+                s.gpu_limit_pct = gpu_limit_pct;
+            }),
+            JobEvent::SongDeleted => {
+                if let Some(running) = self.running() {
+                    running.settings.scan_cache_size();
+                }
+            }
+        }
+    }
+
+    fn on_settings_event(self, event: SettingsEvent) {
+        let Some(running) = self.running() else {
+            return;
+        };
+        match event {
+            SettingsEvent::SetLanguage(language) => self.set_language(language),
+            SettingsEvent::ToggleTheme => self.toggle_theme(),
+            SettingsEvent::SetSound(sound) => {
+                running.job.set_sound(sound);
+                self.change_settings(|s| s.job.sound = sound);
+            }
+            SettingsEvent::SetUiScale(pct) => {
+                self.change_settings(|s| s.ui_scale_pct = pct);
+                apply_ui_scale(pct);
+            }
+            SettingsEvent::SetGpuLimit(pct) => {
+                running.job.set_gpu_limit(pct);
+                self.change_settings(|s| s.gpu_limit_pct = pct);
+            }
+            SettingsEvent::SetCacheLimit(mb) => self.change_settings(|s| s.cache_limit_mb = mb),
+            SettingsEvent::SetDefaultOutputDir(dir) => {
+                running.job.set_default_output_dir(dir.clone());
+                self.change_settings(|s| s.job.output_dir = dir);
+            }
+            SettingsEvent::OpenModelsLibrary => self.open_models(None),
+            SettingsEvent::ChangeDataFolder => self.change_data_folder(),
+            SettingsEvent::CacheCleared => running.job.load_songs(),
+        }
+    }
+
+    /// Show the model library, optionally filtered to a step.
+    fn open_models(self, step: Option<SepStep>) {
+        let (Some(running), Some(engine), Some(scope)) =
+            (self.running(), self.engine.get(), self.screen_scope.get())
+        else {
+            return;
+        };
+        let models = running.models.get_untracked().unwrap_or_else(|| {
+            let emit = self.emitter(self.turn.get(), |shell, event| match event {
+                ModelsEvent::Back => shell.close_models(),
+            });
+            let activity = running.activity;
+            // Under the engine's scope: the library outlives the button that opened it.
+            let models = scope.run(|| Models::new(ModelsProps { engine, activity }, emit));
+            running.models.set(Some(models));
+            models
+        });
+        models.show(step);
+        self.showing_models.set(true);
+    }
+
+    fn close_models(self) {
+        let Some(running) = self.running() else {
+            return;
+        };
+        if let Some(models) = running.models.get_untracked() {
+            models.hide();
+        }
+        self.showing_models.set(false);
+        running.job.focus();
+    }
+
+    /// The process goes at once; the engine's screens, with their downloads and lookups, go when
+    /// the next screen shows.
+    fn stop_engine(self) {
+        self.showing_models.set(false);
+        if let Some(engine) = self.engine.replace(None) {
+            engine.sidecar.kill();
+        }
+    }
+
+    // -- engine events ------------------------------------------------------------------
+
+    /// Runs in the engine's scope and ends with it.
+    fn pump_events(self, events: flume::Receiver<Event>) {
+        spawn(async move {
+            while let Ok(first) = events.recv_async().await {
+                let mut batch = vec![first];
+                batch.extend(events.try_iter());
+                self.root.run(|| self.on_engine_events(batch));
+            }
+        });
+    }
+
+    fn on_engine_events(self, batch: Vec<Event>) {
+        let Some(running) = self.running() else {
+            return;
+        };
+        for event in batch {
+            match event {
+                Event::Notification(Notification::JobProgress(progress)) => {
+                    running.job.on_progress(&progress);
+                }
+                Event::Exited { code } => {
+                    log::warn!("sidecar exited (code {code:?})");
+                    self.engine_stopped.set(true);
+                    running.job.on_engine_exited();
+                }
+                Event::Notification(Notification::Other { .. }) | Event::Log(_) => {}
+            }
+        }
+    }
+
+    // -- settings, language and theme ---------------------------------------------------
+
+    fn change_settings(self, change: impl FnOnce(&mut Settings)) {
+        self.settings.update(change);
+        let Some(root) = self.data_root.get() else {
+            return;
+        };
+        self.save.run(move || {
+            if let Err(err) = self.settings.with(|s| s.save(&root)) {
+                log::warn!("could not save settings: {err}");
+            }
+        });
+    }
+
+    fn set_language(self, language: Language) {
+        if language == i18n::language() {
+            return;
+        }
+        i18n::apply(language);
+        if let Some(engine) = self.engine.get() {
+            // The reply carries nothing; text the sidecar writes from now on uses the new
+            // language.
+            let _ = engine
+                .sidecar
+                .request::<SetLanguage>(&LanguageParams { language });
+        }
+        self.change_settings(|s| s.language = Some(language.locale().to_string()));
+    }
+
+    fn toggle_theme(self) {
+        self.change_settings(|s| {
+            s.theme = match s.theme {
+                ThemeChoice::Light => ThemeChoice::Dark,
+                ThemeChoice::Dark => ThemeChoice::Light,
+            }
+        });
+        self.settings.with_untracked(apply_theme);
+    }
+
+    // -- title bar and tabs -------------------------------------------------------------
+
+    /// The Settings tab has the one-click update; before the job screen exists, open the release
+    /// page instead.
+    fn show_update(self) {
+        if self.running().is_some() {
+            self.showing_models.set(false);
+            self.select_tab(Tab::Settings);
+        } else if let Some(update) = self.update.get_untracked() {
+            open::url(&update.url);
+        }
+    }
+
+    /// While a job runs, the tab of the other mode can't be opened. Tracked.
+    fn is_tab_blocked(self, tab: Tab) -> bool {
+        match (self.running(), tab.mode()) {
+            (Some(running), Some(mode)) => running.job.is_busy() && running.job.mode() != mode,
+            _ => false,
+        }
+    }
+
+    fn select_tab(self, tab: Tab) {
+        let Some(running) = self.running() else {
+            return;
+        };
+        if self.is_tab_blocked(tab) {
+            return;
+        }
+        self.tab.set(tab);
+        match tab.mode() {
+            Some(mode) => running.job.set_mode(mode),
+            None => running.settings.scan_cache_size(),
+        }
+    }
+}
+
+fn apply_theme(settings: &Settings) {
+    set_color_scheme(match settings.theme {
+        ThemeChoice::Light => Appearance::Light,
+        ThemeChoice::Dark => Appearance::Dark,
+    });
+    apply_ui_scale(settings.ui_scale_pct);
+}
+
+fn apply_ui_scale(pct: u32) {
+    ui::set_scale(pct.clamp(MIN_UI_SCALE_PCT, MAX_UI_SCALE_PCT) as f32 / 100.0);
+}
