@@ -99,7 +99,8 @@ impl Shell {
             .ghost()
             .xsmall()
             .icon(Icon::HardDrive)
-            .loading(busy)
+            // Not `loading`: the user must get back to a running download to cancel it.
+            .spinning(busy)
             .tooltip(move || {
                 if busy() {
                     t!("models.open_busy")

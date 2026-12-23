@@ -1,22 +1,26 @@
 //! The Settings tab: appearance, storage, installed models, about and updates.
-//!
-//! STUB: the contract below is final, the content isn't there yet. See CONTRACT.md.
-#![allow(dead_code, reason = "stub: remove when the screen is ported")]
+
+mod about;
+mod appearance;
+mod modules;
+mod parts;
+mod storage;
+mod watched;
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use nsh_core::prelude::*;
 use vopre_core::engine::Engine;
-use vopre_core::settings::{Settings, ThemeChoice};
+use vopre_core::installed::InstalledModels;
+use vopre_core::settings::Settings;
+use vopre_core::update::UpdateState;
 use vopre_env::ReleaseUpdate;
 use vopre_protocol::Language;
 
+use self::watched::Watched;
 use crate::activity::Activity;
-use crate::i18n;
-use crate::shared::language_name;
-use crate::t;
-use crate::ui::{body_text, button, card, card_title, page, row, select, switch, view_of_width};
+use crate::ui::{col, page};
 
 pub struct SettingsProps {
     pub engine: Arc<Engine>,
@@ -51,58 +55,83 @@ pub enum SettingsEvent {
 #[derive(Clone, Copy)]
 pub struct SettingsScreen {
     scope: Owner,
+    engine: Stored<Arc<Engine>>,
+    activity: Activity,
     settings: ReadSignal<Settings>,
     emit: Stored<Box<dyn Fn(SettingsEvent)>>,
+    /// `None` until first measured.
+    cache_bytes: Signal<Option<u64>>,
+    clearing_cache: Signal<bool>,
+    /// The measuring under way, which a cleanup replaces.
+    cache_scan: Stored<Option<Spawned<()>>>,
+    installed: Watched<InstalledModels>,
+    installed_scan: Stored<Option<Spawned<()>>>,
+    modules_open: Signal<bool>,
+    update: Watched<UpdateState>,
+    /// Why installing the update failed, in the language it failed in.
+    update_error: Signal<String>,
 }
 
 impl SettingsScreen {
     pub fn new(props: SettingsProps, on_event: impl Fn(SettingsEvent) + 'static) -> Self {
-        Self {
+        let SettingsProps {
+            engine,
+            activity,
+            settings,
+            update,
+        } = props;
+        let this = Self {
             scope: Owner::current(),
-            settings: props.settings,
+            engine: stored(engine),
+            activity,
+            settings,
             emit: stored(Box::new(on_event)),
-        }
-    }
+            cache_bytes: signal(None),
+            // The cleanup started below.
+            clearing_cache: signal(true),
+            cache_scan: stored(None),
+            installed: Watched::new(InstalledModels::default()),
+            installed_scan: stored(None),
+            modules_open: signal(false),
+            update: Watched::new(UpdateState::new(update.get_untracked())),
+            update_error: signal(String::new()),
+        };
+        // No job is running yet, so leftovers in tmp are from an interrupted run.
+        this.run_auto_clean(settings.with_untracked(|s| s.cache_limit_mb), true);
 
-    /// Measure the song cache again. The shell calls it when the tab opens and after a song was
-    /// deleted.
-    pub fn scan_cache_size(self) {}
+        let was_busy = stored(false);
+        effect(move || {
+            let busy = activity.is_job_busy();
+            if was_busy.replace(busy) && !busy {
+                untracked(|| this.auto_clean_cache(settings.with(|s| s.cache_limit_mb)));
+            }
+        });
+        effect(move || {
+            activity.models_revision();
+            untracked(|| this.refresh_installed());
+        });
+        effect(move || {
+            if let Some(found) = update.get() {
+                untracked(|| this.update.change(|state| state.available = Some(found)));
+            }
+        });
+        this
+    }
 
     fn emit(self, event: SettingsEvent) {
         self.emit.with(|emit| emit(event));
     }
 
     pub fn view(self) -> AnyElement {
-        let settings = self.settings;
         page(
-            52.0,
-            card()
-                .child(card_title(|| t!("tabs.settings")))
-                .child(body_text("Stub: settings_view/"))
-                .child(row().child(view_of_width(12.0).child(select(
-                    || t!("app.language"),
-                    || Some(i18n::language()),
-                    || {
-                        Language::ALL
-                            .into_iter()
-                            .map(|one| (one, language_name(one).to_owned()))
-                            .collect()
-                    },
-                    false,
-                    move |language| self.emit(SettingsEvent::SetLanguage(language)),
-                ))))
-                .child(row().child(switch(
-                    move || settings.with(|s| s.theme == ThemeChoice::Dark),
-                    || t!("app.dark_mode"),
-                    false,
-                    move |_| self.emit(SettingsEvent::ToggleTheme),
-                )))
-                .child(row().children([80, 100, 125, 150].map(|pct| {
-                    button(format!("{pct}%"))
-                        .small()
-                        .selected(move || settings.with(|s| s.ui_scale_pct == pct))
-                        .on_press(move || self.emit(SettingsEvent::SetUiScale(pct)))
-                }))),
+            58.0,
+            col()
+                .gap_4()
+                .child(self.appearance_card())
+                .child(self.storage_card())
+                .child(self.modules_card())
+                .child(self.about_card())
+                .child(self.modules_dialog()),
         )
         .into_element()
     }
