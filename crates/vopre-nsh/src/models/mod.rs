@@ -5,8 +5,6 @@
 mod actions;
 mod controls;
 mod footer;
-// The job screen opens it; remove this `allow` once that is there.
-#[allow(dead_code)]
 pub mod picker;
 mod table;
 mod top;
