@@ -334,12 +334,12 @@ fn flow_mmo() -> View {
         ))
         .child(flow_row(
             || t!("job.flow.mmo_3"),
-            || t!("job.flow.only_file"),
-            true,
+            || t!("job.flow.skip"),
+            false,
         ))
         .child(flow_row(
             || t!("job.flow.mmo_4"),
-            || t!("job.flow.skip"),
-            false,
+            || t!("job.flow.only_file"),
+            true,
         ))
 }
