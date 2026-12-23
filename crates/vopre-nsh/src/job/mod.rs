@@ -1,21 +1,45 @@
 //! The job screen: source and options on the left, the job's state and result on the right.
 //!
-//! STUB: the contract below is final, the content isn't there yet. See CONTRACT.md.
-#![allow(dead_code, reason = "stub: remove when the screen is ported")]
+//! `JobModel` (vopre-core) has the logic. It sits in a `Stored`; two counters tell the views to
+//! read it again: `form_changed` for the options, the source and the installed models,
+//! `run_changed` for the run, whose progress comes several times a second.
+
+mod actions;
+mod compute_card;
+mod delete_song;
+mod done;
+mod export_panel;
+mod keys;
+mod lyric_panel;
+mod midi_panel;
+mod mmo_panel;
+mod models_panel;
+mod parts;
+mod presets;
+mod run;
+mod running;
+mod sep_panel;
+mod sidebar;
+mod source_panel;
+mod status;
+mod texts;
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
-use nsh_base::theme;
 use nsh_core::prelude::*;
 use vopre_core::engine::Engine;
+use vopre_core::job::{JobForm, JobModel, Run, SourceError};
 use vopre_core::settings::JobOptions;
-use vopre_protocol::{JobMode, JobProgress};
+use vopre_protocol::{JobMode, JobProgress, SepStep};
 
+use self::actions::Songs;
+use self::presets::PresetDialog;
+use self::status::Phase;
 use crate::activity::Activity;
-use crate::t;
-use crate::ui::{body_text, card, card_title, heading, rem};
-use crate::window::{sidebar_color, work_area_color};
+use crate::player::Player;
+use crate::services::work;
 
 pub struct JobProps {
     pub engine: Arc<Engine>,
@@ -44,27 +68,115 @@ pub enum JobEvent {
 #[derive(Clone, Copy)]
 pub struct Job {
     scope: Owner,
-    mode: Signal<JobMode>,
-    busy: Signal<bool>,
-    fraction: Signal<f64>,
+    engine: Stored<Arc<Engine>>,
+    activity: Activity,
     emit: Stored<Box<dyn Fn(JobEvent)>>,
+    model: Stored<JobModel>,
+    form_changed: Signal<u64>,
+    run_changed: Signal<u64>,
+    /// What the right side shows; `busy` follows from it.
+    phase: Signal<Phase>,
+    busy: Signal<bool>,
+
+    // What the user typed or picked; the options are in `model`.
+    url: Signal<String>,
+    /// The official instrumental as a YouTube link (used when no file is picked for it).
+    inst_url: Signal<String>,
+    lyrics: Signal<String>,
+    /// `None` while the box is empty, which counts as 0.
+    bpm: Signal<Option<f64>>,
+    song: Signal<Option<String>>,
+    songs: Signal<Songs>,
+    /// Shown under the source when Start was pressed without a usable one.
+    source_error: Signal<Option<SourceError>>,
+
+    show_midi: Signal<bool>,
+    show_lyrics: Signal<bool>,
+    show_job_models: Signal<bool>,
+    show_error_detail: Signal<bool>,
+    /// The step the open model picker is for.
+    picking: Signal<Option<SepStep>>,
+    preset_dialog: Signal<Option<PresetDialog>>,
+    /// The question about deleting the song is open (see `keys`).
+    asking: Signal<bool>,
+
+    /// Plays the finished song; only there with `Run::Done`.
+    player: Signal<Option<Player>>,
+    /// The download, the run or the deletion under way.
+    task: Stored<Option<Spawned<()>>>,
+    ticker: Stored<Option<Spawned<()>>>,
+    songs_task: Stored<Option<Spawned<()>>>,
+
+    root: ElementRef,
+    options_area: ElementRef,
+    url_box: ElementRef,
+    inst_url_box: ElementRef,
 }
 
 impl Job {
     pub fn new(props: JobProps, on_event: impl Fn(JobEvent) + 'static) -> Self {
-        let _ = props;
-        Self {
+        let JobProps {
+            engine,
+            options,
+            use_gpu,
+            gpu_limit_pct,
+            activity,
+        } = props;
+        let bpm = options.bpm;
+        let mut model = JobModel::new(options, use_gpu, gpu_limit_pct);
+        model.refresh_models(engine.data(), &engine.catalog);
+        let this = Self {
             scope: Owner::current(),
-            mode: signal(JobMode::Separate),
-            busy: signal(false),
-            fraction: signal(0.0),
+            engine: stored(engine),
+            activity,
             emit: stored(Box::new(on_event)),
-        }
+            model: stored(model),
+            form_changed: signal(0),
+            run_changed: signal(0),
+            phase: signal(Phase::Idle),
+            busy: signal(false),
+            url: signal(String::new()),
+            inst_url: signal(String::new()),
+            lyrics: signal(String::new()),
+            bpm: signal(Some(bpm)),
+            song: signal(None),
+            songs: signal(Songs::Loading),
+            source_error: signal(None),
+            show_midi: signal(false),
+            show_lyrics: signal(false),
+            show_job_models: signal(false),
+            show_error_detail: signal(false),
+            picking: signal(None),
+            preset_dialog: signal(None),
+            asking: signal(false),
+            player: signal_with(None, SignalEquals::Never),
+            task: stored(None),
+            ticker: stored(None),
+            songs_task: stored(None),
+            root: element_ref(),
+            options_area: element_ref(),
+            url_box: element_ref(),
+            inst_url_box: element_ref(),
+        };
+        let model = this.model;
+        cleanup(move || {
+            model.try_with(|model| {
+                if let Run::Downloading { cancel, .. } = model.run() {
+                    cancel.cancel();
+                }
+            });
+        });
+        this.follow_installed_models();
+        this.request_songs();
+        this
     }
 
     /// The screen shows again after the model library was closed over it: take the keyboard focus
     /// back so the player's keys work.
-    pub fn focus(self) {}
+    pub fn focus(self) {
+        // Later: the view may only be made in this update.
+        work::after(self.scope, Duration::ZERO, move || self.root.focus());
+    }
 
     /// Downloading models or processing. Tracked: the shell blocks the other mode's tab with it.
     pub fn is_busy(self) -> bool {
@@ -73,73 +185,121 @@ impl Job {
 
     /// Which of the two tabs this screen shows. Tracked.
     pub fn mode(self) -> JobMode {
-        self.mode.get()
+        self.read(|model| model.mode)
     }
 
     /// The other tab was picked. The shell doesn't call it while a job runs. Emits
     /// `OptionsChanged` only if an option changes with it (as `JobModel::set_mode` says).
     pub fn set_mode(self, mode: JobMode) {
-        self.mode.set(mode);
+        self.change(|model| {
+            model.set_mode(mode);
+            true
+        });
     }
 
     /// Settings changed one of these: take it over without emitting `OptionsChanged` or
     /// `ComputeChanged`, the shell saves it.
     pub fn set_sound(self, sound: bool) {
-        let _ = sound;
+        self.change(|model| model.edit_options(|o| o.sound = sound));
     }
 
     pub fn set_gpu_limit(self, pct: u32) {
-        let _ = pct;
+        self.change(|model| model.set_compute(model.use_gpu, pct));
     }
 
     pub fn set_default_output_dir(self, dir: Option<PathBuf>) {
-        let _ = dir;
+        self.change(|model| model.edit_options(|o| o.output_dir = dir));
     }
 
     /// Read the list of processed songs again (the cache was cleared).
-    pub fn load_songs(self) {}
+    pub fn load_songs(self) {
+        self.songs.set(Songs::Loading);
+        self.request_songs();
+    }
 
     /// The engine's `job.progress`, in order. Ignore those of another request
     /// (`JobModel::on_progress` does).
     pub fn on_progress(self, progress: &JobProgress) {
-        self.fraction.set(progress.fraction);
+        let now = Instant::now();
+        if self.model.with(|model| model.on_progress(progress, now)) {
+            self.touch_run();
+        }
     }
 
     /// The engine process ended by itself. The shell shows the banner; a running job failed.
     pub fn on_engine_exited(self) {
-        self.busy.set(false);
+        if self.model.with(JobModel::engine_exited) {
+            self.stop_ticker();
+            if let Some(task) = self.task.replace(None) {
+                task.cancel();
+            }
+            self.on_run_changed();
+        }
     }
 
     pub fn view(self) -> AnyElement {
+        self.bind_keys();
+        self.focus();
         view()
+            .element_ref(&self.root)
+            .focusable(true)
             .flex_1()
             .min_h_0()
             .flex_row()
-            .child(
-                view()
-                    .w(rem(27.0))
-                    .bg(sidebar_color())
-                    .border_r_1()
-                    .border_color(|| theme().sidebar_border.opacity(0.7))
-                    .child(
-                        scroll().flex_1().min_h_0().child(
-                            view().p_4().gap_3().child(
-                                card()
-                                    .child(card_title(|| t!("job.source.title")))
-                                    .child(body_text("Stub: job/ options")),
-                            ),
-                        ),
-                    ),
-            )
-            .child(
-                view().flex_1().min_w_0().bg(work_area_color()).child(
-                    view()
-                        .p_6()
-                        .gap_3()
-                        .child(heading(|| t!("job.idle.title")))
-                        .child(body_text(|| t!("job.idle.body"))),
-                ),
-            )
+            .child(self.sidebar())
+            .child(self.status())
+            .child(self.picker_dialog())
+            .child(self.preset_name_dialog())
             .into_element()
+    }
+
+    // -- the model ----------------------------------------------------------------------
+
+    /// Read the options, the source or the installed models. Tracked.
+    fn read<R>(self, f: impl FnOnce(&JobModel) -> R) -> R {
+        self.form_changed.get();
+        self.model.with(|model| f(model))
+    }
+
+    /// Read the state of the run. Tracked.
+    fn read_run<R>(self, f: impl FnOnce(&JobModel) -> R) -> R {
+        self.run_changed.get();
+        self.model.with(|model| f(model))
+    }
+
+    /// An option. Tracked.
+    fn option<R>(self, f: impl FnOnce(&JobOptions) -> R) -> R {
+        self.read(|model| f(&model.options))
+    }
+
+    /// Change what `read` shows; `f` says whether it did.
+    fn change(self, f: impl FnOnce(&mut JobModel) -> bool) -> bool {
+        let changed = self.model.with(f);
+        if changed {
+            self.form_changed.update(|n| *n += 1);
+        }
+        changed
+    }
+
+    fn touch_run(self) {
+        self.run_changed.update(|n| *n += 1);
+    }
+
+    fn engine(self) -> Arc<Engine> {
+        self.engine.get()
+    }
+
+    fn send(self, event: JobEvent) {
+        self.emit.with(|emit| emit(event));
+    }
+
+    /// What the user typed, for the logic in `vopre_core::job`. Tracked.
+    fn form(self) -> JobForm {
+        JobForm {
+            url: self.url.get(),
+            inst_url: self.inst_url.get(),
+            lyrics: self.lyrics.get(),
+            song: self.song.get(),
+        }
     }
 }
