@@ -4,7 +4,7 @@
 use nsh_core::prelude::*;
 use vopre_protocol::LyricLanguage;
 
-use super::Job;
+use super::Screen;
 use super::parts::ruled;
 use crate::t;
 use crate::ui::{
@@ -15,7 +15,7 @@ use crate::ui::{
 /// The box grows with the lyrics between these.
 const LINES: (f32, f32) = (4.0, 8.0);
 
-impl Job {
+impl Screen {
     pub(super) fn lyric_card(self) -> View {
         card()
             .child(

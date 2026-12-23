@@ -66,7 +66,11 @@ pub enum JobEvent {
 /// download in a `cleanup`, plays the sounds, and owns the [`Player`](crate::player::Player) and
 /// the model picker's dialog.
 #[derive(Clone, Copy)]
-pub struct Job {
+pub struct Job(Stored<Screen>);
+
+/// The parts of the screen. Apart from [`Job`] because it is large to pass around.
+#[derive(Clone, Copy)]
+struct Screen {
     scope: Owner,
     engine: Stored<Arc<Engine>>,
     activity: Activity,
@@ -115,6 +119,67 @@ pub struct Job {
 
 impl Job {
     pub fn new(props: JobProps, on_event: impl Fn(JobEvent) + 'static) -> Self {
+        Self(stored(Screen::new(props, on_event)))
+    }
+
+    /// The screen shows again after the model library was closed over it: take the keyboard focus
+    /// back so the player's keys work.
+    pub fn focus(self) {
+        self.0.get().focus();
+    }
+
+    /// Downloading models or processing. Tracked: the shell blocks the other mode's tab with it.
+    pub fn is_busy(self) -> bool {
+        self.0.get().busy.get()
+    }
+
+    /// Which of the two tabs this screen shows. Tracked.
+    pub fn mode(self) -> JobMode {
+        self.0.get().mode()
+    }
+
+    /// The other tab was picked. The shell doesn't call it while a job runs. Emits
+    /// `OptionsChanged` only if an option changes with it (as `JobModel::set_mode` says).
+    pub fn set_mode(self, mode: JobMode) {
+        self.0.get().set_mode(mode);
+    }
+
+    /// Settings changed one of these: take it over without emitting `OptionsChanged` or
+    /// `ComputeChanged`, the shell saves it.
+    pub fn set_sound(self, sound: bool) {
+        self.0.get().set_sound(sound);
+    }
+
+    pub fn set_gpu_limit(self, pct: u32) {
+        self.0.get().set_gpu_limit(pct);
+    }
+
+    pub fn set_default_output_dir(self, dir: Option<PathBuf>) {
+        self.0.get().set_default_output_dir(dir);
+    }
+
+    /// Read the list of processed songs again (the cache was cleared).
+    pub fn load_songs(self) {
+        self.0.get().load_songs();
+    }
+
+    /// The engine's `job.progress`, in order. Ignore those of another request
+    /// (`JobModel::on_progress` does).
+    pub fn on_progress(self, progress: &JobProgress) {
+        self.0.get().on_progress(progress);
+    }
+
+    /// The engine process ended by itself. The shell shows the banner; a running job failed.
+    pub fn on_engine_exited(self) {
+        self.0.get().on_engine_exited();
+    }
+
+    pub fn view(self) -> AnyElement {
+        self.0.get().view()
+    }
+}
+impl Screen {
+    fn new(props: JobProps, on_event: impl Fn(JobEvent) + 'static) -> Self {
         let JobProps {
             engine,
             options,
@@ -163,63 +228,47 @@ impl Job {
         this
     }
 
-    /// The screen shows again after the model library was closed over it: take the keyboard focus
-    /// back so the player's keys work.
-    pub fn focus(self) {
+    fn focus(self) {
         // Later: the view may only be made in this update.
         work::after(self.scope, Duration::ZERO, move || self.root.focus());
     }
 
-    /// Downloading models or processing. Tracked: the shell blocks the other mode's tab with it.
-    pub fn is_busy(self) -> bool {
-        self.busy.get()
-    }
-
-    /// Which of the two tabs this screen shows. Tracked.
-    pub fn mode(self) -> JobMode {
+    fn mode(self) -> JobMode {
         self.read(|model| model.mode)
     }
 
-    /// The other tab was picked. The shell doesn't call it while a job runs. Emits
-    /// `OptionsChanged` only if an option changes with it (as `JobModel::set_mode` says).
-    pub fn set_mode(self, mode: JobMode) {
+    fn set_mode(self, mode: JobMode) {
         self.change(|model| {
             model.set_mode(mode);
             true
         });
     }
 
-    /// Settings changed one of these: take it over without emitting `OptionsChanged` or
-    /// `ComputeChanged`, the shell saves it.
-    pub fn set_sound(self, sound: bool) {
+    fn set_sound(self, sound: bool) {
         self.change(|model| model.edit_options(|o| o.sound = sound));
     }
 
-    pub fn set_gpu_limit(self, pct: u32) {
+    fn set_gpu_limit(self, pct: u32) {
         self.change(|model| model.set_compute(model.use_gpu, pct));
     }
 
-    pub fn set_default_output_dir(self, dir: Option<PathBuf>) {
+    fn set_default_output_dir(self, dir: Option<PathBuf>) {
         self.change(|model| model.edit_options(|o| o.output_dir = dir));
     }
 
-    /// Read the list of processed songs again (the cache was cleared).
-    pub fn load_songs(self) {
+    fn load_songs(self) {
         self.songs.set(Songs::Loading);
         self.request_songs();
     }
 
-    /// The engine's `job.progress`, in order. Ignore those of another request
-    /// (`JobModel::on_progress` does).
-    pub fn on_progress(self, progress: &JobProgress) {
+    fn on_progress(self, progress: &JobProgress) {
         let now = Instant::now();
         if self.model.with(|model| model.on_progress(progress, now)) {
             self.touch_run();
         }
     }
 
-    /// The engine process ended by itself. The shell shows the banner; a running job failed.
-    pub fn on_engine_exited(self) {
+    fn on_engine_exited(self) {
         if self.model.with(JobModel::engine_exited) {
             self.stop_ticker();
             if let Some(task) = self.task.replace(None) {
@@ -229,7 +278,7 @@ impl Job {
         }
     }
 
-    pub fn view(self) -> AnyElement {
+    fn view(self) -> AnyElement {
         self.bind_keys();
         self.focus();
         view()

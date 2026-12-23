@@ -6,7 +6,7 @@ use vopre_core::job::Run;
 use vopre_core::units;
 use vopre_protocol::{JobMode, JobResult};
 
-use super::Job;
+use super::Screen;
 use crate::i18n;
 use crate::services::open;
 use crate::t;
@@ -15,7 +15,7 @@ use crate::ui::{
     success_color, tag,
 };
 
-impl Job {
+impl Screen {
     pub(super) fn done(self) -> View {
         let finished = self.model.with(|model| match model.run() {
             Run::Done { result, elapsed } => Some((JobResult::clone(result), *elapsed)),

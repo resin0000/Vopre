@@ -4,13 +4,13 @@ use nsh_base::theme;
 use nsh_core::prelude::*;
 use vopre_core::units;
 
-use super::Job;
+use super::Screen;
 use super::parts::{ruled, small_title};
 use crate::shared::{ModelRow, ModelState, model_list, role_label};
 use crate::t;
 use crate::ui::{Icon, card, collapsible, disclosure_button, icon, muted, row, success_color};
 
-impl Job {
+impl Screen {
     pub(super) fn job_models(self) -> View {
         let models = computed(move || {
             let (engine, form) = (self.engine(), self.form());

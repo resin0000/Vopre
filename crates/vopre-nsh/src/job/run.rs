@@ -7,12 +7,12 @@ use vopre_core::engine::Engine;
 use vopre_core::job::{Cancel, Run};
 use vopre_protocol::{JobResult, JobRun, JobRunParams};
 
-use super::Job;
+use super::Screen;
 use super::status::Phase;
 use crate::player::Player;
 use crate::services::{sound, work};
 
-impl Job {
+impl Screen {
     pub(super) fn start(self) {
         untracked(|| {
             let blocked = self

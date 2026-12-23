@@ -10,7 +10,7 @@ use vopre_core::job::SourceKind;
 
 use super::actions::Songs;
 use super::parts::{name_with_path, with_placeholder};
-use super::{Job, texts};
+use super::{Screen, texts};
 use crate::services::work;
 use crate::t;
 use crate::ui::{
@@ -26,7 +26,7 @@ const KEEP_VIDEO_ROW: f32 = 1.25;
 /// The others reserve it too, so switching the source doesn't move what's below.
 const SOURCE_BODY: f32 = 2.0 + 0.5 + INST_ROW + 0.5 + KEEP_VIDEO_ROW;
 
-impl Job {
+impl Screen {
     pub(super) fn source_panel(self) -> View {
         let kind = computed(move || self.read(|model| model.source_kind));
         let hint = || {

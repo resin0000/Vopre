@@ -6,7 +6,7 @@ use nsh_core::prelude::*;
 use vopre_core::settings::{DereverbLevel, MAX_BPM, MAX_HARMONY_VOICES, MAX_QUANTIZE};
 use vopre_protocol::{QuantizeGrid, QuantizeMode};
 
-use super::Job;
+use super::Screen;
 use super::parts::{ruled, slider_row, small_title, value_text};
 use crate::t;
 use crate::ui::{
@@ -14,7 +14,7 @@ use crate::ui::{
     row, secondary, segments, slider, switch, with_hint,
 };
 
-impl Job {
+impl Screen {
     pub(super) fn midi_card(self) -> View {
         let off = move || self.busy.get() || !self.option(|o| o.midi_enabled);
         card()

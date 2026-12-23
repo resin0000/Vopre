@@ -5,15 +5,15 @@ use nsh_core::prelude::*;
 use vopre_core::job::SourceKind;
 use vopre_protocol::JobMode;
 
-use super::{Job, texts};
+use super::{Screen, texts};
 use crate::t;
 use crate::ui::{Icon, button, col, icon, kbd, muted, rem, row};
 use crate::window::sidebar_color;
 
-impl Job {
+impl Screen {
     pub(super) fn sidebar(self) -> View {
         let mmo = computed(move || self.mode() == JobMode::Mmo);
-        let from_song = computed(move || self.from_song());
+        let from_song = computed(move || self.source_is_song());
         view()
             .element_ref(&self.options_area)
             .w(rem(27.0))
@@ -49,7 +49,7 @@ impl Job {
     }
 
     /// The source is a processed song. Tracked.
-    fn from_song(self) -> bool {
+    fn source_is_song(self) -> bool {
         self.read(|model| model.source_kind == SourceKind::Song)
     }
 

@@ -7,7 +7,7 @@ use vopre_core::job::SourceKind;
 use vopre_core::settings::{GameChoice, SepMethod, Tier};
 use vopre_protocol::{GameSize, JobMode, SepStep};
 
-use super::{Job, texts};
+use super::{Screen, texts};
 use crate::models::picker::{self, ModelPicker, PickerEvent, PickerProps};
 use crate::shared::{ModelState, model_notes, model_status, step_label, tier_label};
 use crate::t;
@@ -16,7 +16,7 @@ use crate::ui::{
     segments, switch, tag, with_hint,
 };
 
-impl Job {
+impl Screen {
     pub(super) fn separation(self) -> View {
         let mmo = computed(move || self.mode() == JobMode::Mmo);
         let manual = computed(move || self.option(|o| o.is_manual()));

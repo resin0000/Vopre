@@ -5,7 +5,7 @@ use nsh_core::prelude::*;
 use vopre_core::settings::{MAX_MMO_GAIN_DB, MIN_MMO_GAIN_DB};
 use vopre_protocol::MmoFormat;
 
-use super::Job;
+use super::Screen;
 use super::parts::{slider_row, small_title};
 use crate::t;
 use crate::ui::{
@@ -13,7 +13,7 @@ use crate::ui::{
     with_hint,
 };
 
-impl Job {
+impl Screen {
     pub(super) fn mmo_panel(self) -> View {
         let gain = move || self.option(|o| o.mmo_backing_gain_db);
         let fact = |name: fn() -> String, value: Text| {

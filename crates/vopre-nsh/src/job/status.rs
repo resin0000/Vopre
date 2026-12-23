@@ -8,7 +8,7 @@ use vopre_core::{engine, units};
 use vopre_protocol::JobMode;
 
 use super::parts::small_title;
-use super::{Job, texts};
+use super::{Screen, texts};
 use crate::services::open;
 use crate::shared::{download_progress, stage_text};
 use crate::t;
@@ -41,7 +41,7 @@ impl Phase {
     }
 }
 
-impl Job {
+impl Screen {
     pub(super) fn status(self) -> View {
         let content = dynamic(move || match self.phase.get() {
             Phase::Idle => self.idle(),

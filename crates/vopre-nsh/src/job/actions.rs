@@ -7,7 +7,7 @@ use vopre_core::job::{JobModel, SourceError, StartBlocker};
 use vopre_core::settings::JobOptions;
 use vopre_protocol::{Empty, SongsList};
 
-use super::{Job, JobEvent};
+use super::{JobEvent, Screen};
 use crate::services::{files, work};
 use crate::shared::ModelState;
 use crate::t;
@@ -20,7 +20,7 @@ pub(super) enum Songs {
     Failed(String),
 }
 
-impl Job {
+impl Screen {
     // -- options ------------------------------------------------------------------------
 
     pub(super) fn update_options(self, edit: impl FnOnce(&mut JobOptions)) {

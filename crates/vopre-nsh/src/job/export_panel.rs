@@ -2,12 +2,12 @@
 
 use nsh_core::prelude::*;
 
-use super::Job;
+use super::Screen;
 use super::parts::{name_with_path, small_title};
 use crate::t;
 use crate::ui::{Icon, Tone, button, card, checkbox, col, row, secondary, tag, with_hint};
 
-impl Job {
+impl Screen {
     pub(super) fn export_box(self) -> View {
         // The score is written from the main-vocal MIDI.
         let has_score = computed(move || self.option(|o| o.effective_main_midi()));

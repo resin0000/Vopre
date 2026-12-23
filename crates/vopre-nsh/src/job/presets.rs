@@ -3,7 +3,7 @@
 use nsh_base::theme;
 use nsh_core::prelude::*;
 
-use super::Job;
+use super::Screen;
 use super::parts::with_placeholder;
 use crate::t;
 use crate::ui::{
@@ -18,7 +18,7 @@ pub(super) enum PresetDialog {
     Rename,
 }
 
-impl Job {
+impl Screen {
     pub(super) fn presets(self) -> View {
         let known = computed(move || self.option(|o| o.current_preset().is_some()));
         let modified = computed(move || self.option(|o| o.preset_modified()));

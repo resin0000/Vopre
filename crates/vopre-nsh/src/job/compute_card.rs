@@ -7,13 +7,13 @@ use vopre_core::settings::{MAX_GPU_LIMIT_PCT, MIN_GPU_LIMIT_PCT};
 use vopre_protocol::DeviceStatus;
 
 use super::parts::{slider_row, small_title};
-use super::{Job, texts};
+use super::{Screen, texts};
 use crate::t;
 use crate::ui::{
     Choice, MONO, card, muted, row, secondary, segments, slider, success_color, view_of_width,
 };
 
-impl Job {
+impl Screen {
     pub(super) fn compute_card(self) -> View {
         let status = self.engine().info.device.status;
         let has_gpu = status.has_gpu();

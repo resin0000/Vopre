@@ -6,12 +6,12 @@ use std::time::Duration;
 use vopre_core::{cache_prune, units};
 use vopre_protocol::{SongsDelete, SongsDeleteParams, SongsDeleteResult};
 
-use super::{Job, JobEvent};
+use super::{JobEvent, Screen};
 use crate::services::work;
 use crate::t;
 use crate::ui::{Confirm, ToastKind, confirm, toast};
 
-impl Job {
+impl Screen {
     pub(super) fn confirm_delete_song(self) {
         let Some(song) = self.model.with(|model| model.song_to_delete()) else {
             return;

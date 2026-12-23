@@ -5,10 +5,10 @@ use nsh_core::element::{KeyOptions, on_key_with};
 use nsh_core::keymap::{OverFocused, When};
 use nsh_core::prelude::*;
 
-use super::Job;
+use super::Screen;
 use crate::player::Player;
 
-impl Job {
+impl Screen {
     /// The shortcuts live as long as the view that calls this.
     pub(super) fn bind_keys(self) {
         // A dialog takes the focus and gives it back when it closes. The one that asks about the
