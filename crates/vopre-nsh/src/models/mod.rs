@@ -5,8 +5,6 @@
 mod actions;
 mod controls;
 mod footer;
-#[cfg(debug_assertions)]
-mod host;
 // The job screen opens it; remove this `allow` once that is there.
 #[allow(dead_code)]
 pub mod picker;
@@ -138,8 +136,6 @@ impl Models {
                 )
                 .child(self.footer()),
         );
-        #[cfg(debug_assertions)]
-        let screen = screen.children(self.host_bar());
         screen.into_element()
     }
 }
