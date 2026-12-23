@@ -5,6 +5,7 @@ import os
 import pytest
 
 from vopre_sidecar import audio_sep, i18n
+from vopre_sidecar.user_errors import UserError
 
 
 def _names(stems, base="source", model="model"):
@@ -59,7 +60,7 @@ def test_unexpected_outputs_name_the_files(tmp_path, stems):
     before = i18n.language()
     i18n.set_language("en")
     try:
-        with pytest.raises(RuntimeError) as err:
+        with pytest.raises(UserError) as err:
             audio_sep._pick_output(_names(stems), str(tmp_path), "vocals", "odd.ckpt")
     finally:
         i18n.set_language(before)
@@ -70,7 +71,7 @@ def test_unexpected_outputs_name_the_files(tmp_path, stems):
 
 
 def test_lead_tag_not_accepted_in_step1(tmp_path):
-    with pytest.raises(RuntimeError):
+    with pytest.raises(UserError):
         audio_sep._pick_output(_names(["Lead Vocals", "Backing Vocals"]), str(tmp_path), "vocals", "m")
 
 

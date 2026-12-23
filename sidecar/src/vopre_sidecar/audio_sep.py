@@ -193,7 +193,7 @@ def _stem_tag(path):
 def _pick_output(files, temp_dir, step, model):
     """
     (vocal output, the other output) from what audio-separator wrote for `step` ("vocals" or
-    "karaoke"). Raises RuntimeError naming the files when the model didn't produce exactly one
+    "karaoke"). Raises UserError naming the files when the model didn't produce exactly one
     vocal output and one other output.
     """
     full = [f if os.path.isabs(f) else os.path.join(temp_dir, os.path.basename(f)) for f in files]
@@ -201,7 +201,7 @@ def _pick_output(files, temp_dir, step, model):
     rest = [p for p in full if p not in vocal]
     if len(vocal) != 1 or len(rest) != 1:
         names = tr("punct.list_separator").join(os.path.basename(p) for p in full) or "-"
-        raise RuntimeError(tr("error.sep_outputs", model=model, files=names))
+        raise UserError(tr("error.sep_outputs", model=model, files=names))
     return vocal[0], rest[0]
 
 
@@ -367,7 +367,7 @@ def _pick_dry_output(files, out_dir, model):
     dry = [p for p in full if _stem_tag(p) in DRY_STEMS]
     if len(dry) != 1:
         names = tr("punct.list_separator").join(os.path.basename(p) for p in full) or "-"
-        raise RuntimeError(tr("error.sep_outputs", model=model, files=names))
+        raise UserError(tr("error.sep_outputs", model=model, files=names))
     return dry[0]
 
 
