@@ -2,6 +2,7 @@
 
 use nsh_base::theme;
 use nsh_core::element::ModalAnimation;
+use nsh_core::keymap::When;
 use nsh_core::prelude::*;
 
 use super::toast::toasts_in_dialog;
@@ -23,6 +24,8 @@ pub fn dialog<E: IntoElement>(
     when(open, move || {
         let (spoken, title) = (title.clone(), title.clone());
         let (cancel, outside, close) = (on_close.clone(), on_close.clone(), on_close.clone());
+        let escape = on_close.clone();
+        close_on_escape(move || escape());
         nsh_base::dialog()
             .animation(ModalAnimation::Fade)
             .on_cancel(move || cancel())
@@ -50,6 +53,16 @@ pub fn dialog<E: IntoElement>(
             )
     })
     .into_element()
+}
+
+/// `on_cancel` alone isn't enough: a screen that binds Escape would get it from under the dialog.
+/// The newest binding wins, so the topmost dialog takes it. It goes with the dialog's owner.
+fn close_on_escape(close: impl Fn() + 'static) {
+    let options = KeyOptions {
+        when: When::Always,
+        ..KeyOptions::default()
+    };
+    on_key_with("escape", options, move |_| close());
 }
 
 /// The row of buttons at the bottom of a dialog, to the right.
@@ -130,6 +143,7 @@ pub fn confirm_host() -> AnyElement {
     dynamic(move || {
         let question = asking.with(|asking| asking.0.as_ref().map(|asked| asked.question.clone()));
         question.map(|question| {
+            close_on_escape(close);
             let (title, body) = (question.title.clone(), question.body.clone());
             let accept = button(question.action.clone()).on_press(move || {
                 let asked = asking.get_untracked().0;

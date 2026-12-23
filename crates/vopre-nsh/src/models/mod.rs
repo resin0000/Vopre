@@ -49,8 +49,6 @@ pub struct Models {
     /// Goes up with each change of `library`.
     changed: Signal<u64>,
     notice: Signal<Option<Notice>>,
-    /// A dialog of this screen is open, and Escape is the dialog's.
-    covered: Signal<bool>,
     /// The list, while it shows, and how far it is scrolled, for when it shows again.
     list: ElementRef,
     scrolled: Stored<Points>,
@@ -65,25 +63,6 @@ pub struct Models {
 struct Running {
     sizes: Option<CancelToken>,
     download: Option<CancelToken>,
-}
-
-/// Goes with the answer to a question asked with `ui::confirm`, which drops it once the user
-/// has said yes or no: nothing else tells of a no.
-struct Covering(Models);
-
-impl Covering {
-    fn new(models: Models) -> Self {
-        models.covered.set(true);
-        Self(models)
-    }
-}
-
-impl Drop for Covering {
-    fn drop(&mut self) {
-        if self.0.scope.is_live() {
-            self.0.covered.set(false);
-        }
-    }
 }
 
 /// How the last download or delete ended, if there is something to say.
@@ -104,17 +83,12 @@ enum Notice {
 
 impl Models {
     pub fn view(self) -> AnyElement {
-        // A key bound here is taken from a dialog over the library too, so it is bound only while
-        // there is none. The search box has the focus from the start: `Always` is for that.
-        effect(move || {
-            if !self.covered.get() {
-                let options = KeyOptions {
-                    when: When::Always,
-                    ..KeyOptions::default()
-                };
-                on_key_with("escape", options, move |_| self.emit(ModelsEvent::Back));
-            }
-        });
+        // The search box has the focus from the start: `Always` is for that.
+        let options = KeyOptions {
+            when: When::Always,
+            ..KeyOptions::default()
+        };
+        on_key_with("escape", options, move |_| self.emit(ModelsEvent::Back));
         let screen = view().flex_1().min_h_0().items_center().child(
             view()
                 .w_full()

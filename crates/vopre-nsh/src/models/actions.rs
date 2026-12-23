@@ -10,7 +10,7 @@ use vopre_core::units;
 use vopre_env::CancelToken;
 use vopre_protocol::SepStep;
 
-use super::{Covering, Models, ModelsEvent, ModelsProps, Notice, Running};
+use super::{Models, ModelsEvent, ModelsProps, Notice, Running};
 use crate::services::work;
 use crate::shared::preset_label;
 use crate::t;
@@ -39,7 +39,6 @@ impl Models {
             activity,
             changed: signal(0),
             notice: signal(None),
-            covered: signal(false),
             list: element_ref(),
             scrolled: stored(px(0.0)),
             size_lookup: stored(None),
@@ -280,7 +279,6 @@ impl Models {
                 preset = preset_label(preset)
             ));
         }
-        let covering = Covering::new(self);
         confirm(
             self.scope,
             Confirm {
@@ -289,10 +287,7 @@ impl Models {
                 action: t!("models.delete.confirm"),
                 danger: true,
             },
-            move || {
-                drop(covering);
-                self.delete(id);
-            },
+            move || self.delete(id),
         );
     }
 
