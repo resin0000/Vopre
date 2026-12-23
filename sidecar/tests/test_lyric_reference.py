@@ -44,6 +44,12 @@ class JapaneseReferenceTests(unittest.TestCase):
             self.assertEqual(len(ref.display), len(ref.phonetic), text)
             self.assertTrue(ref.phonetic, text)
 
+    def test_kanji_zero_never_reaches_the_aligner(self):
+        # "〇" is not str.isdigit(), but the G2P passes it through unread just like "1".
+        ref = build_reference("〇いい", "ja")
+        self.assertEqual(ref.display, ("い", "い"))
+        self.assertEqual(ref.phonetic, ("i", "i"))
+
 
 class MatchAsrTests(unittest.TestCase):
     REF = _ref(("我", "wo"), ("們", "men"), ("一", "yi"), ("起", "qi"), ("去", "qu"), ("看", "kan"),
