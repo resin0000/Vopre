@@ -10,7 +10,9 @@ use std::time::Duration;
 
 use nsh_core::desktop::QuitMode;
 use nsh_core::element::create_root;
-use nsh_core::element::desktop::{MenuItem, quit, set_application_menu, set_quit_mode, window};
+use nsh_core::element::desktop::{
+    MenuItem, on_app_quit, quit, set_application_menu, set_quit_mode, window,
+};
 use nsh_core::platform::Appearance;
 use nsh_core::prelude::*;
 use vopre_core::engine::Engine;
@@ -89,6 +91,8 @@ struct Shell {
     showing_models: Signal<bool>,
     update: Signal<Option<ReleaseUpdate>>,
     save: work::Debounce,
+    /// The folder whose settings wait for `save`.
+    unsaved: Stored<Option<PathBuf>>,
 }
 
 #[component]
@@ -138,7 +142,12 @@ impl Shell {
             update: signal(None),
             // Settings change in bursts (sliders); write once things settle.
             save: work::Debounce::new(Duration::from_millis(400)),
+            unsaved: stored(None),
         };
+        on_app_quit(move || {
+            shell.save_now();
+            async {}
+        });
         #[cfg(debug_assertions)]
         if shell.start_demo(launch) {
             return shell;
@@ -232,6 +241,7 @@ impl Shell {
 
     fn use_data_folder(self, root: PathBuf) {
         // Keep what the user already chose in this session (language, theme) for a new folder.
+        self.save_now();
         let mut settings = Settings::load(&root);
         if settings.language.is_none() {
             settings.language = Some(i18n::language().locale().to_string());
@@ -473,11 +483,17 @@ impl Shell {
         let Some(root) = self.data_root.get() else {
             return;
         };
-        self.save.run(move || {
-            if let Err(err) = self.settings.with(|s| s.save(&root)) {
-                log::warn!("could not save settings: {err}");
-            }
-        });
+        self.unsaved.replace(Some(root));
+        self.save.run(move || self.save_now());
+    }
+
+    /// Write a change that still waits: also on quitting and before another folder's settings load.
+    fn save_now(self) {
+        if let Some(root) = self.unsaved.replace(None)
+            && let Err(err) = self.settings.with_untracked(|s| s.save(&root))
+        {
+            log::warn!("could not save settings: {err}");
+        }
     }
 
     fn set_language(self, language: Language) {
