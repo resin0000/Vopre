@@ -1,90 +1,71 @@
-//! Single collapsible accordion card listing every model the active tab + options require.
+//! "Models for this job": every model the tab and its options need, in a card that opens.
 
-use super::*;
+use nsh_base::theme;
+use nsh_core::prelude::*;
+use vopre_core::units;
 
-impl JobView {
-    pub(super) fn render_job_models(&self, cx: &mut Context<Self>) -> AnyElement {
-        let catalog = &self.engine.catalog;
-        let models = self.job.job_models(catalog, &self.form(cx));
-        let MissingModels { bytes, unknown, .. } = self
-            .job
-            .missing_among(catalog, models.iter().map(|(id, _)| id));
-        let state = self.models_state(models.iter().map(|(id, _)| id));
-        let all_installed = matches!(state, ModelState::Installed);
-        let summary: SharedString = match state {
-            ModelState::Installed => t!("job.models.all_installed").into_owned().into(),
-            ModelState::Download { .. } if unknown > 0 && bytes == 0 => {
-                t!("job.models.to_download_unknown").into_owned().into()
-            }
-            ModelState::Download { .. } => t!("job.models.to_download", size = units::bytes(bytes))
-                .into_owned()
-                .into(),
+use super::Screen;
+use super::parts::{ruled, small_title};
+use crate::shared::{ModelRow, ModelState, model_list, role_label};
+use crate::t;
+use crate::ui::{Icon, card, collapsible, disclosure_button, icon, muted, row, success_color};
+
+impl Screen {
+    pub(super) fn job_models(self) -> View {
+        let models = computed(move || {
+            let (engine, form) = (self.engine(), self.form());
+            let models = self.read(|model| model.job_models(&engine.catalog, &form));
+            models
+                .into_iter()
+                .map(|(id, role)| ModelRow {
+                    name: engine.catalog.display_name(&id).to_string().into(),
+                    role: Some(role_label(role).into()),
+                    state: self.models_state([&id]),
+                })
+                .collect::<Vec<_>>()
+        });
+        // How many bytes to download; `None` when all are there.
+        let missing = computed(move || {
+            models.with(|models| {
+                let mut missing = None;
+                for model in models {
+                    if let ModelState::Download { bytes } = model.state {
+                        *missing.get_or_insert(0) += bytes;
+                    }
+                }
+                missing
+            })
+        });
+        let complete = computed(move || missing.get().is_none());
+        let summary = move || match missing.get() {
+            None => t!("job.models.all_installed"),
+            Some(0) => t!("job.models.to_download_unknown"),
+            Some(bytes) => t!("job.models.to_download", size = units::bytes(bytes)),
         };
-        let rows: Vec<ModelRow> = models
-            .iter()
-            .map(|(id, role)| ModelRow {
-                name: self.engine.catalog.display_name(id).to_string().into(),
-                role: Some(role_label(*role)),
-                state: self.model_state(id),
-            })
-            .collect();
         let open = self.show_job_models;
-        let theme = cx.theme();
-        v_flex()
-            .rounded(theme.radius)
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.group_box)
+        let title = move || t!("job.models.title", count = models.with(Vec::len));
+        card()
+            .gap_1()
+            .px_2()
+            .py_1()
             .child(
-                h_flex()
-                    .gap_2()
-                    .px_2()
-                    .py_1()
-                    .justify_between()
-                    .child(
-                        Button::new("toggle-job-models")
-                            .ghost()
-                            .xsmall()
-                            .icon(if open {
-                                IconName::ChevronDown
-                            } else {
-                                IconName::ChevronRight
-                            })
-                            .label(t!("job.models.title", count = rows.len()))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.show_job_models = !this.show_job_models;
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        h_flex()
-                            .gap_1()
-                            .pr_1()
-                            .when(all_installed, |el| {
-                                el.child(
-                                    Icon::new(IconName::CircleCheck)
-                                        .xsmall()
-                                        .text_color(theme.success),
-                                )
-                            })
-                            .child(Label::new(summary).text_xs().text_color(if all_installed {
-                                theme.success
-                            } else {
-                                theme.muted_foreground
-                            })),
-                    ),
+                row()
+                    .gap_1()
+                    .child(disclosure_button(open, title))
+                    .child(small_title(title).flex_1())
+                    .child(when(complete, || {
+                        icon(Icon::CircleCheck, 0.75).text_color(success_color)
+                    }))
+                    .child(muted(summary).text_color(move || {
+                        if complete.get() {
+                            success_color()
+                        } else {
+                            theme().muted_foreground
+                        }
+                    })),
             )
-            .when(open, |el| {
-                el.child(
-                    div()
-                        .px_2()
-                        .pb_2()
-                        .pt_1()
-                        .border_t_1()
-                        .border_color(theme.border)
-                        .child(ModelList::new(rows)),
-                )
-            })
-            .into_any_element()
+            .child(collapsible(open, move || {
+                ruled(view()).pb_1().child(model_list(move || models.get()))
+            }))
     }
 }

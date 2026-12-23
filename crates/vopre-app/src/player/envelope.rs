@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use rodio::Source as _;
+use vopre_env::CancelToken;
 
 use super::open_audio;
 use super::track::Track;
@@ -23,8 +24,8 @@ pub struct Envelope {
 }
 
 impl Envelope {
-    /// Blocking: decode the whole file.
-    pub fn read(track: &Track) -> Result<Self, String> {
+    /// Blocking: decode the whole file. `None` when `cancel` was set meanwhile.
+    pub fn read(track: &Track, cancel: &CancelToken) -> Result<Option<Self>, String> {
         let audio = open_audio(&track.path)?;
         let per_sec = audio.sample_rate().get() as usize * usize::from(audio.channels().get());
         let per_block = per_sec / BLOCKS_PER_SEC as usize;
@@ -34,6 +35,9 @@ impl Envelope {
             count += 1;
             total += 1;
             if count == per_block {
+                if cancel.is_cancelled() {
+                    return Ok(None);
+                }
                 blocks.push(sum / count as f32);
                 (sum, count) = (0.0, 0);
             }
@@ -41,11 +45,11 @@ impl Envelope {
         if count > 0 {
             blocks.push(sum / count as f32);
         }
-        Ok(Self {
+        Ok(Some(Self {
             blocks,
             lead_in: track.lead_in,
             end: track.lead_in + Duration::from_secs_f64(total as f64 / per_sec as f64),
-        })
+        }))
     }
 
     /// Bar heights (0–1, the loudest bar is 1) for `count` bars spanning a `timeline` long song.
@@ -85,13 +89,14 @@ mod tests {
     fn read(name: &str, tenths: &[f32], lead_in: Duration) -> Envelope {
         let path = std::env::temp_dir().join(format!("vopre-{name}-{}.wav", std::process::id()));
         write_test_wav(&path, tenths);
-        let envelope = Envelope::read(&Track {
+        let track = Track {
             kind: PreviewKind::Original,
             path: path.clone(),
             lead_in,
-        });
+        };
+        let envelope = Envelope::read(&track, &CancelToken::new());
         let _ = std::fs::remove_file(path);
-        envelope.unwrap()
+        envelope.unwrap().unwrap()
     }
 
     fn close(bars: &[f32], expected: &[f32]) {
@@ -129,6 +134,22 @@ mod tests {
             path: "Z:/no/such/file.wav".into(),
             lead_in: Duration::ZERO,
         };
-        assert!(Envelope::read(&track).is_err());
+        assert!(Envelope::read(&track, &CancelToken::new()).is_err());
+    }
+
+    #[test]
+    fn a_cancelled_read_gives_nothing() {
+        let path = std::env::temp_dir().join(format!("vopre-cancel-{}.wav", std::process::id()));
+        write_test_wav(&path, &[0.4; 4]);
+        let track = Track {
+            kind: PreviewKind::Original,
+            path: path.clone(),
+            lead_in: Duration::ZERO,
+        };
+        let cancel = CancelToken::new();
+        cancel.cancel();
+        let envelope = Envelope::read(&track, &cancel);
+        let _ = std::fs::remove_file(path);
+        assert!(envelope.unwrap().is_none());
     }
 }

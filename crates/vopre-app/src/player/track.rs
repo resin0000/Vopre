@@ -3,9 +3,9 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use gpui_kit::SharedString;
-use rust_i18n::t;
 use vopre_protocol::{PreviewKind, PreviewTrack};
+
+use crate::t;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Track {
@@ -16,7 +16,7 @@ pub struct Track {
 }
 
 impl Track {
-    pub fn label(&self) -> SharedString {
+    pub fn label(&self) -> String {
         match self.kind {
             PreviewKind::Original => t!("player.track.original"),
             PreviewKind::Instrumental => t!("player.track.instrumental"),
@@ -24,8 +24,6 @@ impl Track {
             PreviewKind::BackingVocal => t!("player.track.backing_vocal"),
             PreviewKind::Mmo => t!("player.track.mmo"),
         }
-        .into_owned()
-        .into()
     }
 }
 

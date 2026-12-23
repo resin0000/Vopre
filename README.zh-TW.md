@@ -77,7 +77,7 @@
 
 ## 主要功能
 
-- **原生桌面介面（Rust + GPUI）**：雙欄工作區（左側設定來源、分軌、BPM、MIDI、歌詞與匯出格式；右側即時顯示**輸出流程預覽**、**運算裝置控制**、進度與結果），頂部提供**三軌分離**、**MMO (Inst + Backing)** 與**設定**分頁。
+- **原生桌面介面（Rust + nsh）**：雙欄工作區（左側設定來源、分軌、BPM、MIDI、歌詞與匯出格式；右側即時顯示**輸出流程預覽**、**運算裝置控制**、進度與結果），頂部提供**三軌分離**、**MMO (Inst + Backing)** 與**設定**分頁。
 - **五種介面語言**：繁體中文、简体中文、English、日本語、한국어（首次啟動時選擇，之後可於**設定**切換）。
 - **淺色／深色主題**：淺色為微暖灰階，深色為冷調藍灰，於右上角即時切換並保存於 `settings.toml`。
 - **兩種主要模式**：
@@ -117,7 +117,7 @@
 Vopre 的介面看起來單純，背後則有不少為了「穩、省、乾淨」所做的設計：
 
 ### 🧩 架構：原生介面 × Python AI 引擎
-- **各用最適合的語言**：介面以 **Rust + [GPUI](https://www.gpui.rs/)** 撰寫，原生執行、啟動快、記憶體佔用低；AI 處理留在 Python 生態（PyTorch、audio-separator 等），交由獨立的 **sidecar** 程序執行。
+- **各用最適合的語言**：介面以 **Rust + [nsh](https://github.com/longbridge/nsh)** 撰寫，原生執行、啟動快、記憶體佔用低；AI 處理留在 Python 生態（PyTorch、audio-separator 等），交由獨立的 **sidecar** 程序執行。
 - **有版本管理的通訊協定**：兩者透過 stdio 上的 **JSON-RPC** 溝通，協定帶有版本號，進度、取消與錯誤都有明確定義（見 [docs/SIDECAR_PROTOCOL.md](docs/SIDECAR_PROTOCOL.md)）。
 - **不留殘餘程序**：Windows 上 sidecar 掛在 **Job Object** 底下，主程式一結束，引擎與它啟動的所有子程序都會被系統一併關閉，不會有吃著 GPU 的殭屍程序。
 - **互斥的工作狀態**：處理歌曲與模型庫共用一個活動狀態，處理中不能刪除或下載模型，下載模型時也不能開始處理，避免模型被抽換。
@@ -196,13 +196,13 @@ Vopre 的介面看起來單純，背後則有不少為了「穩、省、乾淨�
 
 ### macOS
 
-整體架構（Rust + GPUI + Python sidecar，支援 Apple MPS）為跨平台設計，macOS 版打包與實測準備中。
+整體架構（Rust + nsh + Python sidecar，支援 Apple MPS）為跨平台設計，macOS 版打包與實測準備中。
 
 ---
 
 ## 開發方式
 
-需求：[Rust](https://rustup.rs/)。Python、uv、FFmpeg 與 AI 模型都會下載到你選擇的資料夾（預設 `~\.vopre`，路徑記錄於 `vopre.toml`）。
+需求：[Rust](https://rustup.rs/)，以及在 Linux 上的 GTK 4 開發套件（4.14 以上）。Python、uv、FFmpeg 與 AI 模型都會下載到你選擇的資料夾（預設 `~\.vopre`，路徑記錄於 `vopre.toml`）。
 
 ```powershell
 # 啟動桌面應用程式（加 -- --dev 可直接讀取工作目錄中的 sidecar/）

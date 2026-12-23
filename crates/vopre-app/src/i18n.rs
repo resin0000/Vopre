@@ -1,4 +1,4 @@
-//! UI language. The texts are vopre-app's `locales/*.yml` (one source for both apps), looked up
+//! UI language. The texts are in `locales/*.yml`, looked up
 //! by rust-i18n. nsh runs a component once and then only re-runs what read a signal, so our
 //! [`t!`](crate::t) also reads the language: any text given as a closure (`|| t!("…")`)
 //! follows a language switch by itself.

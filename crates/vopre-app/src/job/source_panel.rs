@@ -1,294 +1,269 @@
-//! Source picker (local file, YouTube URL, or already-processed song + optional official
-//! instrumental), shared by both the 3-stem separation tab and the MMO tab.
+//! Where the song comes from (a file, a YouTube link or a processed song) and the optional
+//! official instrumental; both tabs share it.
 
-use super::*;
+use std::path::Path;
+
+use nsh_base::theme;
+use nsh_core::element::clipboard_text;
+use nsh_core::prelude::*;
+use vopre_core::job::SourceKind;
+
+use super::actions::Songs;
+use super::parts::{name_with_path, with_placeholder};
+use super::{Screen, texts};
+use crate::services::work;
+use crate::t;
+use crate::ui::{
+    Choice, Icon, button, card_title, checkbox, col, danger_color, icon_button, info_hint, label,
+    muted, rem, row, secondary, segments, select, spinner, text_input, view_of_width, with_hint,
+};
 
 /// Both "choose a file" buttons get this width, fitting the longest label.
-const CHOOSE_BUTTON_REMS: f32 = 7.5;
+const CHOOSE_BUTTON: f32 = 7.5;
+const INST_ROW: f32 = 1.5;
+const KEEP_VIDEO_ROW: f32 = 1.25;
+/// The tallest source body (YouTube: the link, the instrumental, "keep the video", and two gaps).
+/// The others reserve it too, so switching the source doesn't move what's below.
+const SOURCE_BODY: f32 = 2.0 + 0.5 + INST_ROW + 0.5 + KEEP_VIDEO_ROW;
 
-const KEEP_VIDEO_ROW_REMS: f32 = 1.25;
-/// The tallest source body (YouTube: link `h_8`, instrumental `h_6`, "keep the video", and two
-/// `gap_2`). The others reserve it too, so switching the source doesn't move what's below.
-const SOURCE_BODY_REMS: f32 = 2.0 + 0.5 + 1.5 + 0.5 + KEEP_VIDEO_ROW_REMS;
+impl Screen {
+    pub(super) fn source_panel(self) -> View {
+        let kind = computed(move || self.read(|model| model.source_kind));
+        let hint = || {
+            format!(
+                "{}: {}\n{}: {}\n{}: {}",
+                t!("job.source.file"),
+                t!("job.source.file_hint"),
+                t!("job.source.url"),
+                t!("job.source.url_hint"),
+                t!("job.source.song"),
+                t!("job.source.song_hint"),
+            )
+        };
+        col()
+            .child(with_hint(card_title(|| t!("job.source.title")), hint))
+            .child(segments(
+                || t!("job.source.title"),
+                kind,
+                SourceKind::ALL.map(|kind| {
+                    Choice::new(kind, move || match kind {
+                        SourceKind::File => t!("job.source.file"),
+                        SourceKind::Url => t!("job.source.url"),
+                        SourceKind::Song => t!("job.source.song"),
+                    })
+                }),
+                self.busy,
+                move |kind| {
+                    self.change(|model| {
+                        model.source_kind = kind;
+                        true
+                    });
+                    self.source_error.set(None);
+                },
+            ))
+            .child(
+                view()
+                    .min_h(rem(SOURCE_BODY))
+                    .child(dynamic(move || match kind.get() {
+                        SourceKind::File => self.file_source(),
+                        SourceKind::Url => self.url_source(),
+                        SourceKind::Song => self.song_source(),
+                    })),
+            )
+            .child(when(
+                move || self.source_error.with(Option::is_some),
+                move || {
+                    secondary(move || {
+                        let error = self.source_error.get();
+                        error.map(texts::source_error).unwrap_or_default()
+                    })
+                    .text_color(danger_color)
+                },
+            ))
+    }
 
-impl JobView {
-    /// Wraps an input so a right-click pastes straight away, as in a terminal, instead of
-    /// opening the Cut/Copy/Paste menu. Each box holds one link, so the pasted one replaces
-    /// whatever is there.
-    fn paste_on_right_click(&self, state: &Entity<InputState>, cx: &mut Context<Self>) -> Div {
-        let state = state.clone();
-        div().capture_any_mouse_down(cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-            if ev.button != MouseButton::Right || this.is_busy() {
-                return;
-            }
-            cx.stop_propagation();
-            let Some(text) = cx.read_from_clipboard().and_then(|c| c.text()) else {
-                return;
-            };
-            let link = text.split_whitespace().collect::<Vec<_>>().join(" ");
-            if link.is_empty() {
-                return;
-            }
-            state.update(cx, |s, cx| {
-                s.set_value(link, window, cx);
-                s.focus(window, cx);
-            });
-            this.source_error = None;
-            cx.notify();
-        }))
+    fn file_source(self) -> View {
+        let file = computed(move || self.read(|model| model.file.clone()));
+        let name = move || match file.get() {
+            Some(path) => file_name(&path),
+            None => t!("job.source.no_file"),
+        };
+        let full = move || match file.get() {
+            Some(path) => path.display().to_string(),
+            None => t!("job.source.no_file"),
+        };
+        col()
+            .child(
+                row()
+                    .h(rem(2.0))
+                    .child(name_with_path(name, full, move |name| {
+                        label(name).text_color(move || {
+                            if file.with(Option::is_some) {
+                                theme().foreground
+                            } else {
+                                theme().muted_foreground
+                            }
+                        })
+                    }))
+                    .child(self.choose_button(|| t!("job.source.choose"), Self::choose_file))
+                    // As wide as the hint after the official instrumental's button, so the two
+                    // buttons line up.
+                    .child(view_of_width(0.875)),
+            )
+            .child(self.inst_row())
+    }
+
+    fn url_source(self) -> View {
+        col()
+            .child(
+                self.link_box(|| t!("job.source.url"), self.url, self.url_box)
+                    .placeholder("https://www.youtube.com/watch?v=…")
+                    .on_submit(move |_: &str| self.start()),
+            )
+            .child(self.inst_row())
+            // Only a YouTube source has a video to keep.
+            .child(
+                row()
+                    .h(rem(KEEP_VIDEO_ROW))
+                    .child(checkbox(
+                        move || self.option(|o| o.keep_video),
+                        || t!("job.source.keep_video"),
+                        self.busy,
+                        move |on| self.update_options(|o| o.keep_video = on),
+                    ))
+                    .child(info_hint(|| t!("job.source.keep_video_hint"))),
+            )
+    }
+
+    fn song_source(self) -> View {
+        row()
+            .min_h(rem(2.0))
+            .child(view().flex_1().min_w_0().child(dynamic(move || {
+                match self.songs.get() {
+                    Songs::Loading => row()
+                        .child(spinner(0.875))
+                        .child(label(|| t!("job.songs.loading")))
+                        .into_element(),
+                    Songs::Failed(error) => {
+                        label(move || t!("job.songs.failed", error = error.as_str()))
+                            .text_color(danger_color)
+                            .into_element()
+                    }
+                    Songs::Loaded(songs) if songs.is_empty() => label(|| t!("job.songs.empty"))
+                        .text_color(|| theme().muted_foreground)
+                        .into_element(),
+                    Songs::Loaded(songs) => with_placeholder(
+                        select(
+                            || t!("job.source.song"),
+                            self.song,
+                            move || {
+                                let all = songs.iter();
+                                all.map(|name| (name.clone(), name.clone())).collect()
+                            },
+                            self.busy,
+                            move |song| {
+                                self.song.set(Some(song));
+                                self.source_error.set(None);
+                            },
+                        ),
+                        move || self.song.with(Option::is_none),
+                        || muted(|| t!("job.songs.choose")),
+                    )
+                    .into_element(),
+                }
+            })))
+            .child(
+                icon_button(|| Icon::RefreshCw, || t!("job.songs.refresh"))
+                    .small()
+                    .disabled(self.busy)
+                    .on_press(move || self.load_songs()),
+            )
     }
 
     /// The optional official instrumental: a YouTube link typed or pasted into the box, or a
     /// local file. A chosen file takes the box's place until it is cleared.
-    pub(super) fn render_inst_row(&self, cx: &mut Context<Self>) -> AnyElement {
-        let busy = self.is_busy();
-        let picked: AnyElement = match &self.job.inst_file {
-            Some(path) => {
-                let name: SharedString = path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().to_string())
-                    .unwrap_or_else(|| path.display().to_string())
-                    .into();
-                h_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_2()
-                    .child(
-                        crate::theme::full_text_on_hover(
-                            div().flex_1().min_w_0().overflow_hidden(),
-                            "inst-file-hover",
-                            path.display().to_string(),
-                        )
-                        .child(Label::new(name).id("inst-file-label").text_xs()),
-                    )
-                    .child(
-                        Button::new("clear-inst-file")
-                            .xsmall()
-                            .label(t!("job.source.inst_clear"))
-                            .disabled(busy)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.job.inst_file = None;
-                                cx.notify();
-                            })),
-                    )
-                    .into_any_element()
-            }
-            None => self
-                .paste_on_right_click(&self.inst_url, cx)
-                .flex_1()
-                .min_w_0()
-                .child(
-                    Input::new(&self.inst_url)
-                        .small()
-                        .disabled(busy)
-                        .aria_label(t!("job.source.inst_url").into_owned()),
-                )
-                .into_any_element(),
-        };
+    fn inst_row(self) -> View {
+        let file = computed(move || self.read(|model| model.inst_file.clone()));
         // Fixed height, so picking or clearing a file doesn't nudge the panels below.
-        h_flex()
-            .h_6()
-            .gap_2()
-            .items_center()
-            .child(picked)
+        row()
+            .h(rem(INST_ROW))
             .child(
-                Button::new("choose-inst-file")
-                    .small()
-                    .w(rems(CHOOSE_BUTTON_REMS))
-                    .icon(IconName::FolderOpen)
-                    .label(t!("job.source.inst_choose"))
-                    .disabled(busy)
-                    .on_click(cx.listener(|this, _, window, cx| this.choose_inst_file(window, cx))),
-            )
-            .child(crate::theme::info_hint(
-                "inst-file-hint",
-                t!("job.source.inst_hint"),
-                cx,
-            ))
-            .into_any_element()
-    }
-
-    /// Only a YouTube source has a video to keep.
-    fn render_keep_video(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        h_flex()
-            .h(rems(KEEP_VIDEO_ROW_REMS))
-            .gap_2()
-            .items_center()
-            .child(
-                Checkbox::new("keep-video")
-                    .label(t!("job.source.keep_video").into_owned())
-                    .checked(self.job.options.keep_video)
-                    .disabled(self.is_busy())
-                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
-                        let checked = *checked;
-                        this.update_options(cx, |o| o.keep_video = checked);
-                    })),
-            )
-            .child(crate::theme::info_hint(
-                "keep-video-hint",
-                t!("job.source.keep_video_hint"),
-                cx,
-            ))
-    }
-
-    pub(super) fn render_source(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let muted_fg = cx.theme().muted_foreground;
-        let danger_fg = cx.theme().danger;
-        let busy = self.is_busy();
-        let selected = SourceKind::ALL
-            .iter()
-            .position(|k| *k == self.job.source_kind);
-        let body: AnyElement = match self.job.source_kind {
-            SourceKind::File => {
-                let name: SharedString = match &self.job.file {
-                    Some(path) => path
-                        .file_name()
-                        .map(|n| n.to_string_lossy().to_string())
-                        .unwrap_or_else(|| path.display().to_string())
-                        .into(),
-                    None => t!("job.source.no_file").into_owned().into(),
-                };
-                v_flex()
-                    .gap_2()
-                    .child(
-                        // Same height as the link box and the song list, so switching the
-                        // source doesn't nudge everything below it.
-                        h_flex()
-                            .h_8()
-                            .items_center()
-                            .gap_2()
+                when(
+                    move || file.with(Option::is_some),
+                    move || {
+                        let path = move || file.get().unwrap_or_default();
+                        row()
+                            .flex_1()
+                            .min_w_0()
+                            .child(name_with_path(
+                                move || file_name(&path()),
+                                move || path().display().to_string(),
+                                |name| text(name).text_xs(),
+                            ))
                             .child(
-                                crate::theme::full_text_on_hover(
-                                    div().flex_1().min_w_0().overflow_hidden(),
-                                    "source-file-hover",
-                                    self.job
-                                        .file
-                                        .as_ref()
-                                        .map(|p| SharedString::from(p.display().to_string()))
-                                        .unwrap_or_else(|| name.clone()),
-                                )
-                                .child(
-                                    Label::new(name)
-                                        .text_sm()
-                                        .when(self.job.file.is_none(), |l| l.text_color(muted_fg)),
-                                ),
+                                button(|| t!("job.source.inst_clear"))
+                                    .xsmall()
+                                    .disabled(self.busy)
+                                    .on_press(move || {
+                                        self.change(|model| model.inst_file.take().is_some());
+                                    }),
                             )
-                            .child(
-                                Button::new("choose-file")
-                                    .small()
-                                    .w(rems(CHOOSE_BUTTON_REMS))
-                                    .icon(IconName::FolderOpen)
-                                    .label(t!("job.source.choose"))
-                                    .disabled(busy)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.choose_file(window, cx)
-                                    })),
-                            )
-                            // As wide as the hint icon after the official instrumental's
-                            // button, so the two buttons line up.
-                            .child(
-                                div()
-                                    .flex_none()
-                                    .invisible()
-                                    .child(Icon::new(IconName::Info).xsmall()),
-                            ),
-                    )
-                    .child(self.render_inst_row(cx))
-                    .into_any_element()
-            }
-            SourceKind::Url => v_flex()
-                .gap_2()
-                .child(
-                    self.paste_on_right_click(&self.url, cx).child(
-                        Input::new(&self.url)
-                            .disabled(busy)
-                            .aria_label(t!("job.source.url")),
-                    ),
+                    },
                 )
-                .child(self.render_inst_row(cx))
-                .child(self.render_keep_video(cx))
-                .into_any_element(),
-            SourceKind::Song => {
-                let inner: AnyElement = match &self.songs {
-                    Songs::Loading => h_flex()
-                        .gap_2()
-                        .child(Spinner::new().small())
-                        .child(Label::new(t!("job.songs.loading")).text_sm())
-                        .into_any_element(),
-                    Songs::Failed(err) => {
-                        Label::new(t!("job.songs.failed", error = err.to_string()))
-                            .text_sm()
-                            .text_color(danger_fg)
-                            .into_any_element()
-                    }
-                    Songs::Loaded(songs) if songs.is_empty() => Label::new(t!("job.songs.empty"))
-                        .text_sm()
-                        .text_color(muted_fg)
-                        .into_any_element(),
-                    Songs::Loaded(_) => div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(
-                            Select::new(&self.song_select)
-                                .disabled(busy)
-                                .placeholder(t!("job.songs.choose").into_owned()),
-                        )
-                        .into_any_element(),
-                };
-                h_flex()
-                    .min_h_8()
-                    .items_center()
-                    .gap_2()
-                    .child(div().flex_1().min_w_0().child(inner))
-                    .child(
-                        Button::new("refresh-songs")
-                            .ghost()
-                            .small()
-                            .icon(IconName::RefreshCw)
-                            .tooltip(t!("job.songs.refresh"))
-                            .disabled(busy)
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.load_songs(window, cx)),
-                            ),
+                .otherwise(move || {
+                    let name = || t!("job.source.inst_url");
+                    let field = self.link_box(name, self.inst_url, self.inst_url_box);
+                    view().flex_1().min_w_0().child(
+                        field
+                            .h(rem(INST_ROW))
+                            .text_xs()
+                            .placeholder(|| t!("job.source.inst_url_placeholder")),
                     )
-                    .into_any_element()
-            }
-        };
-        let hint = format!(
-            "{}: {}\n{}: {}\n{}: {}",
-            t!("job.source.file"),
-            t!("job.source.file_hint"),
-            t!("job.source.url"),
-            t!("job.source.url_hint"),
-            t!("job.source.song"),
-            t!("job.source.song_hint"),
-        );
-        v_flex()
-            .gap_2()
-            .child(crate::theme::with_hint(
-                section_title(t!("job.source.title")),
-                "source-hint",
-                hint,
-                cx,
-            ))
-            .child(
-                RadioGroup::horizontal("source-kind")
-                    .children([
-                        t!("job.source.file").into_owned(),
-                        t!("job.source.url").into_owned(),
-                        t!("job.source.song").into_owned(),
-                    ])
-                    .selected_index(selected)
-                    .disabled(busy)
-                    .on_change(cx.listener(|this, ix: &usize, _, cx| {
-                        this.job.source_kind = SourceKind::ALL[*ix];
-                        this.source_error = None;
-                        cx.notify();
-                    })),
+                }),
             )
-            .child(div().min_h(rems(SOURCE_BODY_REMS)).child(body))
-            .when_some(self.source_error.clone(), |el, err| {
-                el.child(Label::new(err).text_xs().text_color(danger_fg))
-            })
+            .child(self.choose_button(|| t!("job.source.inst_choose"), Self::choose_inst_file))
+            .child(info_hint(|| t!("job.source.inst_hint")))
     }
+
+    fn choose_button(self, name: fn() -> String, choose: fn(Self)) -> View {
+        view_of_width(CHOOSE_BUTTON).flex_row().child(
+            button(name)
+                .small()
+                .grow()
+                .icon(Icon::FolderOpen)
+                .disabled(self.busy)
+                .on_press(move || choose(self)),
+        )
+    }
+
+    /// A box for a link. A right click pastes straight away, as in a terminal, in place of the
+    /// Cut/Copy/Paste menu. Each box holds one link, so the pasted one replaces what is there.
+    fn link_box(self, name: fn() -> String, value: Signal<String>, field: ElementRef) -> Input {
+        text_input(name, value, move |link| {
+            value.set(link.to_owned());
+            self.source_error.set(None);
+        })
+        .element_ref(&field)
+        .disabled(self.busy)
+        .on_context_menu(move |_: &ContextMenuEvent| {
+            if self.busy.get_untracked() {
+                return;
+            }
+            work::spawn_in(self.scope, async move {
+                let pasted = clipboard_text().await;
+                let link = pasted.split_whitespace().collect::<Vec<_>>().join(" ");
+                if link.is_empty() || self.busy.get_untracked() {
+                    return;
+                }
+                value.set(link);
+                field.focus();
+                self.source_error.set(None);
+            });
+        })
+    }
+}
+
+fn file_name(path: &Path) -> String {
+    let name = path.file_name().unwrap_or(path.as_os_str());
+    name.to_string_lossy().into_owned()
 }

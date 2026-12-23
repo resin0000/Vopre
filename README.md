@@ -77,7 +77,7 @@ Getting the instrumental, backing-vocal stems and MIDI of a song used to look li
 
 ## Features
 
-- **Native desktop UI (Rust + GPUI)**: two-column workspace with a live **Output workflow preview** and **Compute device** controls on the right, plus top tabs for **3-Stem Separation**, **MMO (Inst + Backing)**, and **Settings**.
+- **Native desktop UI (Rust + nsh)**: two-column workspace with a live **Output workflow preview** and **Compute device** controls on the right, plus top tabs for **3-Stem Separation**, **MMO (Inst + Backing)**, and **Settings**.
 - **Five languages**: English, 繁體中文, 简体中文, 日本語, 한국어 (chosen on first launch, changeable in **Settings**).
 - **Light & dark themes**: warm grey light theme and cool slate-blue dark theme, toggled from the top-right title bar and persisted in `settings.toml`.
 - **Two main workflows**:
@@ -117,7 +117,7 @@ Getting the instrumental, backing-vocal stems and MIDI of a song used to look li
 The interface is simple on purpose; behind it is a fair amount of design aimed at being reliable, frugal and clean:
 
 ### 🧩 Architecture: native UI × Python AI engine
-- **The right language for each job**: the interface is written in **Rust + [GPUI](https://www.gpui.rs/)**, so it runs natively, starts fast and stays light. AI work stays in the Python ecosystem (PyTorch, audio-separator and friends) and runs in a separate **sidecar** process.
+- **The right language for each job**: the interface is written in **Rust + [nsh](https://github.com/longbridge/nsh)**, so it runs natively, starts fast and stays light. AI work stays in the Python ecosystem (PyTorch, audio-separator and friends) and runs in a separate **sidecar** process.
 - **A versioned protocol**: the two talk **JSON-RPC** over stdio. The protocol carries a version number and defines progress, cancellation and errors (see [docs/SIDECAR_PROTOCOL.md](docs/SIDECAR_PROTOCOL.md)).
 - **No leftover processes**: on Windows the sidecar runs inside a **Job Object**, so when the app exits the system closes the engine and everything it started. No zombie process keeps using the GPU.
 - **Mutually exclusive work**: processing and the model library share one activity state. Models can't be deleted or downloaded while a song is processing, and processing can't start while models are downloading.
@@ -196,13 +196,13 @@ Each processed song is saved under `<data>\songs\<song>\` (default `<data>` is `
 
 ### macOS
 
-Cross-platform architecture (Rust + GPUI + Python sidecar with Apple MPS support); macOS packaging and testing are in progress.
+Cross-platform architecture (Rust + nsh + Python sidecar with Apple MPS support); macOS packaging and testing are in progress.
 
 ---
 
 ## Development
 
-Requires [Rust](https://rustup.rs/). Python, uv, FFmpeg, and AI models are installed into the data folder you choose (default `~\.vopre`, saved in `vopre.toml`).
+Requires [Rust](https://rustup.rs/), and on Linux the GTK 4 development packages (4.14 or later). Python, uv, FFmpeg, and AI models are installed into the data folder you choose (default `~\.vopre`, saved in `vopre.toml`).
 
 ```powershell
 # Run the desktop app (add -- --dev to load sidecar/ from this checkout)

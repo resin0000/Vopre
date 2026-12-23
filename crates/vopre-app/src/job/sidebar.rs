@@ -1,111 +1,115 @@
-//! Left sidebar layout: composes shared source, active tab panel (3-stem separation or MMO),
-//! unified collapsible model list, and the Start action.
+//! The left side: the source, the panels of the active tab, the models, and Start.
 
-use super::*;
+use nsh_base::theme;
+use nsh_core::prelude::*;
+use vopre_core::job::SourceKind;
+use vopre_protocol::JobMode;
 
-impl JobView {
-    pub(super) fn render_start(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let busy = self.is_busy();
-        let blocker = if busy { None } else { self.start_blocker(cx) };
-        let label = match self.job.mode {
-            JobMode::Mmo => t!("job.mmo.start"),
-            JobMode::Separate if self.job.source_kind == SourceKind::Song => t!("job.start_redo"),
-            JobMode::Separate => t!("job.start"),
-        };
-        // Project files also work without MIDI (just the three stems), so the box stays.
-        let export_box = (self.job.mode == JobMode::Separate).then(|| self.render_export_box(cx));
-        let storage_box =
-            (self.job.source_kind != SourceKind::Song).then(|| self.render_storage_box(cx));
-        let job_models = self.render_job_models(cx);
-        let theme = cx.theme();
-        v_flex()
+use super::{Screen, texts};
+use crate::t;
+use crate::ui::{Icon, button, col, icon, kbd, muted, rem, row};
+use crate::window::sidebar_color;
+
+impl Screen {
+    pub(super) fn sidebar(self) -> View {
+        let mmo = computed(move || self.mode() == JobMode::Mmo);
+        let from_song = computed(move || self.source_is_song());
+        view()
+            .element_ref(&self.options_area)
+            .w(rem(27.0))
+            // Leaves the player some room at a large UI scale in a small window.
+            .max_w(relative(0.6))
             .flex_none()
-            .gap_2()
-            .p_4()
-            .border_t_1()
-            .border_color(theme.border)
-            .when_some(export_box, |el, box_el| el.child(box_el))
-            .when_some(storage_box, |el, box_el| el.child(box_el))
-            .child(job_models)
-            .when_some(blocker.clone(), |el, text| {
-                el.child(
-                    h_flex()
-                        .gap_1()
-                        .child(
-                            Icon::new(IconName::Info)
-                                .small()
-                                .text_color(theme.muted_foreground),
-                        )
-                        .child(
-                            Label::new(text)
-                                .text_xs()
-                                .text_color(theme.muted_foreground),
-                        ),
-                )
-            })
+            .min_h_0()
+            .bg(sidebar_color())
+            .border_r_1()
+            .border_color(|| theme().sidebar_border.opacity(0.7))
             .child(
-                Button::new("start-job")
-                    .primary()
-                    .large()
-                    .w_full()
-                    .icon(IconName::Play)
-                    .label(label)
-                    .loading(busy)
-                    .disabled(busy || blocker.is_some())
-                    .on_click(cx.listener(|this, _, window, cx| this.start(window, cx))),
+                scroll().flex_1().min_h_0().child(
+                    view()
+                        .p_4()
+                        .gap_4()
+                        .child(self.source_panel())
+                        // A processed song reuses its stems, so there is nothing to separate.
+                        .child(when(move || !from_song.get(), move || self.separation()))
+                        .child(when(mmo, move || self.mmo_panel()).otherwise(move || {
+                            col()
+                                .gap_4()
+                                .child(when(
+                                    move || from_song.get() && self.redo_has_steps(),
+                                    move || self.manual(),
+                                ))
+                                .child(self.bpm_card())
+                                .child(self.midi_card())
+                                .child(self.lyric_card())
+                        })),
+                ),
             )
-            .child(
-                h_flex()
-                    .gap_1()
-                    .justify_center()
-                    .child(Kbd::label("Ctrl+Enter"))
-                    .child(
-                        Label::new(t!("job.start_shortcut"))
-                            .text_xs()
-                            .text_color(theme.muted_foreground),
-                    ),
-            )
+            .child(self.start_area(mmo, from_song))
     }
 
-    pub(super) fn render_options(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        v_flex()
-            .w(rems(27.))
+    /// The source is a processed song. Tracked.
+    fn source_is_song(self) -> bool {
+        self.read(|model| model.source_kind == SourceKind::Song)
+    }
+
+    /// Redoing MIDI still runs the de-reverb and transcription models chosen by hand. Tracked.
+    fn redo_has_steps(self) -> bool {
+        self.option(|o| o.is_manual() && o.effective_main_midi())
+    }
+
+    fn start_area(self, mmo: Memo<bool>, from_song: Memo<bool>) -> View {
+        let blocker = computed(move || {
+            if self.busy.get() {
+                None
+            } else {
+                self.start_blocker()
+            }
+        });
+        let blocked = computed(move || blocker.with(Option::is_some));
+        col()
             .flex_none()
-            .h_full()
-            .bg(theme.sidebar)
-            .border_r_1()
-            .border_color(theme.border)
-            .child(
-                div()
-                    .id("job-options")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scrollbar()
+            .p_4()
+            .border_t_1()
+            .border_color(|| theme().border)
+            // Project files also work without MIDI (just the three stems), so the box stays.
+            .child(when(move || !mmo.get(), move || self.export_box()))
+            .child(when(move || !from_song.get(), move || self.output_box()))
+            .child(self.job_models())
+            .child(when(blocked, move || {
+                row()
+                    .gap_1()
+                    .child(icon(Icon::Info, 0.875).text_color(|| theme().muted_foreground))
                     .child(
-                        v_flex()
-                            .p_4()
-                            .gap_4()
-                            .child(self.render_source(cx))
-                            .when(self.job.mode == JobMode::Separate, |el| {
-                                el.when(self.job.source_kind != SourceKind::Song, |el| {
-                                    el.child(self.render_separation(cx))
-                                })
-                                .when(
-                                    self.job.source_kind == SourceKind::Song
-                                        && self.job.options.is_manual()
-                                        && self.job.options.effective_main_midi(),
-                                    |el| el.child(self.render_manual(cx)),
-                                )
-                                .child(self.render_bpm_card(cx))
-                                .child(self.render_midi_card(cx))
-                                .child(self.render_lyric_card(cx))
-                            })
-                            .when(self.job.mode == JobMode::Mmo, |el| {
-                                el.child(self.render_mmo_panel(cx))
-                            }),
-                    ),
+                        muted(move || blocker.get().map(texts::start_blocker).unwrap_or_default())
+                            .flex_1(),
+                    )
+            }))
+            .child(
+                row().child(
+                    button(move || {
+                        if mmo.get() {
+                            t!("job.mmo.start")
+                        } else if from_song.get() {
+                            t!("job.start_redo")
+                        } else {
+                            t!("job.start")
+                        }
+                    })
+                    .primary()
+                    .grow()
+                    .icon(Icon::Play)
+                    .loading(self.busy)
+                    .disabled(blocked)
+                    .on_press(move || self.start()),
+                ),
             )
-            .child(self.render_start(cx))
+            .child(
+                row()
+                    .gap_1()
+                    .justify_center()
+                    .child(kbd("ctrl+enter"))
+                    .child(muted(|| t!("job.start_shortcut"))),
+            )
     }
 }

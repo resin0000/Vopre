@@ -39,7 +39,7 @@ type Notes = BTreeMap<String, Note>;
 fn notes() -> &'static Notes {
     static NOTES: OnceLock<Notes> = OnceLock::new();
     NOTES.get_or_init(|| {
-        toml::from_str(include_str!("../../../vopre-app/notes/model_notes.toml"))
+        toml::from_str(include_str!("../../notes/model_notes.toml"))
             .expect("notes/model_notes.toml is valid")
     })
 }

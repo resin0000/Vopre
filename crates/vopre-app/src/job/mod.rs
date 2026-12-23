@@ -1,263 +1,344 @@
-//! The main workspace: choose a source and options on the left, follow the job and see the
-//! result on the right.
+//! The job screen: source and options on the left, the job's state and result on the right.
+//!
+//! `JobModel` (vopre-core) has the logic. It sits in a `Stored`; two counters tell the views to
+//! read it again: `form_changed` for the options, the source and the installed models,
+//! `run_changed` for the run, whose progress comes several times a second.
+
+mod actions;
+mod compute_card;
+mod delete_song;
+mod done;
+mod export_panel;
+mod keys;
+mod lyric_panel;
+mod midi_panel;
+mod mmo_panel;
+mod models_panel;
+mod parts;
+mod presets;
+mod run;
+mod running;
+mod sep_panel;
+mod sidebar;
+mod source_panel;
+mod status;
+mod texts;
 
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, IconName, IndexPath, Selectable as _, Sizable as _,
-    alert::Alert,
-    button::{Button, ButtonGroup, ButtonVariants as _},
-    checkbox::Checkbox,
-    h_flex,
-    input::{Input, InputEvent, InputState, NumberInput, Textarea, TextareaState},
-    kbd::Kbd,
-    label::Label,
-    progress::Progress,
-    radio::RadioGroup,
-    scroll::ScrollableElement as _,
-    select::{Select, SelectEvent, SelectState},
-    slider::{Slider, SliderEvent, SliderState},
-    spinner::Spinner,
-    switch::Switch,
-    tag::Tag,
-    text::TextView,
-    v_flex,
-};
-use gpui_kit::component::{Disableable as _, StyledExt as _, WindowExt as _};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::*;
-use rust_i18n::t;
-use vopre_core::job::{
-    Cancel, JobError, JobForm, JobModel, MissingModels, ModelRole, Run, SourceError, SourceKind,
-    StartBlocker, format_bpm, parse_bpm,
-};
-use vopre_core::job_steps::{JobSteps, StepState};
-use vopre_protocol::{
-    DeviceInfo, DeviceStatus, Empty, GameSize, JobMode, JobProgress, JobResult, JobRun,
-    JobRunParams, Language, LyricLanguage, MmoFormat, QuantizeGrid, QuantizeMode, SepStep, Song,
-    SongsList, Stage,
-};
+use nsh_core::prelude::*;
+use vopre_core::engine::Engine;
+use vopre_core::job::{JobForm, JobModel, SourceError};
+use vopre_core::settings::JobOptions;
+use vopre_protocol::{JobMode, JobProgress, SepStep};
 
+use self::actions::Songs;
+use self::presets::PresetDialog;
+use self::status::Phase;
 use crate::activity::Activity;
-use crate::download_progress::DownloadProgress;
-use crate::engine::{self, Engine};
-use crate::model_list::{ModelList, ModelRow, ModelState, ModelStatus};
-use crate::model_picker::{ModelPicker, PickerEvent};
-use crate::player::{PlayerEvent, PlayerView};
-use crate::settings::{
-    DereverbLevel, GameChoice, JobOptions, MAX_BPM, MAX_GPU_LIMIT_PCT, MAX_HARMONY_VOICES,
-    MAX_MMO_GAIN_DB, MAX_QUANTIZE, MIN_GPU_LIMIT_PCT, MIN_MMO_GAIN_DB, SepMethod, Tier,
-};
-use crate::sound;
-use crate::stage_text;
-use crate::{
-    CancelJob, NextTrack, PreviousTrack, SeekBack, SeekForward, StartJob, TogglePlayback, units,
-    work,
-};
+use crate::player::Player;
+use crate::services::work;
+
+pub struct JobProps {
+    pub engine: Arc<Engine>,
+    pub options: JobOptions,
+    pub use_gpu: bool,
+    pub gpu_limit_pct: u32,
+    pub activity: Activity,
+}
 
 pub enum JobEvent {
+    /// The user changed an option: all of them, to save.
     OptionsChanged(Box<JobOptions>),
-    ComputeChanged { use_gpu: bool, gpu_limit_pct: u32 },
+    ComputeChanged {
+        use_gpu: bool,
+        gpu_limit_pct: u32,
+    },
+    /// A song's files are gone: the shell has Settings measure the cache again.
     SongDeleted,
 }
 
-/// What the preset name dialog does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum PresetDialog {
-    Save,
-    Rename,
-}
+/// Lives as long as the engine; its view comes and goes with the tabs. `JobModel` (vopre-core)
+/// has the logic. This screen also: loads the songs in `new`, keeps `activity.set_job_busy` and
+/// `is_busy` true while it downloads or runs, follows `activity.models_revision()`, cancels its
+/// download in a `cleanup`, plays the sounds, and owns the [`Player`](crate::player::Player) and
+/// the model picker's dialog.
+#[derive(Clone, Copy)]
+pub struct Job(Stored<Screen>);
 
-/// What a job uses a model for, as "Models for this job" and Settings call it.
-pub fn role_label(role: ModelRole) -> SharedString {
-    match role {
-        ModelRole::Step(SepStep::Vocals) => t!("job.models.role.vocals"),
-        ModelRole::Step(SepStep::Karaoke) => t!("job.models.role.karaoke"),
-        ModelRole::Step(SepStep::Dereverb) => t!("job.models.role.dereverb"),
-        ModelRole::Transcription => t!("job.models.role.transcription"),
-        ModelRole::HarmonyTranscription => t!("job.models.role.harmony"),
-        ModelRole::BeatDetection => t!("job.models.role.beat"),
-        ModelRole::SepLists => t!("job.models.role.lists"),
-        ModelRole::LyricAlign => t!("job.models.role.lyric_align"),
-        ModelRole::LyricAsr => t!("job.models.role.lyric_asr"),
-        ModelRole::LyricG2p => t!("job.models.role.lyric_g2p"),
-        ModelRole::Shared => t!("job.models.role.shared"),
-    }
-    .into_owned()
-    .into()
-}
+/// The parts of the screen. Apart from [`Job`] because it is large to pass around.
+#[derive(Clone, Copy)]
+struct Screen {
+    scope: Owner,
+    engine: Stored<Arc<Engine>>,
+    activity: Activity,
+    emit: Stored<Box<dyn Fn(JobEvent)>>,
+    model: Stored<JobModel>,
+    form_changed: Signal<u64>,
+    run_changed: Signal<u64>,
+    /// What the right side shows; `busy` follows from it.
+    phase: Signal<Phase>,
+    busy: Signal<bool>,
 
-fn source_error_text(err: SourceError) -> SharedString {
-    match err {
-        SourceError::NeedFile => t!("job.source.need_file"),
-        SourceError::FileGone => t!("job.source.file_gone"),
-        SourceError::NeedUrl => t!("job.source.need_url"),
-        SourceError::BadUrl => t!("job.source.bad_url"),
-        SourceError::NeedSong => t!("job.source.need_song"),
-        SourceError::InstBadUrl => t!("job.source.inst_bad_url"),
-        SourceError::Unsupported => t!("job.source.unsupported"),
-    }
-    .into_owned()
-    .into()
-}
-
-fn job_error_text(err: &JobError) -> SharedString {
-    match err {
-        JobError::Download { .. } => t!("job.download_failed"),
-        JobError::ModelsMissing => t!("job.models_missing"),
-        JobError::Busy => t!("job.busy"),
-        JobError::EngineExited => t!("job.engine_exited"),
-        JobError::Engine { message, .. } => return message.clone().into(),
-    }
-    .into_owned()
-    .into()
-}
-
-/// A step's title, worded like the model library's step filter.
-fn step_title(step: SepStep) -> SharedString {
-    match step {
-        SepStep::Vocals => t!("models.step.vocals"),
-        SepStep::Karaoke => t!("models.step.karaoke"),
-        SepStep::Dereverb => t!("models.step.dereverb"),
-    }
-    .into_owned()
-    .into()
-}
-
-enum Songs {
-    Loading,
-    Loaded(Vec<Song>),
-    Failed(SharedString),
-}
-
-pub struct JobView {
-    engine: Arc<Engine>,
-    /// The options, the source and the run; the widgets below only hold what the user typed.
-    job: JobModel,
-    url: Entity<InputState>,
-    /// The official instrumental as a YouTube link (used when no `inst_file` is picked).
-    inst_url: Entity<InputState>,
-    songs: Songs,
-    song_select: Entity<SelectState<Vec<SharedString>>>,
-    bpm: Entity<InputState>,
-    lyric_text: Entity<TextareaState>,
-    voices: Entity<SliderState>,
-    quantize: Entity<SliderState>,
-    mmo_gain: Entity<SliderState>,
-    gpu_limit: Entity<SliderState>,
+    // What the user typed or picked; the options are in `model`.
+    url: Signal<String>,
+    /// The official instrumental as a YouTube link (used when no file is picked for it).
+    inst_url: Signal<String>,
+    lyrics: Signal<String>,
+    /// `None` while the box is empty, which counts as 0.
+    bpm: Signal<Option<f64>>,
+    song: Signal<Option<String>>,
+    songs: Signal<Songs>,
     /// Shown under the source when Start was pressed without a usable one.
-    source_error: Option<SharedString>,
-    /// The saved presets of the manual mode.
-    preset_select: Entity<SelectState<Vec<SharedString>>>,
-    /// The open model picker's events.
-    _picker: Option<Subscription>,
-    activity: Entity<Activity>,
-    models_revision: u64,
-    /// Why the last run failed, in the language it failed in.
-    failure: SharedString,
+    source_error: Signal<Option<SourceError>>,
+
+    show_midi: Signal<bool>,
+    show_lyrics: Signal<bool>,
+    show_job_models: Signal<bool>,
+    show_error_detail: Signal<bool>,
+    /// The step the open model picker is for.
+    picking: Signal<Option<SepStep>>,
+    preset_dialog: Signal<Option<PresetDialog>>,
+
     /// Plays the finished song; only there with `Run::Done`.
-    player: Option<Entity<PlayerView>>,
-    _player_events: Option<Subscription>,
-    show_detail: bool,
-    /// "Vocal to MIDI" detail drawer is expanded.
-    show_midi_drawer: bool,
-    show_lyric_drawer: bool,
-    /// "Models for this job" is expanded.
-    show_job_models: bool,
-    focus: FocusHandle,
-    window: AnyWindowHandle,
-    _job: Option<Task<()>>,
-    _ticker: Option<Task<()>>,
-    _songs_task: Option<Task<()>>,
-    _subscriptions: Vec<Subscription>,
+    player: Signal<Option<Player>>,
+    /// The download, the run or the deletion under way.
+    task: Stored<Option<Spawned<()>>>,
+    ticker: Stored<Option<Spawned<()>>>,
+    songs_task: Stored<Option<Spawned<()>>>,
+
+    root: ElementRef,
+    options_area: ElementRef,
+    url_box: ElementRef,
+    inst_url_box: ElementRef,
 }
 
-impl EventEmitter<JobEvent> for JobView {}
+impl Job {
+    pub fn new(props: JobProps, on_event: impl Fn(JobEvent) + 'static) -> Self {
+        Self(stored(Screen::new(props, on_event)))
+    }
 
-impl Drop for JobView {
-    fn drop(&mut self) {
-        if let Run::Downloading { cancel, .. } = self.job.run() {
-            cancel.cancel();
+    /// The screen shows again after the model library was closed over it: take the keyboard focus
+    /// back so the player's keys work.
+    pub fn focus(self) {
+        self.0.get().focus();
+    }
+
+    /// Downloading models or processing. Tracked: the shell blocks the other mode's tab with it.
+    pub fn is_busy(self) -> bool {
+        self.0.get().busy.get()
+    }
+
+    /// Which of the two tabs this screen shows. Tracked.
+    pub fn mode(self) -> JobMode {
+        self.0.get().mode()
+    }
+
+    /// The other tab was picked. The shell doesn't call it while a job runs. Emits
+    /// `OptionsChanged` only if an option changes with it (as `JobModel::set_mode` says).
+    pub fn set_mode(self, mode: JobMode) {
+        self.0.get().set_mode(mode);
+    }
+
+    /// Settings changed one of these: take it over without emitting `OptionsChanged` or
+    /// `ComputeChanged`, the shell saves it.
+    pub fn set_sound(self, sound: bool) {
+        self.0.get().set_sound(sound);
+    }
+
+    pub fn set_gpu_limit(self, pct: u32) {
+        self.0.get().set_gpu_limit(pct);
+    }
+
+    pub fn set_default_output_dir(self, dir: Option<PathBuf>) {
+        self.0.get().set_default_output_dir(dir);
+    }
+
+    /// Read the list of processed songs again (the cache was cleared).
+    pub fn load_songs(self) {
+        self.0.get().load_songs();
+    }
+
+    /// The engine's `job.progress`, in order. Ignore those of another request
+    /// (`JobModel::on_progress` does).
+    pub fn on_progress(self, progress: &JobProgress) {
+        self.0.get().on_progress(progress);
+    }
+
+    /// The engine process ended by itself. The shell shows the banner; a running job failed.
+    pub fn on_engine_exited(self) {
+        self.0.get().on_engine_exited();
+    }
+
+    pub fn view(self) -> AnyElement {
+        self.0.get().view()
+    }
+}
+
+impl Screen {
+    fn new(props: JobProps, on_event: impl Fn(JobEvent) + 'static) -> Self {
+        let JobProps {
+            engine,
+            options,
+            use_gpu,
+            gpu_limit_pct,
+            activity,
+        } = props;
+        let bpm = options.bpm;
+        let mut model = JobModel::new(options, use_gpu, gpu_limit_pct);
+        model.refresh_models(engine.data(), &engine.catalog);
+        let this = Self {
+            scope: Owner::current(),
+            engine: stored(engine),
+            activity,
+            emit: stored(Box::new(on_event)),
+            model: stored(model),
+            form_changed: signal(0),
+            run_changed: signal(0),
+            phase: signal(Phase::Idle),
+            busy: signal(false),
+            url: signal(String::new()),
+            inst_url: signal(String::new()),
+            lyrics: signal(String::new()),
+            bpm: signal(Some(bpm)),
+            song: signal(None),
+            songs: signal(Songs::Loading),
+            source_error: signal(None),
+            show_midi: signal(false),
+            show_lyrics: signal(false),
+            show_job_models: signal(false),
+            show_error_detail: signal(false),
+            picking: signal(None),
+            preset_dialog: signal(None),
+            player: signal_with(None, SignalEquals::Never),
+            task: stored(None),
+            ticker: stored(None),
+            songs_task: stored(None),
+            root: element_ref(),
+            options_area: element_ref(),
+            url_box: element_ref(),
+            inst_url_box: element_ref(),
+        };
+        this.follow_installed_models();
+        this.request_songs();
+        this
+    }
+
+    fn focus(self) {
+        // Later: the view may only be made in this update.
+        work::after(self.scope, Duration::ZERO, move || self.root.focus());
+    }
+
+    fn mode(self) -> JobMode {
+        self.read(|model| model.mode)
+    }
+
+    fn set_mode(self, mode: JobMode) {
+        self.change(|model| {
+            model.set_mode(mode);
+            true
+        });
+    }
+
+    fn set_sound(self, sound: bool) {
+        self.change(|model| model.edit_options(|o| o.sound = sound));
+    }
+
+    fn set_gpu_limit(self, pct: u32) {
+        self.change(|model| model.set_compute(model.use_gpu, pct));
+    }
+
+    fn set_default_output_dir(self, dir: Option<PathBuf>) {
+        self.change(|model| model.edit_options(|o| o.output_dir = dir));
+    }
+
+    fn load_songs(self) {
+        self.songs.set(Songs::Loading);
+        self.request_songs();
+    }
+
+    fn on_progress(self, progress: &JobProgress) {
+        let now = Instant::now();
+        if self.model.with(|model| model.on_progress(progress, now)) {
+            self.touch_run();
         }
     }
-}
 
-mod actions;
-mod compute_card;
-mod delete_song;
-mod midi_panel;
-mod mmo_panel;
-mod models_panel;
-mod sep_panel;
-mod sidebar;
-mod source_panel;
-mod status;
-
-// ---------------------------------------------------------------------------------------
-// Rendering
-// ---------------------------------------------------------------------------------------
-
-#[track_caller]
-fn section_title(text: impl Into<SharedString>) -> Label {
-    Label::new(text).text_sm().font_semibold()
-}
-
-/// One option of a segmented choice (a `ButtonGroup`): the picked one is filled, the rest
-/// outlined, so the choice reads at a glance. `selected` also sets the pressed state for
-/// assistive technology.
-fn segment(id: impl Into<SharedString>, label: impl Into<SharedString>, selected: bool) -> Button {
-    Button::new(id.into())
-        .flex_1()
-        .label(label.into())
-        .selected(selected)
-        .when(selected, |b| b.primary())
-        .when(!selected, |b| b.outline())
-}
-
-/// What a speed/quality tier trades off, shown when hovering its button.
-fn tier_hint(tier: Tier) -> SharedString {
-    match tier {
-        Tier::Fast => t!("job.tier.fast_hint"),
-        Tier::Balanced => t!("job.tier.balanced_hint"),
-        Tier::Quality => t!("job.tier.quality_hint"),
+    fn on_engine_exited(self) {
+        if self.model.with(JobModel::engine_exited) {
+            self.stop_ticker();
+            if let Some(task) = self.task.replace(None) {
+                task.cancel();
+            }
+            self.on_run_changed();
+        }
     }
-    .into_owned()
-    .into()
-}
 
-impl Render for JobView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let status = self.render_status(cx);
-        h_flex()
-            .id("job-view")
-            .key_context("JobView")
-            .track_focus(&self.focus)
-            .on_action(cx.listener(Self::on_start_action))
-            .on_action(cx.listener(Self::on_cancel_action))
-            .on_action(cx.listener(Self::on_toggle_playback))
-            .on_action(cx.listener(Self::on_previous_track))
-            .on_action(cx.listener(Self::on_next_track))
-            .on_action(cx.listener(Self::on_seek_back))
-            .on_action(cx.listener(Self::on_seek_forward))
-            .size_full()
-            .items_stretch()
-            .child(self.render_options(cx))
-            .child(
-                div()
-                    .id("job-status")
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .overflow_y_scrollbar()
-                    .child(
-                        div()
-                            .size_full()
-                            .flex()
-                            .justify_center()
-                            .child(div().size_full().p_6().max_w(rems(52.)).child(status)),
-                    ),
-            )
+    fn view(self) -> AnyElement {
+        self.bind_keys();
+        self.focus();
+        view()
+            .element_ref(&self.root)
+            .focusable(true)
+            .flex_1()
+            .min_h_0()
+            .flex_row()
+            .child(self.sidebar())
+            .child(self.status())
+            .child(self.picker_dialog())
+            .child(self.preset_name_dialog())
+            .into_element()
+    }
+
+    // -- the model ----------------------------------------------------------------------
+
+    /// Read the options, the source or the installed models. Tracked.
+    fn read<R>(self, f: impl FnOnce(&JobModel) -> R) -> R {
+        self.form_changed.get();
+        self.model.with(|model| f(model))
+    }
+
+    /// Read the state of the run. Tracked.
+    fn read_run<R>(self, f: impl FnOnce(&JobModel) -> R) -> R {
+        self.run_changed.get();
+        self.model.with(|model| f(model))
+    }
+
+    /// An option. Tracked.
+    fn option<R>(self, f: impl FnOnce(&JobOptions) -> R) -> R {
+        self.read(|model| f(&model.options))
+    }
+
+    /// Change what `read` shows; `f` says whether it did.
+    fn change(self, f: impl FnOnce(&mut JobModel) -> bool) -> bool {
+        let changed = self.model.with(f);
+        if changed {
+            self.form_changed.update(|n| *n += 1);
+        }
+        changed
+    }
+
+    fn touch_run(self) {
+        self.run_changed.update(|n| *n += 1);
+    }
+
+    fn engine(self) -> Arc<Engine> {
+        self.engine.get()
+    }
+
+    fn send(self, event: JobEvent) {
+        self.emit.with(|emit| emit(event));
+    }
+
+    /// What the user typed, for the logic in `vopre_core::job`. Tracked.
+    fn form(self) -> JobForm {
+        JobForm {
+            url: self.url.get(),
+            inst_url: self.inst_url.get(),
+            lyrics: self.lyrics.get(),
+            song: self.song.get(),
+        }
     }
 }

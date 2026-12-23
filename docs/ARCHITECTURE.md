@@ -6,7 +6,7 @@ setup); the sidecar only computes.
 
 ```text
 ┌──────────── Vopre app (Rust, one exe, no installer) ─────────────┐
-│  vopre-app (gpui-kit UI)                vopre-cli (dev/test CLI)     │
+│  vopre-app (nsh UI)                     vopre-cli (dev/test CLI)     │
 │        │                                     │                        │
 │        ├── vopre-core     app logic without any UI                    │
 │        ├── vopre-env      data folder: uv, Python, FFmpeg, models     │
@@ -31,8 +31,7 @@ crates/
                           model downloads, embedded sidecar source, saved data-folder location
   vopre-cli/              dev/test CLI and lifecycle tests
   vopre-core/             app logic without any UI: settings, engine, job, model library, setup
-  vopre-app/              the desktop app (gpui-kit); UI text in locales/*.yml (rust-i18n)
-  vopre-nsh/              the same app on nsh, being ported screen by screen; uses vopre-app's locales
+  vopre-app/              the desktop app (nsh, see docs/NSH_APP.md); UI text in locales/*.yml (rust-i18n)
 sidecar/                  Python project (pyproject.toml + uv.lock), src/vopre_sidecar/
                           (its own text: src/vopre_sidecar/locales/messages.yml)
 docs/SIDECAR_PROTOCOL.md  the protocol
@@ -104,7 +103,7 @@ and only does what is missing. A second run takes about 50 ms.
 | Transport | Decided: JSON-RPC over stdio, local only |
 | Sidecar source | Decided for now: embedded in the exe (downloadable updates later, maybe) |
 | Packaging | Decided: portable, no installer |
-| UI | gpui-kit (`vopre-app`): data folder → setup → job screen |
+| UI | nsh (`vopre-app`): data folder → setup → job screen |
 | Model downloads | In Rust (`vopre-env`), list from the sidecar's `models.catalog` |
 | FFmpeg on macOS/Linux | Pinned 9.1 builds; Linux needs glibc ≥ 2.35. Untested on those OSes |
 | Model mirrors | One URL per file (audio-separator's first choice); no fallback mirror yet |

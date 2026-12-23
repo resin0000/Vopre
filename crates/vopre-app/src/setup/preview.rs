@@ -4,7 +4,7 @@
 //!
 //! ```powershell
 //! $env:VOPRE_PREVIEW_SETUP = 'on'    # or a list of the words below, with commas
-//! target\debug\vopre-nsh.exe --data-dir <a new folder>
+//! target\debug\vopre.exe --data-dir <a new folder>
 //! ```
 //!
 //! - `fail-environment`, `fail-engine`, `fail-models`: that step fails the first time.

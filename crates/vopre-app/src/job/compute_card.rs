@@ -1,134 +1,96 @@
-//! Low-emphasis compute device card in the right workspace panel: shows GPU status with a
-//! neutral muted pill, GPU/CPU inference switch (NVIDIA or Apple Silicon), and GPU duty limit
-//! slider (NVIDIA only: the limit throttles CUDA work, so it is hidden without a CUDA GPU).
+//! The compute device, under the idle screen: what is used, GPU or CPU (NVIDIA or Apple Silicon),
+//! and the GPU load limit (it throttles CUDA work, so only with an NVIDIA GPU).
 
-use super::*;
+use nsh_base::theme;
+use nsh_core::prelude::*;
+use vopre_core::settings::{MAX_GPU_LIMIT_PCT, MIN_GPU_LIMIT_PCT};
+use vopre_protocol::DeviceStatus;
 
-impl JobView {
-    pub(super) fn render_compute_card(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        let busy = self.is_busy();
-        let status = self.engine.info.device.status;
+use super::parts::{slider_row, small_title};
+use super::{Screen, texts};
+use crate::t;
+use crate::ui::{
+    Choice, MONO, card, muted, row, secondary, segments, slider, success_color, view_of_width,
+};
+
+impl Screen {
+    pub(super) fn compute_card(self) -> View {
+        let status = self.engine().info.device.status;
         let has_gpu = status.has_gpu();
-        let has_cuda = matches!(status, DeviceStatus::Cuda);
-        let active_gpu = has_gpu && self.job.use_gpu;
-        let status_text: SharedString = if active_gpu {
-            device_text(&self.engine.info.device).into()
-        } else {
-            t!("job.compute.cpu_active").into_owned().into()
-        };
-        let dot_color = if active_gpu {
-            theme.success
-        } else {
-            theme.muted_foreground
-        };
-        let limit_text: SharedString = format!("{}%", self.job.gpu_limit_pct).into();
-
-        v_flex()
+        let on_gpu = computed(move || has_gpu && self.read(|model| model.use_gpu));
+        let limit = move || self.read(|model| model.gpu_limit_pct);
+        let limit_row = matches!(status, DeviceStatus::Cuda).then(|| {
+            slider_row(
+                text(|| t!("job.compute.limit")).text_xs(),
+                slider(
+                    || t!("job.compute.limit"),
+                    move || f64::from(limit()),
+                    (
+                        f64::from(MIN_GPU_LIMIT_PCT),
+                        f64::from(MAX_GPU_LIMIT_PCT),
+                        5.0,
+                    ),
+                    move || self.busy.get() || !on_gpu.get(),
+                    move |v| {
+                        let use_gpu = self.model.with(|model| model.use_gpu);
+                        self.set_compute(use_gpu, v.round() as u32);
+                    },
+                ),
+                2.75,
+                muted(move || format!("{}%", limit())).font_family(MONO),
+            )
+        });
+        card()
             .w_full()
-            .max_w(rems(28.))
-            .gap_2p5()
-            .p_3()
-            .rounded(theme.radius)
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.group_box)
             .child(
-                h_flex()
+                row()
+                    .flex_wrap()
                     .justify_between()
-                    .gap_2()
+                    .child(small_title(|| t!("job.compute.title")))
                     .child(
-                        Label::new(t!("job.compute.title"))
-                            .text_xs()
-                            .font_semibold(),
-                    )
-                    .child(
-                        h_flex()
-                            .gap_1p5()
-                            .items_center()
+                        row()
+                            .gap(px(6.0))
                             .px_2()
-                            .py_0p5()
+                            .py(px(2.0))
                             .rounded_full()
                             .border_1()
-                            .border_color(theme.border)
-                            .bg(theme.background)
-                            .child(div().size(px(6.)).rounded_full().bg(dot_color))
-                            .child(
-                                Label::new(status_text)
-                                    .text_xs()
-                                    .text_color(crate::theme::secondary_text(cx)),
-                            ),
+                            .border_color(|| theme().border)
+                            .bg(|| theme().background)
+                            .child(view().size(px(6.0)).rounded_full().bg(move || {
+                                if on_gpu.get() {
+                                    success_color()
+                                } else {
+                                    theme().muted_foreground
+                                }
+                            }))
+                            .child(secondary(move || {
+                                if on_gpu.get() {
+                                    texts::device(&self.engine().info.device)
+                                } else {
+                                    t!("job.compute.cpu_active")
+                                }
+                            })),
                     ),
             )
             .child(
-                h_flex()
+                row()
+                    .flex_wrap()
                     .justify_between()
-                    .gap_2()
-                    .child(Label::new(t!("job.compute.mode")).text_xs())
-                    .child(
-                        div().w(rems(11.)).child(
-                            ButtonGroup::new("compute-mode")
-                                .xsmall()
-                                .w_full()
-                                .disabled(busy || !has_gpu)
-                                .child(segment(
-                                    "compute-gpu",
-                                    t!("job.compute.gpu"),
-                                    self.job.use_gpu && has_gpu,
-                                ))
-                                .child(segment(
-                                    "compute-cpu",
-                                    t!("job.compute.cpu"),
-                                    !self.job.use_gpu || !has_gpu,
-                                ))
-                                .on_click(cx.listener(|this, picked: &Vec<usize>, _, cx| {
-                                    let want_gpu = picked.first().copied() != Some(1);
-                                    this.set_compute(want_gpu, this.job.gpu_limit_pct, cx);
-                                })),
-                        ),
-                    ),
+                    .child(text(|| t!("job.compute.mode")).text_xs())
+                    .child(view_of_width(16.0).max_w(relative(1.0)).child(segments(
+                        || t!("job.compute.mode"),
+                        on_gpu,
+                        [
+                            Choice::new(true, || t!("job.compute.gpu")),
+                            Choice::new(false, || t!("job.compute.cpu")),
+                        ],
+                        move || self.busy.get() || !has_gpu,
+                        move |use_gpu| {
+                            let limit = self.model.with(|model| model.gpu_limit_pct);
+                            self.set_compute(use_gpu, limit);
+                        },
+                    ))),
             )
-            .when(has_cuda, |el| {
-                el.child(
-                    h_flex()
-                        .gap_2()
-                        .child(Label::new(t!("job.compute.limit")).text_xs().flex_none())
-                        .child(
-                            div().flex_1().min_w_0().child(
-                                Slider::new(&self.gpu_limit)
-                                    .disabled(busy || !active_gpu)
-                                    .accessibility_label(t!("job.compute.limit").into_owned()),
-                            ),
-                        )
-                        .child(
-                            div().w(rems(2.75)).flex_none().child(
-                                Label::new(limit_text)
-                                    .text_xs()
-                                    .font_family(theme.mono_font_family.clone())
-                                    .text_color(theme.muted_foreground),
-                            ),
-                        ),
-                )
-            })
-            .into_any_element()
-    }
-}
-
-/// One line about the compute device.
-fn device_text(device: &DeviceInfo) -> String {
-    match device.status {
-        DeviceStatus::Cuda => t!(
-            "device.cuda",
-            name = device.gpu_name.as_deref().unwrap_or("NVIDIA")
-        )
-        .into_owned(),
-        DeviceStatus::Mps => t!(
-            "device.mps",
-            name = device.gpu_name.as_deref().unwrap_or("Apple GPU")
-        )
-        .into_owned(),
-        DeviceStatus::CpuBuild => t!("device.cpu_build").into_owned(),
-        DeviceStatus::NoGpu => t!("device.no_gpu").into_owned(),
-        DeviceStatus::Unknown => t!("device.unknown").into_owned(),
+            .children(limit_row)
     }
 }
