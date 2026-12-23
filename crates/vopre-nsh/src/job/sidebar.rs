@@ -17,6 +17,8 @@ impl Job {
         view()
             .element_ref(&self.options_area)
             .w(rem(27.0))
+            // Leaves the player some room at a large UI scale in a small window.
+            .max_w(relative(0.6))
             .flex_none()
             .min_h_0()
             .bg(sidebar_color())

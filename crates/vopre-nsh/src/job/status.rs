@@ -293,7 +293,9 @@ fn flow(summary: impl Fn() -> String + 'static) -> View {
     card().gap(px(0.0)).child(
         row()
             .pb_2()
-            .child(small_title(|| t!("job.flow.title")).flex_1())
+            .flex_wrap()
+            .justify_between()
+            .child(small_title(|| t!("job.flow.title")))
             .child(muted(summary)),
     )
 }

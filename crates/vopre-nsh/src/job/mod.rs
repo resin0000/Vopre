@@ -30,7 +30,7 @@ use std::time::{Duration, Instant};
 
 use nsh_core::prelude::*;
 use vopre_core::engine::Engine;
-use vopre_core::job::{JobForm, JobModel, Run, SourceError};
+use vopre_core::job::{JobForm, JobModel, SourceError};
 use vopre_core::settings::JobOptions;
 use vopre_protocol::{JobMode, JobProgress, SepStep};
 
@@ -158,14 +158,6 @@ impl Job {
             url_box: element_ref(),
             inst_url_box: element_ref(),
         };
-        let model = this.model;
-        cleanup(move || {
-            model.try_with(|model| {
-                if let Run::Downloading { cancel, .. } = model.run() {
-                    cancel.cancel();
-                }
-            });
-        });
         this.follow_installed_models();
         this.request_songs();
         this

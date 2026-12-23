@@ -48,6 +48,9 @@ impl Job {
 
     fn download_then_run(self, ids: Vec<String>, params: JobRunParams) {
         let cancel = self.model.with(|model| model.begin_download(ids.clone()));
+        // Not from the model: it is gone when the screen's cleanups run.
+        let stop = cancel.clone();
+        self.scope.run(|| cleanup(move || stop.cancel()));
         self.on_run_changed();
         let engine = self.engine();
         let task = work::run_with_progress(

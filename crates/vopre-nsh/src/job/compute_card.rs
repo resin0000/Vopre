@@ -44,7 +44,9 @@ impl Job {
             .w_full()
             .child(
                 row()
-                    .child(small_title(|| t!("job.compute.title")).flex_1())
+                    .flex_wrap()
+                    .justify_between()
+                    .child(small_title(|| t!("job.compute.title")))
                     .child(
                         row()
                             .gap(px(6.0))
@@ -72,8 +74,10 @@ impl Job {
             )
             .child(
                 row()
-                    .child(text(|| t!("job.compute.mode")).text_xs().flex_1())
-                    .child(view_of_width(16.0).child(segments(
+                    .flex_wrap()
+                    .justify_between()
+                    .child(text(|| t!("job.compute.mode")).text_xs())
+                    .child(view_of_width(16.0).max_w(relative(1.0)).child(segments(
                         || t!("job.compute.mode"),
                         on_gpu,
                         [
