@@ -1,7 +1,7 @@
 //! Starts the Python sidecar and talks JSON-RPC to it over stdio.
 //!
 //! - Runtime-agnostic: replies arrive on `flume` channels, so callers can block
-//!   ([`Pending::wait`]) or `.await` ([`Pending::wait_async`]) from any executor, gpui's included.
+//!   ([`Pending::wait`]) or `.await` ([`Pending::wait_async`]) from any executor, the UI's included.
 //! - Everything the sidecar prints to stderr goes to an optional log file and comes back as
 //!   [`Event::Log`], so the app can show a debug console.
 //! - The sidecar dies with the app: on Windows it runs in a Job Object that kills the whole

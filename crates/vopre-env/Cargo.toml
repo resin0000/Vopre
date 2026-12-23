@@ -22,7 +22,7 @@ vopre-sidecar = { version = "1.0.0", path = "../vopre-sidecar" }
 zip = { version = "9.10.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [target.'cfg(windows)'.dependencies]
-# Reads UVR's install location from the uninstall list (see uvr.rs); already in the tree via gpui.
+# Reads UVR's install location from the uninstall list (see uvr.rs).
 windows-registry = "0.6.1"
 
 [build-dependencies]

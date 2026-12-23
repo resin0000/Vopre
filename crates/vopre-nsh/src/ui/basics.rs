@@ -35,7 +35,7 @@ pub fn set_scale(scale: f32) {
 }
 
 /// `n` rems that follow the UI scale: 16 px each at 100%. Use it for widths and heights that hold
-/// text (columns, buttons, inputs); vopre-app's `rems(..)` go here unchanged.
+/// text (columns, buttons, inputs).
 pub fn rem(n: f32) -> impl Fn() -> Points + Copy + 'static {
     move || px(n * 16.0 * global::<Scale>().with(|scale| scale.0))
 }

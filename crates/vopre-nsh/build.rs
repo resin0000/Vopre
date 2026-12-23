@@ -1,7 +1,7 @@
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     // rust-i18n reads these at compile time and cargo doesn't know it.
-    println!("cargo:rerun-if-changed=../vopre-app/locales");
+    println!("cargo:rerun-if-changed=locales");
     // `cfg` is about the machine that builds, the variable about the one it builds for.
     #[cfg(windows)]
     if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows") {

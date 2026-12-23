@@ -1,27 +1,43 @@
-//! Checks on the texts this crate uses. The locale files are vopre-app's, whose own checks cover
-//! that every entry is complete in every language; these cover the keys used here. All `.rs` files
-//! under `src/` are read, so a new file needs no entry anywhere.
+//! Checks on the locale files: every entry is complete in every language, and every key the code
+//! uses exists. All `.rs` files under `src/` are read, so a new file needs no entry anywhere.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use serde_yaml::Value;
+use vopre_core::stages::{self, MESSAGES_PER_STAGE};
 use vopre_protocol::{Language, Stage};
 
 use crate::shared::stage_text;
 
 const LOCALES: [&str; 5] = ["en", "zh-TW", "zh-CN", "ja", "ko"];
 
-/// `key → English text` for every entry that has all five languages.
-fn keys() -> BTreeMap<String, String> {
-    fn walk(prefix: &str, value: &Value, out: &mut BTreeMap<String, String>) {
-        let Value::Mapping(map) = value else { return };
-        if LOCALES.iter().all(|locale| value[*locale].is_string()) {
-            out.insert(prefix.to_owned(), value["en"].as_str().unwrap().to_owned());
+/// locale → text
+type Texts = BTreeMap<String, String>;
+
+/// `key → texts` for every entry.
+fn entries() -> BTreeMap<String, Texts> {
+    fn walk(prefix: &str, value: &Value, out: &mut BTreeMap<String, Texts>) {
+        let Value::Mapping(map) = value else {
+            panic!("{prefix}: expected a mapping");
+        };
+        let is_entry = !map.is_empty()
+            && map
+                .iter()
+                .all(|(k, v)| v.is_string() && LOCALES.contains(&k.as_str().unwrap_or("")));
+        if is_entry {
+            let text = |value: &Value| value.as_str().unwrap().to_owned();
+            let texts = map.iter().map(|(k, v)| (text(k), text(v))).collect();
+            out.insert(prefix.to_owned(), texts);
             return;
         }
         for (key, value) in map {
-            let Some(key) = key.as_str() else { continue };
+            let Value::String(key) = key else {
+                panic!("{prefix}: key {key:?} must be a string (quote it)");
+            };
+            if prefix.is_empty() && key == "_version" {
+                continue;
+            }
             let path = if prefix.is_empty() {
                 key.to_owned()
             } else {
@@ -32,12 +48,21 @@ fn keys() -> BTreeMap<String, String> {
     }
     let mut out = BTreeMap::new();
     for file in [
-        include_str!("../../vopre-app/locales/app.yml"),
-        include_str!("../../vopre-app/locales/progress.yml"),
+        include_str!("../locales/app.yml"),
+        include_str!("../locales/progress.yml"),
     ] {
-        walk("", &serde_yaml::from_str(file).unwrap(), &mut out);
+        let value: Value = serde_yaml::from_str(file).expect("valid YAML");
+        assert_eq!(value["_version"], Value::from(2), "locale file format");
+        walk("", &value, &mut out);
     }
     out
+}
+
+fn placeholders(text: &str) -> BTreeSet<&str> {
+    text.split("%{")
+        .skip(1)
+        .filter_map(|rest| rest.split_once('}').map(|(name, _)| name))
+        .collect()
 }
 
 fn sources(dir: &Path, out: &mut Vec<(String, String)>) {
@@ -89,8 +114,46 @@ fn calls() -> BTreeSet<(String, String, bool)> {
 }
 
 #[test]
+fn every_entry_has_all_locales_and_matching_placeholders() {
+    for (key, texts) in entries() {
+        for locale in LOCALES {
+            let text = texts
+                .get(locale)
+                .unwrap_or_else(|| panic!("{key}: missing {locale}"));
+            assert!(!text.trim().is_empty(), "{key}: empty {locale}");
+        }
+        for locale in LOCALES {
+            assert_eq!(
+                placeholders(&texts[locale]),
+                placeholders(&texts["en"]),
+                "{key}: placeholders differ in {locale}"
+            );
+        }
+    }
+}
+
+#[test]
+fn every_stage_has_a_label_and_its_messages() {
+    let entries = entries();
+    for stage in stages::STAGES {
+        let name = stages::key(stage);
+        assert!(
+            entries.contains_key(&format!("stage.{name}")),
+            "stage.{name}"
+        );
+        for n in 1..=MESSAGES_PER_STAGE {
+            let key = format!("progress.{name}.{n}");
+            assert!(entries.contains_key(&key), "{key}");
+        }
+        let extra = format!("progress.{name}.{}", MESSAGES_PER_STAGE + 1);
+        assert!(!entries.contains_key(&extra), "{extra} is never shown");
+    }
+    assert!(entries.contains_key("stage.unknown"));
+}
+
+#[test]
 fn every_key_used_here_exists_and_gets_its_arguments() {
-    let keys = keys();
+    let entries = entries();
     let calls = calls();
     assert!(
         calls.len() > 30,
@@ -98,26 +161,25 @@ fn every_key_used_here_exists_and_gets_its_arguments() {
         calls.len()
     );
     for (key, file, has_args) in calls {
-        let text = keys
+        let texts = entries
             .get(&key)
-            .unwrap_or_else(|| panic!("{file}: t!(\"{key}\") is not in vopre-app/locales"));
+            .unwrap_or_else(|| panic!("{file}: t!(\"{key}\") is not in locales/"));
+        let wanted = placeholders(&texts["en"]);
         assert!(
-            has_args || !text.contains("%{"),
-            "{file}: t!(\"{key}\") needs the arguments of {text:?}"
+            has_args || wanted.is_empty(),
+            "{file}: t!(\"{key}\") needs {wanted:?}"
         );
     }
 }
 
-/// The path given to `rust_i18n::i18n!` is another crate's: make sure the texts really are in this
-/// one.
 #[test]
 fn the_texts_are_built_in_and_switch_with_the_language() {
-    let keys = keys();
+    let entries = entries();
     let mut seen = BTreeSet::new();
     for language in Language::ALL {
         rust_i18n::set_locale(language.locale());
         let label = stage_text::label(Stage::Dereverb);
-        assert!(!label.starts_with("stage."), "{label}");
+        assert_eq!(label, entries["stage.dereverb"][language.locale()]);
         assert!(
             seen.insert(label),
             "{} has another's text",
@@ -125,6 +187,5 @@ fn the_texts_are_built_in_and_switch_with_the_language() {
         );
     }
     rust_i18n::set_locale("en");
-    assert_eq!(stage_text::label(Stage::Dereverb), keys["stage.dereverb"]);
     assert!(stage_text::message(Stage::Export, 50).is_some_and(|m| !m.starts_with("progress.")));
 }

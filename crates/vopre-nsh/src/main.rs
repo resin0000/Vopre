@@ -17,9 +17,8 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-rust_i18n::i18n!("../vopre-app/locales", fallback = "en");
+rust_i18n::i18n!("locales", fallback = "en");
 
-// TODO(migration): drop these four llows when all screens are ported.
 mod activity;
 #[cfg(debug_assertions)]
 mod demo;

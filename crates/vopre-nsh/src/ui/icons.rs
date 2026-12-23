@@ -1,5 +1,5 @@
-//! Icons, all SVG: Lucide (`icons/`, licence in `icons/LICENSE-LUCIDE`), and the filled variants
-//! of vopre-app that Lucide (outlines only) doesn't have. They draw in the text color.
+//! Icons, all SVG: Lucide (`icons/`, licence in `icons/LICENSE-LUCIDE`), and two filled ones
+//! of our own, which Lucide (outlines only) doesn't have. They draw in the text color.
 
 use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
@@ -48,10 +48,10 @@ icons! {
     Loader => "icons/loader-circle.svg",
     Minus => "icons/minus.svg",
     Moon => "icons/moon.svg",
-    PauseFill => "../vopre-app/icons/pause-fill.svg",
+    PauseFill => "icons/pause-fill.svg",
     Pencil => "icons/pencil.svg",
     Play => "icons/play.svg",
-    PlayFill => "../vopre-app/icons/play-fill.svg",
+    PlayFill => "icons/play-fill.svg",
     Plus => "icons/plus.svg",
     RefreshCw => "icons/refresh-cw.svg",
     Search => "icons/search.svg",

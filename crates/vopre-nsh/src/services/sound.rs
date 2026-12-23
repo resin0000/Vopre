@@ -10,8 +10,8 @@ pub enum Cue {
 impl Cue {
     fn wav(self) -> &'static [u8] {
         match self {
-            Self::Done => include_bytes!("../../../vopre-app/sounds/done.wav"),
-            Self::Failed => include_bytes!("../../../vopre-app/sounds/failed.wav"),
+            Self::Done => include_bytes!("../../sounds/done.wav"),
+            Self::Failed => include_bytes!("../../sounds/failed.wav"),
         }
     }
 }
