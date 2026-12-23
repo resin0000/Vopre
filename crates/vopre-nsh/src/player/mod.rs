@@ -12,7 +12,6 @@
 //!
 //! All tracks share one timeline, that of the files in the song folder. A track that starts
 //! later on it (the original has no lead-in silence) carries its `lead_in`.
-#![allow(dead_code, reason = "until the job screen hosts it: remove then")]
 
 mod envelope;
 mod output;
