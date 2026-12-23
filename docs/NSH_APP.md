@@ -1,7 +1,7 @@
 # The nsh app
 
-How `vopre-nsh` is put together, and the parts of nsh that surprise. Read it before changing a
-screen. The logic is in `vopre-core`; the texts are still in `vopre-app/locales`.
+How `vopre-app` is put together, and the parts of nsh that surprise. Read it before changing a
+screen. The logic is in `vopre-core`; the texts are in `vopre-app/locales`.
 
 ## Screens
 
@@ -157,8 +157,8 @@ Bind in `view()`, so that the key lives as long as the view: `on_key("escape", m
 ## Run and look
 
 ```powershell
-cargo run -p vopre-nsh --locked -- --demo --data-dir <new folder>      # with a pretend engine
-cargo run -p vopre-nsh --locked -- --gallery --data-dir <new folder>   # every control
+cargo run -p vopre-app --locked -- --demo --data-dir <new folder>      # with a pretend engine
+cargo run -p vopre-app --locked -- --gallery --data-dir <new folder>   # every control
 ```
 
 Both are only in debug builds. Without `--data-dir` the app uses the real data folder. Setup with
