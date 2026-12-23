@@ -73,7 +73,7 @@ mod tests {
         assert_eq!(check_folder("  "), FolderCheck::Blank);
         assert_eq!(check_folder("relative\\path"), FolderCheck::NotAbsolute);
 
-        let root = std::env::temp_dir().join(format!("vopre-nsh-first-run-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("vopre-first-run-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let text = |p: &Path| p.display().to_string();
 

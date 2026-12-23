@@ -127,7 +127,7 @@ fn default_dev_sidecar() -> PathBuf {
 fn nsh_data_dir(data_root: Option<&PathBuf>) -> Option<PathBuf> {
     match data_root {
         Some(root) => Some(root.join("cache").join("nsh")),
-        None => Some(std::env::current_exe().ok()?.parent()?.join("vopre-nsh-ui")),
+        None => Some(std::env::current_exe().ok()?.parent()?.join("vopre-ui")),
     }
 }
 

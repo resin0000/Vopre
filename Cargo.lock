@@ -3800,6 +3800,34 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
+name = "vopre-app"
+version = "1.0.2"
+dependencies = [
+ "env_logger",
+ "flume",
+ "log",
+ "nsh-base",
+ "nsh-core",
+ "nsh-platform-linux",
+ "nsh-platform-macos",
+ "nsh-platform-windows",
+ "open",
+ "rodio",
+ "rust-i18n",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "sys-locale",
+ "toml 0.9.12+spec-1.1.0",
+ "vopre-core",
+ "vopre-env",
+ "vopre-protocol",
+ "vopre-sidecar",
+ "windows-sys 0.101.0",
+ "winresource",
+]
+
+[[package]]
 name = "vopre-cli"
 version = "1.0.2"
 dependencies = [
@@ -3847,34 +3875,6 @@ dependencies = [
  "vopre-sidecar",
  "windows-registry",
  "zip",
-]
-
-[[package]]
-name = "vopre-nsh"
-version = "1.0.2"
-dependencies = [
- "env_logger",
- "flume",
- "log",
- "nsh-base",
- "nsh-core",
- "nsh-platform-linux",
- "nsh-platform-macos",
- "nsh-platform-windows",
- "open",
- "rodio",
- "rust-i18n",
- "serde",
- "serde_json",
- "serde_yaml",
- "sys-locale",
- "toml 0.9.12+spec-1.1.0",
- "vopre-core",
- "vopre-env",
- "vopre-protocol",
- "vopre-sidecar",
- "windows-sys 0.101.0",
- "winresource",
 ]
 
 [[package]]
