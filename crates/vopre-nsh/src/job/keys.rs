@@ -13,15 +13,22 @@ impl Job {
     pub(super) fn bind_keys(self) {
         // A dialog takes the focus and gives it back when it closes. The one that asks about the
         // deletion is the shell's and doesn't tell when it closes: this does.
-        self.root.on_focus_in(move || self.asking.set(false));
+        self.root.on_focus_in(move || {
+            if self.asking.get_untracked() {
+                self.asking.set(false);
+                // Not to the delete button, which Space would press again.
+                self.focus();
+            }
+        });
         let free = computed(move || {
             self.picking.with(Option::is_none)
                 && self.preset_dialog.with(Option::is_none)
                 && !self.asking.get()
         });
-        // Also from a text box, as in the lyrics.
+        // Also from a text box, as in the lyrics, and with a button focused.
         let anywhere = KeyOptions {
             when: When::Always,
+            over_focused: OverFocused::Always,
             ..KeyOptions::default()
         };
         effect(move || {
