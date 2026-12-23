@@ -40,6 +40,6 @@ pub fn virtual_list<E: IntoElement>(
 ) -> List {
     let height = rem(row_height);
     list(count, move |at| view().h(height).child(row(at)))
-        .estimated_item_size(px(row_height * 16.0))
+        .estimated_item_size(height)
         .flex_1()
 }
