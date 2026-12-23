@@ -20,7 +20,6 @@
 rust_i18n::i18n!("../vopre-app/locales", fallback = "en");
 
 // TODO(migration): drop these four llows when all screens are ported.
-#[allow(dead_code)]
 mod activity;
 #[cfg(debug_assertions)]
 mod demo;
@@ -31,14 +30,13 @@ mod i18n_check;
 mod job;
 mod models;
 mod player;
-#[allow(dead_code)]
 mod services;
 mod settings_view;
 mod setup;
-#[allow(dead_code)]
 mod shared;
 mod shell;
-#[allow(dead_code)]
+// Some controls are only in the gallery so far, which is in debug builds.
+#[cfg_attr(not(debug_assertions), allow(dead_code))]
 mod ui;
 mod window;
 
