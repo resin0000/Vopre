@@ -160,7 +160,6 @@ impl JobView {
             failure: SharedString::default(),
             player: None,
             _player_events: None,
-            deleting: false,
             show_detail: false,
             show_midi_drawer: false,
             show_lyric_drawer: false,
@@ -466,7 +465,7 @@ impl JobView {
     }
 
     pub(super) fn start(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        if self.is_busy() || self.deleting || self.start_blocker(cx).is_some() {
+        if self.is_busy() || self.job.is_deleting() || self.start_blocker(cx).is_some() {
             return;
         }
         let form = self.form(cx);

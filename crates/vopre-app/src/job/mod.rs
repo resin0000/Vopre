@@ -160,8 +160,6 @@ pub struct JobView {
     /// Plays the finished song; only there with `Run::Done`.
     player: Option<Entity<PlayerView>>,
     _player_events: Option<Subscription>,
-    /// The finished song is being deleted.
-    deleting: bool,
     show_detail: bool,
     /// "Vocal to MIDI" detail drawer is expanded.
     show_midi_drawer: bool,

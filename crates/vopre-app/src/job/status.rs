@@ -596,8 +596,8 @@ impl JobView {
                             .text_color(theme.danger)
                             .icon(Icon::new(Lucide::Trash))
                             .label(t!("job.delete.button"))
-                            .loading(self.deleting)
-                            .disabled(self.deleting)
+                            .loading(self.job.is_deleting())
+                            .disabled(self.job.is_deleting())
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.confirm_delete_song(window, cx)
                             })),

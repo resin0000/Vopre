@@ -9,7 +9,8 @@ use std::time::{Duration, Instant};
 use vopre_env::{CancelToken, DataDir, Progress};
 use vopre_protocol::{
     GameSize, JobMode, JobProgress, JobResult, JobRunParams, LyricLanguage, LyricSettings,
-    MidiSettings, ModelCatalog, SepMode, SepStep, Source, Stage,
+    MidiSettings, ModelCatalog, SepMode, SepStep, SongsDeleteParams, SongsDeleteResult, Source,
+    Stage,
 };
 use vopre_sidecar::RequestId;
 
@@ -217,6 +218,8 @@ pub struct JobModel {
     pub rotator: MessageRotator,
     run: Run,
     ticks: u64,
+    /// The finished song is being deleted.
+    deleting: bool,
 }
 
 impl JobModel {
@@ -235,6 +238,7 @@ impl JobModel {
             rotator: MessageRotator::default(),
             run: Run::Idle,
             ticks: 0,
+            deleting: false,
         }
     }
 
@@ -693,11 +697,6 @@ impl JobModel {
         }
     }
 
-    /// Forget the last run, back to waiting for a job.
-    pub fn clear_run(&mut self) {
-        self.run = Run::Idle;
-    }
-
     /// The sidecar process is gone. Returns whether that ended a run.
     pub fn engine_exited(&mut self) -> bool {
         let running = matches!(self.run, Run::Running { .. });
@@ -705,6 +704,47 @@ impl JobModel {
             self.run = Run::Failed(JobError::EngineExited);
         }
         running
+    }
+
+    // -- deleting the finished song -----------------------------------------------------
+
+    pub fn is_deleting(&self) -> bool {
+        self.deleting
+    }
+
+    /// The finished song, as `songs.delete` wants it; `None` when there is nothing to delete.
+    pub fn song_to_delete(&self) -> Option<SongsDeleteParams> {
+        match &self.run {
+            Run::Done { result, .. } if !self.deleting => Some(SongsDeleteParams {
+                name: result.song.clone(),
+                dir: result.song_dir.clone(),
+            }),
+            _ => None,
+        }
+    }
+
+    /// Returns whether the deletion may go ahead: no job and no other deletion is running.
+    pub fn begin_delete(&mut self) -> bool {
+        let start = !self.deleting && !self.is_busy();
+        self.deleting |= start;
+        start
+    }
+
+    /// The sidecar answered. Returns how many files it kept because Vopre didn't make them, or
+    /// why it deleted nothing (its own words); the result stays on screen then.
+    pub fn finish_delete(
+        &mut self,
+        result: Result<SongsDeleteResult, vopre_sidecar::Error>,
+    ) -> Result<usize, String> {
+        self.deleting = false;
+        match result {
+            Ok(SongsDeleteResult { kept }) => {
+                self.run = Run::Idle;
+                Ok(kept.len())
+            }
+            Err(vopre_sidecar::Error::Rpc { message, .. }) => Err(message),
+            Err(err) => Err(err.to_string()),
+        }
     }
 }
 
@@ -1139,6 +1179,42 @@ mod tests {
         let unnamed = rpc(error_code::MODELS_MISSING, json!({}));
         assert_eq!(job.finish_run(Err(unnamed), false, t0), None);
         assert!(matches!(job.run(), Run::Failed(JobError::ModelsMissing)));
+    }
+
+    #[test]
+    fn a_finished_song_can_be_deleted() {
+        let t0 = Instant::now();
+        let mut job = model();
+        assert!(job.song_to_delete().is_none());
+        running(&mut job, t0);
+        assert!(job.song_to_delete().is_none());
+        assert!(!job.begin_delete(), "not while a job runs");
+        assert!(!job.is_deleting());
+        job.finish_run(Ok(result()), false, t0);
+
+        let song = job.song_to_delete().unwrap();
+        assert_eq!(song.name, "Demo");
+        assert_eq!(song.dir, Path::new("songs/Demo"));
+        assert!(job.begin_delete());
+        assert!(job.is_deleting());
+        assert!(!job.begin_delete(), "only once");
+        assert!(job.song_to_delete().is_none());
+
+        // Refused: the sidecar's words without the error code, and the result stays.
+        assert_eq!(
+            job.finish_delete(Err(rpc(-32603, json!(null)))),
+            Err("boom".to_string())
+        );
+        assert!(!job.is_deleting());
+        assert!(matches!(job.run(), Run::Done { .. }));
+
+        assert!(job.begin_delete());
+        let kept = SongsDeleteResult {
+            kept: vec!["take 1.wav".into(), "notes.txt".into()],
+        };
+        assert_eq!(job.finish_delete(Ok(kept)), Ok(2));
+        assert!(matches!(job.run(), Run::Idle));
+        assert!(job.song_to_delete().is_none());
     }
 
     #[test]
