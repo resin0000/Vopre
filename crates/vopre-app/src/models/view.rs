@@ -3,7 +3,7 @@ use super::*;
 impl ModelsView {
     pub(super) fn render_top(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let installed = self.installed.len();
+        let installed = self.library.installed.len();
         h_flex()
             .flex_none()
             .gap_3()
@@ -21,7 +21,7 @@ impl ModelsView {
                 Label::new(t!(
                     "models.count",
                     installed = installed,
-                    total = self.rows.len()
+                    total = self.library.rows.len()
                 ))
                 .text_sm()
                 .text_color(theme.muted_foreground),
@@ -29,7 +29,9 @@ impl ModelsView {
     }
 
     pub(super) fn render_filters(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let step_ix = StepFilter::ALL.iter().position(|s| *s == self.filter.step);
+        let step_ix = StepFilter::ALL
+            .iter()
+            .position(|s| *s == self.library.filter.step);
         h_flex()
             .flex_none()
             .flex_wrap()
@@ -60,9 +62,9 @@ impl ModelsView {
             .child(
                 Checkbox::new("models-installed-only")
                     .label(t!("models.installed_only").into_owned())
-                    .checked(self.filter.installed_only)
+                    .checked(self.library.filter.installed_only)
                     .on_change(cx.listener(|this, v: &bool, _, cx| {
-                        this.filter.installed_only = *v;
+                        this.library.filter.installed_only = *v;
                         this.apply_filter(cx);
                     })),
             )
@@ -73,8 +75,8 @@ impl ModelsView {
         let active_fg = theme.foreground;
         let muted_fg = theme.muted_foreground;
         let head = |key: &'static str, text: SharedString, by: SortBy| {
-            let active = self.sort.is_some_and(|(cur, _)| cur == by);
-            let arrow = match self.sort {
+            let active = self.library.sort.is_some_and(|(cur, _)| cur == by);
+            let arrow = match self.library.sort {
                 Some((cur, true)) if cur == by => " ↓",
                 Some((cur, false)) if cur == by => " ↑",
                 _ => "",
@@ -146,7 +148,7 @@ impl ModelsView {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         range
-            .filter_map(|ix| self.visible.get(ix).copied())
+            .filter_map(|ix| self.library.visible.get(ix).copied())
             .map(|row_ix| self.render_row(row_ix, cx))
             .collect()
     }
@@ -154,18 +156,19 @@ impl ModelsView {
     pub(super) fn render_row(&self, row_ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
         let muted = theme.muted_foreground;
-        let row = &self.rows[row_ix];
-        let id = row.id.clone();
-        let installed = self.installed.contains(id.as_ref());
-        let selected = self.selected.contains(id.as_ref());
-        let downloading = self.download.as_ref();
+        let row = &self.library.rows[row_ix];
+        let id = SharedString::from(row.id.clone());
+        let name = SharedString::from(row.name.clone());
+        let installed = self.library.installed.contains(id.as_ref());
+        let selected = self.library.selected.contains(id.as_ref());
+        let downloading = self.library.download.as_ref();
         let is_current = downloading.is_some_and(|d| d.current.as_deref() == Some(id.as_ref()));
         let is_queued = downloading.is_some_and(|d| d.queue.iter().any(|q| q == id.as_ref()));
         let can_modify = self.can_modify(cx);
         // Labels take their a11y id from the call site, and every row shares these, so key them.
         let lid = |col: &str| SharedString::from(format!("model-{col}:{id}"));
 
-        let size: AnyElement = match self.sizes.get(id.as_ref()) {
+        let size: AnyElement = match self.library.sizes.get(id.as_ref()) {
             Some(Size::Known(b)) => Label::new(units::bytes(*b))
                 .id(lid("size"))
                 .text_sm()
@@ -217,7 +220,7 @@ impl ModelsView {
                         .text_sm(),
                 )
                 .into_any_element()
-        } else if self.failed.contains_key(id.as_ref()) {
+        } else if self.library.failed.contains_key(id.as_ref()) {
             h_flex()
                 .gap_1()
                 .child(
@@ -246,7 +249,7 @@ impl ModelsView {
                 .into_any_element()
         };
         let action: AnyElement = if installed {
-            let deleting = self.deleting.as_deref() == Some(id.as_ref());
+            let deleting = self.library.deleting.as_deref() == Some(id.as_ref());
             Button::new(SharedString::from(format!("delete-model:{id}")))
                 .ghost()
                 .xsmall()
@@ -275,7 +278,7 @@ impl ModelsView {
             .child(
                 div().w(rems(COL_CHECK)).flex_none().child(
                     Checkbox::new(SharedString::from(format!("select-model:{id}")))
-                        .accessibility_label(row.name.clone())
+                        .accessibility_label(name.clone())
                         .checked(selected || installed)
                         .disabled(installed || downloading.is_some())
                         .on_change(cx.listener({
@@ -293,10 +296,10 @@ impl ModelsView {
                         crate::theme::full_text_on_hover(
                             div().min_w_0().overflow_hidden(),
                             lid("name-hover"),
-                            row.name.clone(),
+                            name.clone(),
                         )
                         .child(
-                            Label::new(row.name.clone())
+                            Label::new(name.clone())
                                 .id(lid("name"))
                                 .text_sm()
                                 .truncate(),
@@ -327,7 +330,6 @@ impl ModelsView {
             .child({
                 let stems: Vec<&str> = row
                     .stems
-                    .as_ref()
                     .split(',')
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
@@ -372,8 +374,8 @@ impl ModelsView {
 
     pub(super) fn render_list(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
-        if self.rows.is_empty() || self.visible.is_empty() {
-            let (title, body) = if self.rows.is_empty() {
+        if self.library.rows.is_empty() || self.library.visible.is_empty() {
+            let (title, body) = if self.library.rows.is_empty() {
                 (t!("models.empty.title"), t!("models.empty.body"))
             } else {
                 (t!("models.no_match.title"), t!("models.no_match.body"))
@@ -395,7 +397,7 @@ impl ModelsView {
                         .text_sm()
                         .text_color(theme.muted_foreground),
                 )
-                .when(!self.filter.is_default(), |el| {
+                .when(!self.library.filter.is_default(), |el| {
                     el.child(
                         Button::new("models-clear-filters")
                             .small()
@@ -414,7 +416,7 @@ impl ModelsView {
             .child(
                 uniform_list(
                     "models-list",
-                    self.visible.len(),
+                    self.library.visible.len(),
                     cx.processor(|this, range: Range<usize>, _, cx| this.render_rows(range, cx)),
                 )
                 .track_scroll(&self.scroll)
@@ -442,7 +444,7 @@ impl ModelsView {
             Notice::Info(text) => Alert::info("models-notice", text.clone()).into_any_element(),
         });
 
-        let body: AnyElement = if let Some(d) = &self.download {
+        let body: AnyElement = if let Some(d) = &self.library.download {
             let cancelling = d.cancel.is_cancelled();
             let total = d.queue.len();
             let amount = match d.total_bytes {
@@ -464,7 +466,7 @@ impl ModelsView {
             let current = d
                 .current
                 .as_deref()
-                .map(|id| self.display_name(id))
+                .map(|id| SharedString::from(self.library.display_name(id).to_string()))
                 .unwrap_or_default();
             h_flex()
                 .gap_4()
@@ -514,7 +516,7 @@ impl ModelsView {
                 )
                 .into_any_element()
         } else {
-            let total = selection_total(&self.selected, &self.sizes);
+            let total = selection_total(&self.library.selected, &self.library.sizes);
             let summary: SharedString = if total.count == 0 {
                 t!("models.selection.none").into_owned().into()
             } else if total.unknown == 0 {
@@ -568,7 +570,7 @@ impl ModelsView {
                             .ghost()
                             .label(t!("models.selection.clear"))
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.selected.clear();
+                                this.library.selected.clear();
                                 cx.notify();
                             })),
                     )

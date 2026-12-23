@@ -7,7 +7,7 @@ use super::*;
 impl JobView {
     pub(super) fn render_separation(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let busy = self.is_busy();
-        let method = self.options.method;
+        let method = self.job.options.method;
         let selector = ButtonGroup::new("sep-method")
             .small()
             .w_full()
@@ -33,7 +33,7 @@ impl JobView {
             SepMethod::Auto => self.render_auto(cx),
             SepMethod::Manual => self.render_manual(cx),
         };
-        let title: AnyElement = if self.mode == JobMode::Mmo {
+        let title: AnyElement = if self.job.mode == JobMode::Mmo {
             section_title(t!("job.mmo.tier_title")).into_any_element()
         } else {
             crate::theme::with_hint(
@@ -49,7 +49,7 @@ impl JobView {
 
     pub(super) fn render_auto(&self, cx: &mut Context<Self>) -> AnyElement {
         let busy = self.is_busy();
-        let tier = self.options.tier;
+        let tier = self.job.options.tier;
         let tiers = ButtonGroup::new("sep-tier")
             .small()
             .w_full()
@@ -72,14 +72,14 @@ impl JobView {
     }
 
     pub(super) fn render_manual(&self, cx: &mut Context<Self>) -> AnyElement {
-        let midi_tab = self.mode == JobMode::Separate;
-        let steps: &[SepStep] = if self.source_kind == SourceKind::Song {
-            if self.options.effective_main_midi() {
+        let midi_tab = self.job.mode == JobMode::Separate;
+        let steps: &[SepStep] = if self.job.source_kind == SourceKind::Song {
+            if self.job.options.effective_main_midi() {
                 &[SepStep::Dereverb]
             } else {
                 &[]
             }
-        } else if midi_tab && self.options.effective_main_midi() {
+        } else if midi_tab && self.job.options.effective_main_midi() {
             &SepStep::ALL
         } else {
             &[SepStep::Vocals, SepStep::Karaoke]
@@ -93,7 +93,7 @@ impl JobView {
             .gap_3()
             .child(self.render_presets(cx))
             .child(v_flex().children(rows))
-            .when(midi_tab && self.options.effective_main_midi(), |el| {
+            .when(midi_tab && self.job.options.effective_main_midi(), |el| {
                 el.child(self.render_transcription(cx))
             })
             .into_any_element()
@@ -101,9 +101,9 @@ impl JobView {
 
     pub(super) fn render_presets(&self, cx: &mut Context<Self>) -> AnyElement {
         let busy = self.is_busy();
-        let has_preset = self.options.current_preset().is_some();
-        let modified = self.options.preset_modified();
-        let no_presets = self.options.presets.is_empty();
+        let has_preset = self.job.options.current_preset().is_some();
+        let modified = self.job.options.preset_modified();
+        let no_presets = self.job.options.presets.is_empty();
         v_flex()
             .gap_1()
             .child(
@@ -160,7 +160,7 @@ impl JobView {
                                 .label(t!("job.preset.delete"))
                                 .disabled(busy)
                                 .on_click(cx.listener(|this, _, window, cx| {
-                                    if let Some(name) = this.options.preset.clone() {
+                                    if let Some(name) = this.job.options.preset.clone() {
                                         this.update_options(cx, |o| o.delete_preset(&name));
                                         this.sync_preset_select(window, cx);
                                     }
@@ -179,9 +179,9 @@ impl JobView {
     ) -> AnyElement {
         let busy = self.is_busy();
         let key = step.as_str();
-        let enabled = step != SepStep::Dereverb || self.options.manual.dereverb;
+        let enabled = step != SepStep::Dereverb || self.job.options.manual.dereverb;
         let catalog = &self.engine.catalog;
-        let id = self.options.sep_model(catalog, step).map(str::to_owned);
+        let id = self.job.options.sep_model(catalog, step).map(str::to_owned);
         let info = id.as_deref().and_then(|id| catalog.separators.get(id));
         let toggle = (step == SepStep::Dereverb).then(|| {
             Switch::new("dereverb-on")
@@ -315,11 +315,12 @@ impl JobView {
         cx: &mut Context<Self>,
     ) {
         let current = self
+            .job
             .options
             .sep_model(&self.engine.catalog, step)
             .map(str::to_owned);
         let engine = self.engine.clone();
-        let (missing, known) = (self.missing.clone(), self.known_sizes.clone());
+        let (missing, known) = (self.job.missing.clone(), self.job.known_sizes.clone());
         let picker =
             cx.new(|cx| ModelPicker::new(engine, step, current, missing, known, window, cx));
         self._picker = Some(cx.subscribe_in(
@@ -355,7 +356,7 @@ impl JobView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let initial = self.options.preset.clone().unwrap_or_default();
+        let initial = self.job.options.preset.clone().unwrap_or_default();
         let input = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder(t!("job.preset.name_placeholder").into_owned())
@@ -373,12 +374,12 @@ impl JobView {
                 if let Some(view) = view.upgrade() {
                     view.update(cx, |this, cx| {
                         if kind == PresetDialog::Rename
-                            && this.options.presets.iter().any(|p| p.name == name)
-                            && this.options.preset.as_deref() != Some(name.as_str())
+                            && this.job.options.presets.iter().any(|p| p.name == name)
+                            && this.job.options.preset.as_deref() != Some(name.as_str())
                         {
                             return;
                         }
-                        let from = this.options.preset.clone();
+                        let from = this.job.options.preset.clone();
                         this.update_options(cx, |o| match (kind, from) {
                             (PresetDialog::Rename, Some(from)) => o.rename_preset(&from, &name),
                             _ => o.save_preset(&name),
@@ -443,7 +444,7 @@ impl JobView {
 
     pub(super) fn render_transcription(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let busy = self.is_busy();
-        let game = self.options.manual.game;
+        let game = self.job.options.manual.game;
         let size: GameSize = game.into();
         let state = self.models_state(
             self.engine

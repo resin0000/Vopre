@@ -4,8 +4,11 @@ use super::*;
 
 impl JobView {
     pub(super) fn render_job_models(&self, cx: &mut Context<Self>) -> AnyElement {
-        let models = self.job_models(cx);
-        let (_, bytes, unknown) = self.required_missing(cx);
+        let catalog = &self.engine.catalog;
+        let models = self.job.job_models(catalog, &self.form(cx));
+        let MissingModels { bytes, unknown, .. } = self
+            .job
+            .missing_among(catalog, models.iter().map(|(id, _)| id));
         let state = self.models_state(models.iter().map(|(id, _)| id));
         let all_installed = matches!(state, ModelState::Installed);
         let summary: SharedString = match state {
@@ -21,7 +24,7 @@ impl JobView {
             .iter()
             .map(|(id, role)| ModelRow {
                 name: self.engine.catalog.display_name(id).to_string().into(),
-                role: Some(role.label()),
+                role: Some(role_label(*role)),
                 state: self.model_state(id),
             })
             .collect();

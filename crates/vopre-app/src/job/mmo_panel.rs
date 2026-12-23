@@ -6,11 +6,11 @@ use super::*;
 impl JobView {
     pub(super) fn render_mmo_panel(&self, cx: &mut Context<Self>) -> AnyElement {
         // A processed song reuses its stems, so there is nothing to separate.
-        let separation = (self.source_kind != SourceKind::Song)
+        let separation = (self.job.source_kind != SourceKind::Song)
             .then(|| self.render_separation(cx).into_any_element());
         let theme = cx.theme();
         let busy = self.is_busy();
-        let o = &self.options;
+        let o = &self.job.options;
         let muted = crate::theme::secondary_text(cx);
         let gain_text: SharedString = if o.mmo_backing_gain_db.abs() < 0.05 {
             "0 dB".into()

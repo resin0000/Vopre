@@ -1,7 +1,6 @@
 //! The main workspace: choose a source and options on the left, follow the job and see the
 //! result on the right.
 
-use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -30,18 +29,20 @@ use gpui_kit::component::{Disableable as _, StyledExt as _, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rust_i18n::t;
-use vopre_env::CancelToken;
-use vopre_protocol::{
-    DeviceStatus, Empty, GameSize, JobMode, JobProgress, JobResult, JobRun, JobRunParams, Language,
-    LyricLanguage, LyricSettings, MidiSettings, MmoFormat, ModelsMissing, QuantizeGrid,
-    QuantizeMode, SepMode, SepStep, Song, SongsList, Source, Stage, error_code,
+use vopre_core::job::{
+    Cancel, JobError, JobForm, JobModel, MissingModels, ModelRole, Run, SourceError, SourceKind,
+    StartBlocker, format_bpm, parse_bpm,
 };
-use vopre_sidecar::RequestId;
+use vopre_core::job_steps::{JobSteps, StepState};
+use vopre_protocol::{
+    DeviceInfo, DeviceStatus, Empty, GameSize, JobMode, JobProgress, JobResult, JobRun,
+    JobRunParams, Language, LyricLanguage, MmoFormat, QuantizeGrid, QuantizeMode, SepStep, Song,
+    SongsList, Stage,
+};
 
 use crate::activity::Activity;
 use crate::download_progress::DownloadProgress;
 use crate::engine::{self, Engine};
-use crate::job_steps::{JobSteps, PlanSpec, StepState};
 use crate::model_list::{ModelList, ModelRow, ModelState, ModelStatus};
 use crate::model_picker::{ModelPicker, PickerEvent};
 use crate::player::{PlayerEvent, PlayerView};
@@ -50,31 +51,16 @@ use crate::settings::{
     MAX_MMO_GAIN_DB, MAX_QUANTIZE, MIN_GPU_LIMIT_PCT, MIN_MMO_GAIN_DB, SepMethod, Tier,
 };
 use crate::sound;
-use crate::stage_text::{self, MessageRotator};
+use crate::stage_text;
 use crate::{
     CancelJob, NextTrack, PreviousTrack, SeekBack, SeekForward, StartJob, TogglePlayback, units,
     work,
 };
 
-/// Seconds a rotating message stays before the next one.
-const MESSAGE_SECONDS: u64 = 4;
-const AUDIO_EXTENSIONS: [&str; 3] = ["wav", "flac", "mp3"];
-
 pub enum JobEvent {
     OptionsChanged(Box<JobOptions>),
     ComputeChanged { use_gpu: bool, gpu_limit_pct: u32 },
     SongDeleted,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SourceKind {
-    File,
-    Url,
-    Song,
-}
-
-impl SourceKind {
-    const ALL: [Self; 3] = [Self::File, Self::Url, Self::Song];
 }
 
 /// What the preset name dialog does.
@@ -84,38 +70,49 @@ enum PresetDialog {
     Rename,
 }
 
-/// What a job uses a model for, shown in "Models for this job" and "Models this uses".
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ModelRole {
-    Step(SepStep),
-    Transcription,
-    HarmonyTranscription,
-    BeatDetection,
-    SepLists,
-    LyricAlign,
-    LyricAsr,
-    LyricG2p,
-    Shared,
+/// What a job uses a model for, as "Models for this job" and Settings call it.
+pub fn role_label(role: ModelRole) -> SharedString {
+    match role {
+        ModelRole::Step(SepStep::Vocals) => t!("job.models.role.vocals"),
+        ModelRole::Step(SepStep::Karaoke) => t!("job.models.role.karaoke"),
+        ModelRole::Step(SepStep::Dereverb) => t!("job.models.role.dereverb"),
+        ModelRole::Transcription => t!("job.models.role.transcription"),
+        ModelRole::HarmonyTranscription => t!("job.models.role.harmony"),
+        ModelRole::BeatDetection => t!("job.models.role.beat"),
+        ModelRole::SepLists => t!("job.models.role.lists"),
+        ModelRole::LyricAlign => t!("job.models.role.lyric_align"),
+        ModelRole::LyricAsr => t!("job.models.role.lyric_asr"),
+        ModelRole::LyricG2p => t!("job.models.role.lyric_g2p"),
+        ModelRole::Shared => t!("job.models.role.shared"),
+    }
+    .into_owned()
+    .into()
 }
 
-impl ModelRole {
-    fn label(self) -> SharedString {
-        match self {
-            Self::Step(SepStep::Vocals) => t!("job.models.role.vocals"),
-            Self::Step(SepStep::Karaoke) => t!("job.models.role.karaoke"),
-            Self::Step(SepStep::Dereverb) => t!("job.models.role.dereverb"),
-            Self::Transcription => t!("job.models.role.transcription"),
-            Self::HarmonyTranscription => t!("job.models.role.harmony"),
-            Self::BeatDetection => t!("job.models.role.beat"),
-            Self::SepLists => t!("job.models.role.lists"),
-            Self::LyricAlign => t!("job.models.role.lyric_align"),
-            Self::LyricAsr => t!("job.models.role.lyric_asr"),
-            Self::LyricG2p => t!("job.models.role.lyric_g2p"),
-            Self::Shared => t!("job.models.role.shared"),
-        }
-        .into_owned()
-        .into()
+fn source_error_text(err: SourceError) -> SharedString {
+    match err {
+        SourceError::NeedFile => t!("job.source.need_file"),
+        SourceError::FileGone => t!("job.source.file_gone"),
+        SourceError::NeedUrl => t!("job.source.need_url"),
+        SourceError::BadUrl => t!("job.source.bad_url"),
+        SourceError::NeedSong => t!("job.source.need_song"),
+        SourceError::InstBadUrl => t!("job.source.inst_bad_url"),
+        SourceError::Unsupported => t!("job.source.unsupported"),
     }
+    .into_owned()
+    .into()
+}
+
+fn job_error_text(err: &JobError) -> SharedString {
+    match err {
+        JobError::Download { .. } => t!("job.download_failed"),
+        JobError::ModelsMissing => t!("job.models_missing"),
+        JobError::Busy => t!("job.busy"),
+        JobError::EngineExited => t!("job.engine_exited"),
+        JobError::Engine { message, .. } => return message.clone().into(),
+    }
+    .into_owned()
+    .into()
 }
 
 /// A step's title, worded like the model library's step filter.
@@ -135,61 +132,10 @@ enum Songs {
     Failed(SharedString),
 }
 
-enum Run {
-    Idle,
-    Downloading {
-        ids: Vec<String>,
-        what: SharedString,
-        done: u64,
-        total: u64,
-        cancel: CancelToken,
-    },
-    Running {
-        id: RequestId,
-        stage: Option<Stage>,
-        fraction: f64,
-        steps: JobSteps,
-        started: Instant,
-        cancelling: bool,
-    },
-    Done {
-        result: Box<JobResult>,
-        elapsed: Duration,
-    },
-    Cancelled {
-        after: Option<Stage>,
-        /// Stopped while downloading models, before processing.
-        download: bool,
-    },
-    Failed {
-        message: SharedString,
-        detail: Option<SharedString>,
-    },
-}
-
-/// Is this a URL we can hand to the downloader?
-pub fn is_web_link(text: &str) -> bool {
-    let text = text.trim();
-    (text.starts_with("https://") || text.starts_with("http://")) && text.len() > "https://".len()
-}
-
-pub fn is_supported_audio(path: &std::path::Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| AUDIO_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
-}
-
 pub struct JobView {
     engine: Arc<Engine>,
-    mode: JobMode,
-    options: JobOptions,
-    use_gpu: bool,
-    gpu_limit_pct: u32,
-    source_kind: SourceKind,
-    file: Option<PathBuf>,
-    inst_file: Option<PathBuf>,
-    /// One-off output base folder chosen for this job; overrides `options.output_dir`.
-    output_dir_override: Option<PathBuf>,
+    /// The options, the source and the run; the widgets below only hold what the user typed.
+    job: JobModel,
     url: Entity<InputState>,
     /// The official instrumental as a YouTube link (used when no `inst_file` is picked).
     inst_url: Entity<InputState>,
@@ -203,24 +149,17 @@ pub struct JobView {
     gpu_limit: Entity<SliderState>,
     /// Shown under the source when Start was pressed without a usable one.
     source_error: Option<SharedString>,
-    /// Model ids not downloaded yet (checked on start and after each download).
-    missing: HashSet<String>,
-    /// Exact download sizes where known without the network (`vopre_env::known_sizes`).
-    known_sizes: BTreeMap<String, u64>,
     /// The saved presets of the manual mode.
     preset_select: Entity<SelectState<Vec<SharedString>>>,
     /// The open model picker's events.
     _picker: Option<Subscription>,
     activity: Entity<Activity>,
     models_revision: u64,
-    run: Run,
+    /// Why the last run failed, in the language it failed in.
+    failure: SharedString,
     /// Plays the finished song; only there with `Run::Done`.
     player: Option<Entity<PlayerView>>,
     _player_events: Option<Subscription>,
-    /// The finished song is being deleted.
-    deleting: bool,
-    rotator: MessageRotator,
-    ticks: u64,
     show_detail: bool,
     /// "Vocal to MIDI" detail drawer is expanded.
     show_midi_drawer: bool,
@@ -239,7 +178,7 @@ impl EventEmitter<JobEvent> for JobView {}
 
 impl Drop for JobView {
     fn drop(&mut self) {
-        if let Run::Downloading { cancel, .. } = &self.run {
+        if let Run::Downloading { cancel, .. } = self.job.run() {
             cancel.cancel();
         }
     }
@@ -255,14 +194,6 @@ mod sep_panel;
 mod sidebar;
 mod source_panel;
 mod status;
-
-fn format_bpm(bpm: f64) -> String {
-    if bpm.fract() == 0.0 {
-        format!("{bpm:.0}")
-    } else {
-        format!("{bpm}")
-    }
-}
 
 // ---------------------------------------------------------------------------------------
 // Rendering
@@ -328,29 +259,5 @@ impl Render for JobView {
                             .child(div().size_full().p_6().max_w(rems(52.)).child(status)),
                     ),
             )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{format_bpm, is_supported_audio, is_web_link};
-
-    #[test]
-    fn links_and_audio_files() {
-        assert!(is_web_link("https://youtu.be/abc"));
-        assert!(is_web_link("  http://example.com/x "));
-        assert!(!is_web_link("youtube.com/watch?v=1"));
-        assert!(!is_web_link("https://"));
-        assert!(is_supported_audio(std::path::Path::new("C:/a/b.FLAC")));
-        assert!(is_supported_audio(std::path::Path::new("song.mp3")));
-        assert!(!is_supported_audio(std::path::Path::new("song.ogg")));
-        assert!(!is_supported_audio(std::path::Path::new("song")));
-    }
-
-    #[test]
-    fn bpm_text() {
-        assert_eq!(format_bpm(0.0), "0");
-        assert_eq!(format_bpm(128.0), "128");
-        assert_eq!(format_bpm(127.5), "127.5");
     }
 }

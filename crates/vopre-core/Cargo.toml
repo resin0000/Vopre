@@ -1,0 +1,19 @@
+[package]
+name = "vopre-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Vopre's app logic without any UI: settings, engine, job, model library, setup"
+
+[dependencies]
+flume = "0.12.0"
+log = "0.4.35"
+serde = { version = "1.0.230", features = ["derive"] }
+toml = "0.9"
+vopre-env = { version = "1.0.0", path = "../vopre-env" }
+vopre-protocol = { version = "1.0.0", path = "../vopre-protocol" }
+vopre-sidecar = { version = "1.0.0", path = "../vopre-sidecar" }
+
+[dev-dependencies]
+serde_json = "1.0.157"

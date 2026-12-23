@@ -7,15 +7,15 @@ impl JobView {
     pub(super) fn render_start(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let busy = self.is_busy();
         let blocker = if busy { None } else { self.start_blocker(cx) };
-        let label = match self.mode {
+        let label = match self.job.mode {
             JobMode::Mmo => t!("job.mmo.start"),
-            JobMode::Separate if self.source_kind == SourceKind::Song => t!("job.start_redo"),
+            JobMode::Separate if self.job.source_kind == SourceKind::Song => t!("job.start_redo"),
             JobMode::Separate => t!("job.start"),
         };
         // Project files also work without MIDI (just the three stems), so the box stays.
-        let export_box = (self.mode == JobMode::Separate).then(|| self.render_export_box(cx));
+        let export_box = (self.job.mode == JobMode::Separate).then(|| self.render_export_box(cx));
         let storage_box =
-            (self.source_kind != SourceKind::Song).then(|| self.render_storage_box(cx));
+            (self.job.source_kind != SourceKind::Song).then(|| self.render_storage_box(cx));
         let job_models = self.render_job_models(cx);
         let theme = cx.theme();
         v_flex()
@@ -87,21 +87,21 @@ impl JobView {
                             .p_4()
                             .gap_4()
                             .child(self.render_source(cx))
-                            .when(self.mode == JobMode::Separate, |el| {
-                                el.when(self.source_kind != SourceKind::Song, |el| {
+                            .when(self.job.mode == JobMode::Separate, |el| {
+                                el.when(self.job.source_kind != SourceKind::Song, |el| {
                                     el.child(self.render_separation(cx))
                                 })
                                 .when(
-                                    self.source_kind == SourceKind::Song
-                                        && self.options.is_manual()
-                                        && self.options.effective_main_midi(),
+                                    self.job.source_kind == SourceKind::Song
+                                        && self.job.options.is_manual()
+                                        && self.job.options.effective_main_midi(),
                                     |el| el.child(self.render_manual(cx)),
                                 )
                                 .child(self.render_bpm_card(cx))
                                 .child(self.render_midi_card(cx))
                                 .child(self.render_lyric_card(cx))
                             })
-                            .when(self.mode == JobMode::Mmo, |el| {
+                            .when(self.job.mode == JobMode::Mmo, |el| {
                                 el.child(self.render_mmo_panel(cx))
                             }),
                     ),

@@ -22,8 +22,9 @@ use gpui_kit::component::{Disableable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rust_i18n::t;
-use vopre_env::{CancelToken, DataDir, Progress as EnvProgress, Ready, SourceMode, Variant};
-use vopre_protocol::{Language, SepMode};
+use vopre_core::setup::{self, FailedAt, Phase, SetupModel, tier_index, tier_missing, tier_needs};
+use vopre_env::{DataDir, Progress as EnvProgress, Ready, SourceMode};
+use vopre_protocol::Language;
 
 use crate::settings::Tier;
 use vopre_sidecar::Event;
@@ -32,34 +33,6 @@ use crate::download_progress::DownloadProgress;
 use crate::engine::{self, Engine};
 use crate::model_list::{ModelList, ModelRow, ModelState};
 use crate::{Confirm, units, work};
-
-const MAX_LOG_LINES: usize = 400;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum FailedAt {
-    Environment,
-    Engine,
-    Models,
-}
-
-enum Phase {
-    Environment,
-    Starting,
-    /// Pick a tier; the models each one still needs, in `Tier::ALL` order.
-    NeedModels {
-        needs: [Vec<String>; 3],
-    },
-    Downloading {
-        ids: Vec<String>,
-    },
-    Failed {
-        at: FailedAt,
-        message: SharedString,
-    },
-    Cancelled {
-        at: FailedAt,
-    },
-}
 
 pub enum SetupEvent {
     Ready {
@@ -75,18 +48,8 @@ pub struct SetupView {
     data_root: PathBuf,
     source: SourceMode,
     language: Language,
-    /// The tier picked on the models step (the saved one to start with).
-    tier: Tier,
-    /// Nothing picked the tier yet: choose it by the device once the engine reports it.
-    tier_pending: bool,
-    cpu_only: bool,
-    phase: Phase,
-    /// The step vopre-env is on (its own words, shown as detail).
-    step: Option<SharedString>,
-    download: Option<(SharedString, u64, u64)>,
-    log: Vec<SharedString>,
+    setup: SetupModel,
     show_log: bool,
-    cancel: CancelToken,
     engine: Option<(Arc<Engine>, flume::Receiver<Event>)>,
     focus: FocusHandle,
     _task: Option<Task<()>>,
@@ -96,7 +59,7 @@ impl EventEmitter<SetupEvent> for SetupView {}
 
 impl Drop for SetupView {
     fn drop(&mut self) {
-        self.cancel.cancel();
+        self.setup.cancel.cancel();
     }
 }
 
@@ -116,15 +79,8 @@ impl SetupView {
             data_root,
             source,
             language,
-            tier,
-            tier_pending,
-            cpu_only: false,
-            phase: Phase::Environment,
-            step: None,
-            download: None,
-            log: Vec::new(),
+            setup: SetupModel::new(tier, tier_pending),
             show_log: false,
-            cancel: CancelToken::new(),
             engine: None,
             focus,
             _task: None,
@@ -138,66 +94,23 @@ impl SetupView {
         self.language = language;
     }
 
-    fn push_log(&mut self, line: String) {
-        self.log.push(line.into());
-        if self.log.len() > MAX_LOG_LINES {
-            let extra = self.log.len() - MAX_LOG_LINES;
-            self.log.drain(..extra);
-        }
-    }
-
     fn on_env_progress(&mut self, batch: Vec<EnvProgress>, cx: &mut Context<Self>) {
-        for p in batch {
-            match p {
-                EnvProgress::Step(step) => {
-                    self.push_log(format!("» {step}"));
-                    self.step = Some(step.into());
-                    self.download = None;
-                }
-                EnvProgress::Download { what, done, total } => {
-                    self.download = Some((what.into(), done, total));
-                }
-                EnvProgress::Log(line) => self.push_log(line),
-            }
-        }
+        self.setup.on_progress(batch);
         cx.notify();
     }
 
     fn start_environment(&mut self, cx: &mut Context<Self>) {
-        self.phase = Phase::Environment;
-        self.step = None;
-        self.download = None;
-        self.cancel = CancelToken::new();
+        let cancel = self.setup.begin_environment();
         let root = self.data_root.clone();
         let source = self.source.clone();
-        let cancel = self.cancel.clone();
         self._task = Some(work::run_with_progress(
             cx,
-            move |report| -> Result<Ready, vopre_env::Error> {
-                let data = DataDir::open(&root)?;
-                let (variant, reason) = Variant::detect();
-                report(EnvProgress::Log(format!(
-                    "compute build: {} ({reason})",
-                    variant.extra()
-                )));
-                vopre_env::ensure_ready(&data, &source, variant, &cancel, report)
-            },
+            move |report| setup::prepare_environment(&root, &source, &cancel, report),
             Self::on_env_progress,
             |this, result, cx| {
                 match result {
                     Ok(ready) => this.start_engine(ready, cx),
-                    Err(vopre_env::Error::Cancelled) => {
-                        this.phase = Phase::Cancelled {
-                            at: FailedAt::Environment,
-                        }
-                    }
-                    Err(err) => {
-                        this.push_log(err.to_string());
-                        this.phase = Phase::Failed {
-                            at: FailedAt::Environment,
-                            message: err.to_string().into(),
-                        };
-                    }
+                    Err(err) => this.setup.environment_failed(&err),
                 }
                 cx.notify();
             },
@@ -206,8 +119,7 @@ impl SetupView {
     }
 
     fn start_engine(&mut self, ready: Ready, cx: &mut Context<Self>) {
-        self.phase = Phase::Starting;
-        self.download = None;
+        self.setup.begin_engine();
         let language = self.language;
         self._task = Some(work::run_with_progress(
             cx,
@@ -217,26 +129,17 @@ impl SetupView {
                 match result {
                     Ok((engine, events)) => {
                         let engine = Arc::new(engine);
-                        this.cpu_only = !engine.info.device.use_gpu;
-                        if std::mem::take(&mut this.tier_pending) {
-                            if this.cpu_only {
-                                this.tier = Tier::Fast;
-                            }
-                            cx.emit(SetupEvent::TierChosen(this.tier));
+                        if let Some(tier) = this.setup.on_device(engine.info.device.use_gpu) {
+                            cx.emit(SetupEvent::TierChosen(tier));
                         }
-                        let needs = Tier::ALL.map(|t| tier_missing(&engine, t));
-                        if needs[tier_index(this.tier)].is_empty() {
+                        if this.setup.engine_started(tier_needs(&engine)) {
                             cx.emit(SetupEvent::Ready { engine, events });
                         } else {
                             this.engine = Some((engine, events));
-                            this.phase = Phase::NeedModels { needs };
                         }
                     }
                     Err(err) => {
                         let mut message = err.to_string();
-                        if let Some(tb) = err.traceback() {
-                            this.push_log(tb.to_string());
-                        }
                         message.push_str(&format!(
                             "\n{}",
                             t!(
@@ -246,10 +149,7 @@ impl SetupView {
                                     .unwrap_or_default()
                             )
                         ));
-                        this.phase = Phase::Failed {
-                            at: FailedAt::Engine,
-                            message: message.into(),
-                        };
+                        this.setup.engine_failed(message, err.traceback());
                     }
                 }
                 cx.notify();
@@ -263,8 +163,8 @@ impl SetupView {
         let Some((engine, _)) = &self.engine else {
             return;
         };
-        let ids = tier_missing(engine, self.tier);
-        cx.emit(SetupEvent::TierChosen(self.tier));
+        let ids = tier_missing(engine, self.setup.tier);
+        cx.emit(SetupEvent::TierChosen(self.setup.tier));
         if ids.is_empty() {
             self.finish(cx);
         } else {
@@ -272,39 +172,22 @@ impl SetupView {
         }
     }
 
-    fn back_to_tiers(&mut self) {
-        if let Some((engine, _)) = &self.engine {
-            let needs = Tier::ALL.map(|t| tier_missing(engine, t));
-            self.phase = Phase::NeedModels { needs };
-        }
-    }
-
     fn download_models(&mut self, ids: Vec<String>, cx: &mut Context<Self>) {
         let Some((engine, _)) = &self.engine else {
             return;
         };
-        self.phase = Phase::Downloading { ids: ids.clone() };
-        self.download = None;
-        self.cancel = CancelToken::new();
+        let cancel = self.setup.begin_download(ids.clone());
+        let engine = engine.clone();
         let data = engine.data().clone();
         let catalog = engine.catalog.clone();
-        let cancel = self.cancel.clone();
-        let download_ids = ids.clone();
         self._task = Some(work::run_with_progress(
             cx,
-            move |report| Engine::download(&data, &catalog, &download_ids, &cancel, report),
+            move |report| Engine::download(&data, &catalog, &ids, &cancel, report),
             Self::on_env_progress,
             move |this, result, cx| {
                 match result {
                     Ok(()) => this.finish(cx),
-                    Err(vopre_env::Error::Cancelled) => this.back_to_tiers(),
-                    Err(err) => {
-                        this.push_log(err.to_string());
-                        this.phase = Phase::Failed {
-                            at: FailedAt::Models,
-                            message: err.to_string().into(),
-                        };
-                    }
+                    Err(err) => this.setup.download_failed(&err, || tier_needs(&engine)),
                 }
                 cx.notify();
             },
@@ -320,9 +203,8 @@ impl SetupView {
     }
 
     fn retry(&mut self, cx: &mut Context<Self>) {
-        let at = match &self.phase {
-            Phase::Failed { at, .. } | Phase::Cancelled { at } => *at,
-            _ => return,
+        let Some(at) = self.setup.stopped_at() else {
+            return;
         };
         match (at, &self.engine) {
             (FailedAt::Models, Some(_)) => self.download_tier(cx),
@@ -334,12 +216,12 @@ impl SetupView {
     }
 
     fn cancel(&mut self, cx: &mut Context<Self>) {
-        self.cancel.cancel();
+        self.setup.cancel.cancel();
         cx.notify();
     }
 
     fn on_confirm(&mut self, _: &Confirm, _: &mut Window, cx: &mut Context<Self>) {
-        match &self.phase {
+        match &self.setup.phase {
             Phase::NeedModels { .. } => self.download_tier(cx),
             Phase::Failed { .. } | Phase::Cancelled { .. } => self.retry(cx),
             _ => {}
@@ -351,8 +233,8 @@ impl SetupView {
         // Body text under each title: the secondary level, not the faint hint grey.
         let (muted, radius, border) =
             (crate::theme::secondary_text(cx), theme.radius, theme.border);
-        let cancelling = self.cancel.is_cancelled();
-        match &self.phase {
+        let cancelling = self.setup.cancel.is_cancelled();
+        match &self.setup.phase {
             Phase::Environment => v_flex()
                 .gap_3()
                 .child(
@@ -387,7 +269,7 @@ impl SetupView {
                 .child(Label::new(t!("setup.starting.body")).text_color(muted))
                 .into_any_element(),
             Phase::NeedModels { needs } => {
-                let ids = &needs[tier_index(self.tier)];
+                let ids = &needs[tier_index(self.setup.tier)];
                 let size_mb = self.engine.as_ref().map_or(0, |(e, _)| e.size_mb(ids));
                 let cards: Vec<_> = Tier::ALL
                     .iter()
@@ -489,14 +371,6 @@ impl SetupView {
         }
     }
 
-    fn recommended_tier(&self) -> Tier {
-        if self.cpu_only {
-            Tier::Fast
-        } else {
-            Tier::Balanced
-        }
-    }
-
     /// One tier to pick: name, a hardware suggestion and what it still needs to download.
     fn render_tier_card(
         &self,
@@ -505,7 +379,7 @@ impl SetupView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme();
-        let selected = tier == self.tier;
+        let selected = tier == self.setup.tier;
         let (name, hw) = match tier {
             Tier::Fast => (t!("job.tier.fast"), t!("setup.tier.fast_hw")),
             Tier::Balanced => (t!("job.tier.balanced"), t!("setup.tier.balanced_hw")),
@@ -544,7 +418,7 @@ impl SetupView {
                     .gap_2()
                     .items_center()
                     .child(Label::new(name).font_semibold())
-                    .when(tier == self.recommended_tier(), |el| {
+                    .when(tier == self.setup.recommended_tier(), |el| {
                         el.child(Tag::secondary().child(t!("setup.models.recommended")))
                     }),
             )
@@ -555,7 +429,7 @@ impl SetupView {
                     .text_color(theme.muted_foreground),
             )
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.tier = tier;
+                this.setup.tier = tier;
                 cx.notify();
             }))
             .into_any_element()
@@ -585,10 +459,10 @@ impl SetupView {
     fn render_activity(&self, id: &'static str) -> impl IntoElement {
         v_flex()
             .gap_2()
-            .when_some(self.step.clone(), |el, step| {
+            .when_some(self.setup.step.clone(), |el, step| {
                 el.child(Label::new(step).text_sm())
             })
-            .child(match &self.download {
+            .child(match &self.setup.download {
                 Some((what, done, total)) => {
                     DownloadProgress::new(id, what.clone(), *done, *total).into_any_element()
                 }
@@ -666,7 +540,7 @@ impl SetupView {
                         .font_family(theme.mono_font_family.clone())
                         .text_xs()
                         .overflow_y_scrollbar()
-                        .when(self.log.is_empty(), |el| {
+                        .when(self.setup.log.is_empty(), |el| {
                             el.child(
                                 Label::new(t!("setup.log_empty"))
                                     .text_color(theme.muted_foreground),
@@ -675,7 +549,7 @@ impl SetupView {
                         // A plain div per line, keyed by index: `Label`s with identical text get
                         // the same a11y node id, which panics in debug builds.
                         .children(
-                            self.log.iter().enumerate().map(|(i, line)| {
+                            self.setup.log.iter().enumerate().map(|(i, line)| {
                                 div().id(("setup-log-line", i)).child(line.clone())
                             }),
                         ),
@@ -714,14 +588,4 @@ impl Render for SetupView {
                     .child(self.render_log(cx)),
             )
     }
-}
-
-/// The separation models a tier needs that aren't on disk yet.
-/// MIDI and de-reverb models download on demand when the user first enables MIDI.
-fn tier_missing(engine: &Engine, tier: Tier) -> Vec<String> {
-    engine.missing_for_separation(SepMode::from(tier))
-}
-
-fn tier_index(tier: Tier) -> usize {
-    Tier::ALL.iter().position(|&t| t == tier).unwrap_or(1)
 }

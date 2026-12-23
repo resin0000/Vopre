@@ -11,9 +11,9 @@ impl JobView {
         let status = self.engine.info.device.status;
         let has_gpu = status.has_gpu();
         let has_cuda = matches!(status, DeviceStatus::Cuda);
-        let active_gpu = has_gpu && self.use_gpu;
+        let active_gpu = has_gpu && self.job.use_gpu;
         let status_text: SharedString = if active_gpu {
-            engine::device_text(&self.engine.info.device).into()
+            device_text(&self.engine.info.device).into()
         } else {
             t!("job.compute.cpu_active").into_owned().into()
         };
@@ -22,7 +22,7 @@ impl JobView {
         } else {
             theme.muted_foreground
         };
-        let limit_text: SharedString = format!("{}%", self.gpu_limit_pct).into();
+        let limit_text: SharedString = format!("{}%", self.job.gpu_limit_pct).into();
 
         v_flex()
             .w_full()
@@ -74,16 +74,16 @@ impl JobView {
                                 .child(segment(
                                     "compute-gpu",
                                     t!("job.compute.gpu"),
-                                    self.use_gpu && has_gpu,
+                                    self.job.use_gpu && has_gpu,
                                 ))
                                 .child(segment(
                                     "compute-cpu",
                                     t!("job.compute.cpu"),
-                                    !self.use_gpu || !has_gpu,
+                                    !self.job.use_gpu || !has_gpu,
                                 ))
                                 .on_click(cx.listener(|this, picked: &Vec<usize>, _, cx| {
                                     let want_gpu = picked.first().copied() != Some(1);
-                                    this.set_compute(want_gpu, this.gpu_limit_pct, cx);
+                                    this.set_compute(want_gpu, this.job.gpu_limit_pct, cx);
                                 })),
                         ),
                     ),
@@ -111,5 +111,24 @@ impl JobView {
                 )
             })
             .into_any_element()
+    }
+}
+
+/// One line about the compute device.
+fn device_text(device: &DeviceInfo) -> String {
+    match device.status {
+        DeviceStatus::Cuda => t!(
+            "device.cuda",
+            name = device.gpu_name.as_deref().unwrap_or("NVIDIA")
+        )
+        .into_owned(),
+        DeviceStatus::Mps => t!(
+            "device.mps",
+            name = device.gpu_name.as_deref().unwrap_or("Apple GPU")
+        )
+        .into_owned(),
+        DeviceStatus::CpuBuild => t!("device.cpu_build").into_owned(),
+        DeviceStatus::NoGpu => t!("device.no_gpu").into_owned(),
+        DeviceStatus::Unknown => t!("device.unknown").into_owned(),
     }
 }

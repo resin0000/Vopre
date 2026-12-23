@@ -7712,6 +7712,7 @@ dependencies = [
  "serde_yaml",
  "sys-locale",
  "toml 0.9.12+spec-1.1.0",
+ "vopre-core",
  "vopre-env",
  "vopre-protocol",
  "vopre-sidecar",
@@ -7729,6 +7730,20 @@ dependencies = [
  "env_logger",
  "flume",
  "log",
+ "vopre-env",
+ "vopre-protocol",
+ "vopre-sidecar",
+]
+
+[[package]]
+name = "vopre-core"
+version = "1.0.2"
+dependencies = [
+ "flume",
+ "log",
+ "serde",
+ "serde_json",
+ "toml 0.9.12+spec-1.1.0",
  "vopre-env",
  "vopre-protocol",
  "vopre-sidecar",

@@ -3,7 +3,6 @@
 //! delete. Reached from the header of the job screen; the shell keeps this view alive while
 //! the user goes back to the job screen, so a download can keep running.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -27,65 +26,18 @@ use gpui_kit::component::{Disableable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rust_i18n::t;
-use vopre_env::{CancelToken, Progress as EnvProgress};
+use vopre_core::library::{self, DownloadEvent, DownloadOutcome, Library, SortBy};
+use vopre_env::CancelToken;
 use vopre_protocol::{SepMode, SepStep};
 
 use crate::activity::Activity;
 use crate::download_progress::DownloadProgress;
 use crate::engine::Engine;
-use crate::model_query::{
-    ByteTally, Filter, Size, StepFilter, list_order, overall_fraction, selection_total, vocals_sdr,
-};
+use crate::model_query::{Filter, Size, StepFilter, overall_fraction, selection_total};
 use crate::{GoBack, units, work};
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum SortBy {
-    Name,
-    Arch,
-    Stems,
-    Sdr,
-    Size,
-    Status,
-}
-
-impl SortBy {
-    fn default_descending(self) -> bool {
-        matches!(self, Self::Sdr)
-    }
-}
 
 pub enum ModelsEvent {
     Back,
-}
-
-/// One model as the list shows it; built once from the catalog.
-struct Row {
-    id: SharedString,
-    name: SharedString,
-    arch: SharedString,
-    stems: SharedString,
-    sdr: Option<f64>,
-    /// Presets (Fast / Quality) that use this model.
-    presets: Vec<SepMode>,
-}
-
-/// Reported by the download worker.
-enum DownloadEvent {
-    Started(String),
-    Bytes { done: u64, total: u64 },
-    Installed(String),
-    Failed(String, String),
-}
-
-struct Download {
-    queue: Vec<String>,
-    /// Models finished or failed so far.
-    processed: usize,
-    current: Option<String>,
-    tally: ByteTally,
-    /// Sum of the queued models' sizes, when all are known.
-    total_bytes: Option<u64>,
-    cancel: CancelToken,
 }
 
 enum Notice {
@@ -99,19 +51,8 @@ enum Notice {
 pub struct ModelsView {
     engine: Arc<Engine>,
     activity: Entity<Activity>,
-    rows: Vec<Row>,
-    /// Indexes into `rows` that pass the filter, in list order.
-    visible: Vec<usize>,
-    /// The clicked column and whether it sorts descending; `None` is the default catalog order.
-    sort: Option<(SortBy, bool)>,
+    library: Library,
     search: Entity<InputState>,
-    filter: Filter,
-    installed: HashSet<String>,
-    sizes: HashMap<String, Size>,
-    selected: BTreeSet<String>,
-    failed: BTreeMap<String, SharedString>,
-    download: Option<Download>,
-    deleting: Option<String>,
     notice: Option<Notice>,
     models_revision: u64,
     scroll: UniformListScrollHandle,
@@ -130,7 +71,7 @@ impl Drop for ModelsView {
         if let Some(cancel) = &self.sizes_cancel {
             cancel.cancel();
         }
-        if let Some(download) = &self.download {
+        if let Some(download) = &self.library.download {
             download.cancel.cancel();
         }
     }
@@ -139,7 +80,7 @@ impl Drop for ModelsView {
 mod actions;
 mod view;
 
-fn preset_label(mode: SepMode) -> String {
+pub fn preset_label(mode: SepMode) -> String {
     match mode {
         SepMode::Quality => t!("models.preset.quality").into_owned(),
         SepMode::Balanced => t!("models.preset.balanced").into_owned(),

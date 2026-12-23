@@ -8,6 +8,7 @@ setup); the sidecar only computes.
 ┌──────────── Vopre app (Rust, one exe, no installer) ─────────────┐
 │  vopre-app (gpui-kit UI)                vopre-cli (dev/test CLI)     │
 │        │                                     │                        │
+│        ├── vopre-core     app logic without any UI                    │
 │        ├── vopre-env      data folder: uv, Python, FFmpeg, models     │
 │        └── vopre-sidecar  start process, JSON-RPC client, Job Object  │
 │                 │  vopre-protocol: message types                      │
@@ -29,6 +30,7 @@ crates/
   vopre-env/              data folder, pinned downloads (per-OS code in src/tools/),
                           model downloads, embedded sidecar source, saved data-folder location
   vopre-cli/              dev/test CLI and lifecycle tests
+  vopre-core/             app logic without any UI: settings, engine, job, model library, setup
   vopre-app/              the desktop app (gpui-kit); UI text in locales/*.yml (rust-i18n)
 sidecar/                  Python project (pyproject.toml + uv.lock), src/vopre_sidecar/
                           (its own text: src/vopre_sidecar/locales/messages.yml)
