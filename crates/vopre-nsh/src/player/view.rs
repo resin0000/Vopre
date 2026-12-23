@@ -130,14 +130,15 @@ impl Player {
     fn controls(self, drag: Signal<Option<f32>>) -> View {
         let playing = self.playing;
         let at_start = computed(move || self.position.get().is_zero());
-        let silent = computed(move || self.muted.get() || self.volume_pct.get() == 0);
         let time = computed(move || {
             units::elapsed(match drag.get() {
                 Some(place) => self.timeline.get().mul_f32(place),
                 None => self.position.get(),
             })
         });
+        // In a narrow window at a large UI scale the volume goes to a line of its own.
         row()
+            .flex_wrap()
             .child(
                 icon_button(|| Icon::SkipBack, || t!("player.back"))
                     .disabled(at_start)
@@ -167,6 +168,12 @@ impl Player {
                     ),
             )
             .child(view().flex_1())
+            .child(self.volume())
+    }
+
+    fn volume(self) -> View {
+        let silent = computed(move || self.muted.get() || self.volume_pct.get() == 0);
+        row()
             .child(
                 icon_button(
                     move || match silent.get() {
