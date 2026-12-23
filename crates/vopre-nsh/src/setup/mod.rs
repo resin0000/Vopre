@@ -9,6 +9,7 @@ mod steps;
 mod tiers;
 mod view;
 
+use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -17,7 +18,7 @@ use nsh_core::prelude::*;
 use vopre_core::engine::Engine;
 use vopre_core::settings::Tier;
 use vopre_core::setup::{FailedAt, Phase, SetupModel, tier_missing, tier_needs};
-use vopre_env::{DataDir, Ready, SourceMode};
+use vopre_env::{CancelToken, DataDir, Ready, SourceMode};
 use vopre_sidecar::Event;
 
 use crate::services::work;
@@ -57,13 +58,34 @@ pub struct Setup {
     model: Stored<SetupModel>,
     changes: Signal<u64>,
     show_log: Signal<bool>,
-    /// Running, but not handed over yet.
-    engine: Stored<Option<(Arc<Engine>, flume::Receiver<Event>)>>,
+    running: Stored<Rc<RefCell<Running>>>,
     emit: Stored<Rc<dyn Fn(SetupEvent)>>,
+}
+
+/// What to stop when the screen goes. Behind an `Rc` that the `cleanup` holds too, because nsh
+/// drops the values of an owner before it runs its cleanups.
+#[derive(Default)]
+struct Running {
+    /// Of the step that runs, if it can be cancelled.
+    cancel: Option<CancelToken>,
+    /// Started, but not handed over yet.
+    engine: Option<(Arc<Engine>, flume::Receiver<Event>)>,
+}
+
+impl Running {
+    fn stop(&mut self) {
+        if let Some(cancel) = &self.cancel {
+            cancel.cancel();
+        }
+        if let Some((engine, _)) = self.engine.take() {
+            engine.sidecar.kill();
+        }
+    }
 }
 
 impl Setup {
     pub fn new(props: SetupProps, on_event: impl Fn(SetupEvent) + 'static) -> Self {
+        let running = Rc::new(RefCell::new(Running::default()));
         let setup = Self {
             scope: Owner::current(),
             data_root: stored(props.data_root),
@@ -71,15 +93,10 @@ impl Setup {
             model: stored(SetupModel::new(props.tier, props.tier_pending)),
             changes: signal(0),
             show_log: signal(false),
-            engine: stored(None),
+            running: stored(running.clone()),
             emit: stored(Rc::new(on_event)),
         };
-        cleanup(move || {
-            setup.model.try_with(|model| model.cancel.cancel());
-            if let Some(Some((engine, _))) = setup.engine.try_with(Option::take) {
-                engine.sidecar.kill();
-            }
-        });
+        cleanup(move || running.borrow_mut().stop());
         setup.start_environment();
         setup
     }
@@ -102,14 +119,16 @@ impl Setup {
     }
 
     fn running_engine(self) -> Option<Arc<Engine>> {
-        self.engine
-            .with(|engine| engine.as_ref().map(|(engine, _)| engine.clone()))
+        let running = self.running.get();
+        let running = running.borrow();
+        running.engine.as_ref().map(|(engine, _)| engine.clone())
     }
 
     // -- the steps ----------------------------------------------------------------------
 
     fn start_environment(self) {
         let cancel = self.change(SetupModel::begin_environment);
+        self.running.get().borrow_mut().cancel = Some(cancel.clone());
         let (root, source) = (self.data_root.get(), self.source.get());
         work::run_with_progress(
             self.scope,
@@ -145,7 +164,7 @@ impl Setup {
     fn engine_started(self, engine: Arc<Engine>, events: flume::Receiver<Event>) {
         let needs = tier_needs(&engine);
         let use_gpu = engine.info.device.use_gpu;
-        self.engine.replace(Some((engine, events)));
+        self.running.get().borrow_mut().engine = Some((engine, events));
         if let Some(tier) = self.change(|model| model.on_device(use_gpu)) {
             self.emit(SetupEvent::TierChosen(tier));
         }
@@ -171,6 +190,7 @@ impl Setup {
 
     fn download_models(self, engine: Arc<Engine>, ids: Vec<String>) {
         let cancel = self.change(|model| model.begin_download(ids.clone()));
+        self.running.get().borrow_mut().cancel = Some(cancel.clone());
         let data = engine.data().clone();
         let catalog = engine.catalog.clone();
         work::run_with_progress(
@@ -188,7 +208,8 @@ impl Setup {
 
     /// Hand the running engine to the shell.
     fn finish(self) {
-        if let Some((engine, events)) = self.engine.replace(None) {
+        let handed_over = self.running.get().borrow_mut().engine.take();
+        if let Some((engine, events)) = handed_over {
             self.emit(SetupEvent::Ready { engine, events });
         }
     }
@@ -203,9 +224,7 @@ impl Setup {
             self.download_tier();
             return;
         }
-        if let Some((engine, _)) = self.engine.replace(None) {
-            engine.sidecar.kill();
-        }
+        self.running.get().borrow_mut().stop();
         self.start_environment();
     }
 
