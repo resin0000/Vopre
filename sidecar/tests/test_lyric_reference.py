@@ -36,6 +36,14 @@ class JapaneseReferenceTests(unittest.TestCase):
         self.assertEqual(ref.display, ("きょ", "う", "は", "い", "い"))
         self.assertEqual(ref.phonetic, ("kyo", "u", "ha", "i", "i"))
 
+    def test_digits_never_reach_the_aligner(self):
+        # One digit among the syllables makes TiFA reject the whole phrase ("Unknown phonemes ['1']").
+        for text in ("叩き込む1人", "叩き込む１人", "100回"):
+            ref = build_reference(text, "ja")
+            self.assertFalse([p for p in ref.phonetic if any(c.isdigit() for c in p)], text)
+            self.assertEqual(len(ref.display), len(ref.phonetic), text)
+            self.assertTrue(ref.phonetic, text)
+
 
 class MatchAsrTests(unittest.TestCase):
     REF = _ref(("我", "wo"), ("們", "men"), ("一", "yi"), ("起", "qi"), ("去", "qu"), ("看", "kan"),

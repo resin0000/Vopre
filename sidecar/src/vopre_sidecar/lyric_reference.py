@@ -350,7 +350,9 @@ def _build_japanese(text: str, kashi_model_dir: str | None) -> ReferenceLyrics:
     from .lyric_vendor.ja_lyric_g2p import JaG2p
 
     kana, romaji = JaG2p(model_dir=kashi_model_dir).analyze_lyric_text(text)
-    return ReferenceLyrics(tuple(kana), tuple(romaji))
+    # G2P 會把部分阿拉伯數字原樣留下（「1人」→ "1", "hi", "to"）；對齊器沒有數字音素，整句會對不齊
+    pairs = [(k, r) for k, r in zip(kana, romaji) if not any(ch.isdigit() for ch in r)]
+    return ReferenceLyrics(tuple(k for k, _ in pairs), tuple(r for _, r in pairs))
 
 
 def match_asr(asr: list[str], reference: ReferenceLyrics) -> ReferenceMatch | None:
