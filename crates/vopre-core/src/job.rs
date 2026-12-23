@@ -119,9 +119,17 @@ impl From<vopre_sidecar::Error> for JobError {
             vopre_sidecar::Error::Exited => Self::EngineExited,
             err => Self::Engine {
                 traceback: err.traceback().map(str::to_string),
-                message: err.to_string(),
+                message: engine_message(&err),
             },
         }
+    }
+}
+
+/// The sidecar writes its messages for the user; `Display` would add the error code.
+fn engine_message(err: &vopre_sidecar::Error) -> String {
+    match err {
+        vopre_sidecar::Error::Rpc { message, .. } => message.clone(),
+        err => err.to_string(),
     }
 }
 
@@ -609,7 +617,7 @@ impl JobModel {
     /// The job could not even be sent.
     pub fn request_failed(&mut self, err: &vopre_sidecar::Error) {
         self.run = Run::Failed(JobError::Engine {
-            message: err.to_string(),
+            message: engine_message(err),
             traceback: None,
         });
     }
@@ -1215,6 +1223,24 @@ mod tests {
         assert_eq!(job.finish_delete(Ok(kept)), Ok(2));
         assert!(matches!(job.run(), Run::Idle));
         assert!(job.song_to_delete().is_none());
+    }
+
+    #[test]
+    fn a_failure_shows_the_sidecars_words_without_the_code() {
+        let shown = |job: &JobModel| match job.run() {
+            Run::Failed(JobError::Engine { message, .. }) => message.clone(),
+            _ => panic!("expected an engine failure"),
+        };
+        let t0 = Instant::now();
+        let mut job = model();
+        running(&mut job, t0);
+        job.finish_run(Err(rpc(-32603, json!({"traceback": "File x"}))), false, t0);
+        assert_eq!(shown(&job), "boom");
+        job.request_failed(&rpc(-32603, json!(null)));
+        assert_eq!(shown(&job), "boom");
+        // The client's own errors have no message field.
+        job.request_failed(&vopre_sidecar::Error::Timeout);
+        assert_eq!(shown(&job), vopre_sidecar::Error::Timeout.to_string());
     }
 
     #[test]
