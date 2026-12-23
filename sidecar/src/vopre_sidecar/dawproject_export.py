@@ -52,26 +52,31 @@ def _add_audio_track(structure, root_lanes, next_id, name, wav_path, color):
     return arc_path, dur_sec
 
 
-def _add_midi_track(structure, root_lanes, next_id, name, notes, color, beats_per_sec, min_length_beats, channel):
+def midi_track_name(prefix, index, count):
+    """工程檔裡的 MIDI 軌名：只有一軌就不編號，多個聲部才加 _1、_2。"""
+    return f"{prefix}_MIDI" if count == 1 else f"{prefix}_MIDI_{index + 1}"
+
+
+def _add_midi_track(structure, root_lanes, next_id, name, notes, color, min_length_sec, channel):
+    """時間一律用秒寫（和音訊軌相同），在 DAW 裡改速度時音符才不會跟著跑。"""
     trk_id = next_id("trk")
     trk = ET.SubElement(structure, "Track", id=trk_id, name=name, contentType="notes", loaded="true", color=color)
     ET.SubElement(trk, "Channel", id=next_id("ch"), role="regular", audioChannels="2", destination="ch_master")
 
-    clip_len = max(min_length_beats, max(n.end for n in notes) * beats_per_sec)
-    lanes = ET.SubElement(root_lanes, "Lanes", id=next_id("lanes"), track=trk_id, timeUnit="beats")
-    clips = ET.SubElement(lanes, "Clips", id=next_id("clips"), timeUnit="beats")
+    clip_len = max(min_length_sec, max(n.end for n in notes))
+    lanes = ET.SubElement(root_lanes, "Lanes", id=next_id("lanes"), track=trk_id, timeUnit="seconds")
+    clips = ET.SubElement(lanes, "Clips", id=next_id("clips"), timeUnit="seconds")
     clip = ET.SubElement(
         clips, "Clip",
-        time="0.0", duration=f"{clip_len:.6f}", contentTimeUnit="beats",
+        time="0.0", duration=f"{clip_len:.6f}", contentTimeUnit="seconds",
         playStart="0.0", name=name, color=color, enable="true",
     )
-    notes_el = ET.SubElement(clip, "Notes", id=next_id("notes"), timeUnit="beats")
+    notes_el = ET.SubElement(clip, "Notes", id=next_id("notes"), timeUnit="seconds")
     for n in notes:
-        start_b = n.start * beats_per_sec
-        dur_b = max(0.02, (n.end - n.start) * beats_per_sec)
+        duration = max(0.01, n.end - n.start)
         ET.SubElement(
             notes_el, "Note",
-            time=f"{start_b:.6f}", duration=f"{dur_b:.6f}",
+            time=f"{n.start:.6f}", duration=f"{duration:.6f}",
             channel=str(channel), key=str(int(n.pitch)),
             vel=f"{max(0.05, min(1.0, n.velocity / 127.0)):.4f}", rel="0.5",
         )
@@ -111,17 +116,14 @@ def generate_dawproject(song_title, out_dawproject_path, audio_tracks, midi_file
                 embedded_wavs.append((wav_path, arc_path))
                 song_len_sec = max(song_len_sec, dur_sec)
 
-    min_clip_beats = max(16.0, song_len_sec * beats_per_sec)
+    min_clip_sec = max(16.0 / beats_per_sec, song_len_sec)
     for prefix, mid_path, color in midi_files:
         if not mid_path or not os.path.exists(mid_path):
             continue
-        for idx, inst in enumerate(pretty_midi.PrettyMIDI(mid_path).instruments):
-            if not inst.notes:
-                continue
-            inst_name = inst.name.strip() or f"{prefix}_{idx + 1}"
-            track_name = inst_name if prefix in inst_name else f"{prefix}_{inst_name}"
-            _add_midi_track(structure, root_lanes, next_id, track_name, inst.notes, color,
-                            beats_per_sec, min_clip_beats, channel=idx % 16)
+        voices = [inst for inst in pretty_midi.PrettyMIDI(mid_path).instruments if inst.notes]
+        for idx, inst in enumerate(voices):
+            _add_midi_track(structure, root_lanes, next_id, midi_track_name(prefix, idx, len(voices)),
+                            inst.notes, color, min_clip_sec, channel=idx % 16)
 
     ET.indent(meta_root, space="  ")
     ET.indent(proj, space="  ")

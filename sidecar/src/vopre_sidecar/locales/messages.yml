@@ -10,6 +10,12 @@ error.no_source:
   en: "Enter a YouTube link or upload an audio file."
   ja: "YouTube のリンクを入力するか、音声ファイルをアップロードしてください。"
   ko: "YouTube 링크를 입력하거나 로컬 오디오 파일을 선택하세요."
+error.playlist_link:
+  zh-TW: "這是播放清單或頻道的連結，請改貼單一影片的連結（在歌曲頁面按「分享」複製）。"
+  zh-CN: "这是播放列表或频道的链接，请改贴单个视频的链接（在歌曲页面点“分享”复制）。"
+  en: "This link is a playlist or a channel. Paste the link of a single video (Share on the video page)."
+  ja: "これは再生リストかチャンネルのリンクです。動画 1 本のリンクを貼り付けてください（動画ページの「共有」からコピー）。"
+  ko: "재생목록 또는 채널 링크입니다. 동영상 하나의 링크를 붙여 넣어 주세요(동영상 페이지의 '공유'에서 복사)."
 error.youtube_no_wav:
   zh-TW: "YouTube 音訊下載後未找到 WAV 檔案，請確認 FFmpeg 與網址是否正常。"
   zh-CN: "YouTube 音频下载后未找到 WAV 文件，请检查 FFmpeg 与链接是否正常。"
