@@ -6,7 +6,7 @@ use nsh_core::prelude::*;
 use vopre_core::settings::{DereverbLevel, MAX_BPM, MAX_HARMONY_VOICES, MAX_QUANTIZE};
 use vopre_protocol::{QuantizeGrid, QuantizeMode};
 
-use super::Screen;
+use crate::job::Screen;
 use crate::t;
 use crate::ui::{
     Choice, card, checkbox, col, collapsible, disclosure_button, label, muted, number_input, rem,

@@ -15,7 +15,7 @@ use crate::t;
 use crate::ui::{Confirm, confirm_while, confirming};
 
 impl Screen {
-    pub(super) fn start(self) {
+    pub(crate) fn start(self) {
         untracked(|| {
             let blocked = self
                 .model
@@ -39,7 +39,7 @@ impl Screen {
     }
 
     /// Run the job, after downloading the models it needs that are missing.
-    pub(super) fn run_with_models(self, params: JobRunParams) {
+    pub(crate) fn run_with_models(self, params: JobRunParams) {
         let (engine, form) = (self.engine(), self.form());
         self.refresh_models();
         let missing = self.model.with(|model| {
@@ -156,7 +156,7 @@ impl Screen {
 
     /// Read the songs again after a job or a deletion. Not from an engine that is gone: the list
     /// would only turn into an error, and the one that replaces it reads its own.
-    pub(super) fn reload_songs(self) {
+    pub(crate) fn reload_songs(self) {
         if self.engine().sidecar.is_alive() {
             self.load_songs();
         }
@@ -171,7 +171,7 @@ impl Screen {
     /// Escape or the Cancel button. Asks first when a job runs, which has work to lose; a download
     /// goes on from the finished files. The question is about this one job: it goes when the job
     /// ends.
-    pub(super) fn request_cancel(self) {
+    pub(crate) fn request_cancel(self) {
         if untracked(confirming) {
             return;
         }
@@ -207,7 +207,7 @@ impl Screen {
 
     /// The run, the saved song or a deletion got into a new state: show it, have the player play
     /// the song in view, and tell the shell whether a job is using models now.
-    pub(super) fn on_run_changed(self) {
+    pub(crate) fn on_run_changed(self) {
         let (phase, busy, free) = self
             .model
             .with(|model| (Phase::of(model.run()), model.is_busy(), model.is_free()));
@@ -247,7 +247,7 @@ impl Screen {
     }
 
     /// Takes the player's view away. Close the player after this update, when the view is gone.
-    pub(super) fn take_player(self) -> Option<Player> {
+    pub(crate) fn take_player(self) -> Option<Player> {
         let old = self.player.get_untracked();
         if old.is_some() {
             self.player.set(None);

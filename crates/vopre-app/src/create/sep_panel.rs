@@ -7,7 +7,7 @@ use vopre_core::job::SourceKind;
 use vopre_core::settings::{GameChoice, SepMethod, Tier};
 use vopre_protocol::{GameSize, JobMode, SepStep};
 
-use super::{Screen, texts};
+use crate::job::{Screen, texts};
 use crate::models::picker::{self, ModelPicker, PickerEvent, PickerProps};
 use crate::shared::{ModelState, model_notes, model_status, step_label, tier_label};
 use crate::t;
@@ -252,7 +252,7 @@ impl Screen {
     }
 
     /// The model picker's dialog, for the step in `picking`.
-    pub(super) fn picker_dialog(self) -> impl IntoElement {
+    pub(crate) fn picker_dialog(self) -> impl IntoElement {
         let close = move || {
             self.picking.set(None);
             self.focus();

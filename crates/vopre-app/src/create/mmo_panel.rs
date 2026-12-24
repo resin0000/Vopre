@@ -5,7 +5,7 @@ use nsh_core::prelude::*;
 use vopre_core::settings::{MAX_MMO_GAIN_DB, MIN_MMO_GAIN_DB};
 use vopre_protocol::MmoFormat;
 
-use super::Screen;
+use crate::job::Screen;
 use crate::t;
 use crate::ui::{
     Choice, MONO, card, card_title, col, danger_color, muted, secondary, segments, slider,

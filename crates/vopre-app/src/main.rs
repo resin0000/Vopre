@@ -20,6 +20,7 @@
 rust_i18n::i18n!("locales", fallback = "en");
 
 mod activity;
+mod create;
 #[cfg(debug_assertions)]
 mod demo;
 mod first_run;
@@ -34,6 +35,7 @@ mod settings_view;
 mod setup;
 mod shared;
 mod shell;
+mod songs;
 // Some controls are only in the gallery so far, which is in debug builds.
 #[cfg_attr(not(debug_assertions), allow(dead_code))]
 mod ui;

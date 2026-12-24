@@ -6,7 +6,7 @@ use vopre_protocol::{DeviceInfo, DeviceStatus};
 
 use crate::{i18n, t};
 
-pub(super) fn source_error(err: SourceError) -> String {
+pub(crate) fn source_error(err: SourceError) -> String {
     match err {
         SourceError::NeedFile => t!("job.source.need_file"),
         SourceError::FileGone => t!("job.source.file_gone"),
@@ -29,7 +29,7 @@ pub(super) fn job_error(err: &JobError) -> String {
     }
 }
 
-pub(super) fn start_blocker(blocker: StartBlocker) -> String {
+pub(crate) fn start_blocker(blocker: StartBlocker) -> String {
     match blocker {
         StartBlocker::LibraryBusy => t!("job.blocked_by_library"),
         StartBlocker::NeedModel => t!("job.need_model"),
@@ -46,7 +46,7 @@ pub(super) fn start_blocker(blocker: StartBlocker) -> String {
 }
 
 /// What a speed/quality tier trades off.
-pub(super) fn tier_hint(tier: Tier) -> String {
+pub(crate) fn tier_hint(tier: Tier) -> String {
     match tier {
         Tier::Fast => t!("job.tier.fast_hint"),
         Tier::Balanced => t!("job.tier.balanced_hint"),
@@ -55,7 +55,7 @@ pub(super) fn tier_hint(tier: Tier) -> String {
 }
 
 /// One line about the compute device.
-pub(super) fn device(device: &DeviceInfo) -> String {
+pub(crate) fn device(device: &DeviceInfo) -> String {
     let name = |fallback: &str| device.gpu_name.clone().unwrap_or(fallback.to_owned());
     match device.status {
         DeviceStatus::Cuda => t!("device.cuda", name = name("NVIDIA")),

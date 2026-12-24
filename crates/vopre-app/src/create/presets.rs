@@ -3,7 +3,7 @@
 use nsh_base::theme;
 use nsh_core::prelude::*;
 
-use super::Screen;
+use crate::job::Screen;
 use crate::t;
 use crate::ui::{
     Icon, Tone, button, col, danger_color, dialog, dialog_actions, muted, row, secondary, select,
@@ -12,7 +12,7 @@ use crate::ui::{
 
 /// What the preset name dialog does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum PresetDialog {
+pub(crate) enum PresetDialog {
     Save,
     Rename,
 }
@@ -101,7 +101,7 @@ impl Screen {
             }))
     }
 
-    pub(super) fn preset_name_dialog(self) -> impl IntoElement {
+    pub(crate) fn preset_name_dialog(self) -> impl IntoElement {
         let close = move || {
             self.preset_dialog.set(None);
             self.focus();

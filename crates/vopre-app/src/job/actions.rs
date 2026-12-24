@@ -14,7 +14,7 @@ use crate::t;
 
 /// The processed songs to choose from.
 #[derive(Debug, Clone, PartialEq)]
-pub(super) enum Songs {
+pub(crate) enum Songs {
     Loading,
     /// They are in `song_names`.
     Loaded,
@@ -24,14 +24,14 @@ pub(super) enum Songs {
 impl Screen {
     // -- options ------------------------------------------------------------------------
 
-    pub(super) fn update_options(self, edit: impl FnOnce(&mut JobOptions)) {
+    pub(crate) fn update_options(self, edit: impl FnOnce(&mut JobOptions)) {
         if self.change(|model| model.edit_options(edit)) {
             let options = self.model.with(|model| model.options.clone());
             self.send(JobEvent::OptionsChanged(Box::new(options)));
         }
     }
 
-    pub(super) fn set_compute(self, use_gpu: bool, gpu_limit_pct: u32) {
+    pub(crate) fn set_compute(self, use_gpu: bool, gpu_limit_pct: u32) {
         if self.change(|model| model.set_compute(use_gpu, gpu_limit_pct)) {
             let gpu_limit_pct = self.model.with(|model| model.gpu_limit_pct);
             self.send(JobEvent::ComputeChanged {
@@ -43,7 +43,7 @@ impl Screen {
 
     // -- models -------------------------------------------------------------------------
 
-    pub(super) fn refresh_models(self) {
+    pub(crate) fn refresh_models(self) {
         let engine = self.engine();
         self.change(|model| {
             model.refresh_models(engine.data(), &engine.catalog);
@@ -63,7 +63,7 @@ impl Screen {
     }
 
     /// Installed when all of `ids` are, else what downloading the missing ones costs. Tracked.
-    pub(super) fn models_state<'a>(self, ids: impl IntoIterator<Item = &'a String>) -> ModelState {
+    pub(crate) fn models_state<'a>(self, ids: impl IntoIterator<Item = &'a String>) -> ModelState {
         let engine = self.engine();
         let missing = self.read(|model| model.missing_among(&engine.catalog, ids));
         if missing.ids.is_empty() {
@@ -76,7 +76,7 @@ impl Screen {
     }
 
     /// Why Start can't be pressed right now. Tracked.
-    pub(super) fn start_blocker(self) -> Option<StartBlocker> {
+    pub(crate) fn start_blocker(self) -> Option<StartBlocker> {
         let library_busy = self.activity.is_library_busy();
         let engine = self.engine();
         self.read(|model| model.start_blocker(&engine.catalog, library_busy))
@@ -115,14 +115,14 @@ impl Screen {
     }
 
     /// Refresh, by the list: also the way back from how a job ended to the picked song.
-    pub(super) fn refresh_songs(self) {
+    pub(crate) fn refresh_songs(self) {
         self.load_songs();
         self.load_saved(JobModel::show_saved);
     }
 
     /// Run a transition of `vopre_core::job::saved` with the picked song, show what it changed,
     /// and ask the engine about the song when it says so.
-    pub(super) fn load_saved(
+    pub(crate) fn load_saved(
         self,
         transition: impl FnOnce(&mut JobModel, Option<&str>) -> Option<InfoRequest>,
     ) {
@@ -153,11 +153,11 @@ impl Screen {
 
     // -- source -------------------------------------------------------------------------
 
-    pub(super) fn choose_file(self) {
+    pub(crate) fn choose_file(self) {
         self.choose_audio(t!("job.source.choose_prompt"), JobModel::pick_file);
     }
 
-    pub(super) fn choose_inst_file(self) {
+    pub(crate) fn choose_inst_file(self) {
         self.choose_audio(t!("job.source.inst_prompt"), JobModel::pick_inst_file);
     }
 
@@ -178,7 +178,7 @@ impl Screen {
         });
     }
 
-    pub(super) fn choose_output_dir(self) {
+    pub(crate) fn choose_output_dir(self) {
         work::spawn_in(self.scope, async move {
             let prompt = t!("job.output_dir.pick_once_prompt");
             if let Some(dir) = files::pick_folder(prompt, None).await {
@@ -187,7 +187,7 @@ impl Screen {
         });
     }
 
-    pub(super) fn set_output_dir_once(self, dir: Option<PathBuf>) {
+    pub(crate) fn set_output_dir_once(self, dir: Option<PathBuf>) {
         self.change(|model| {
             model.output_dir_override = dir;
             true

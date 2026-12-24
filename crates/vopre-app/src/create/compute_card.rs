@@ -6,7 +6,7 @@ use nsh_core::prelude::*;
 use vopre_core::settings::{MAX_GPU_LIMIT_PCT, MIN_GPU_LIMIT_PCT};
 use vopre_protocol::DeviceStatus;
 
-use super::{Screen, texts};
+use crate::job::{Screen, texts};
 use crate::t;
 use crate::ui::{
     Choice, MONO, card, muted, row, secondary, segments, slider, slider_row, small_title,
@@ -14,7 +14,7 @@ use crate::ui::{
 };
 
 impl Screen {
-    pub(super) fn compute_card(self) -> View {
+    pub(crate) fn compute_card(self) -> View {
         let status = self.engine().info.device.status;
         let has_gpu = status.has_gpu();
         let on_gpu = computed(move || has_gpu && self.read(|model| model.use_gpu));

@@ -8,7 +8,7 @@ use vopre_core::job::{TempoFactor, format_bpm, tempo_choices};
 use vopre_core::units;
 use vopre_protocol::Source;
 
-use super::Screen;
+use crate::job::Screen;
 use crate::t;
 use crate::ui::{Confirm, button, confirm_while, row};
 

@@ -5,13 +5,13 @@ use nsh_core::prelude::*;
 use vopre_core::job::SourceKind;
 use vopre_protocol::JobMode;
 
-use super::{Screen, texts};
+use crate::job::{Screen, texts};
 use crate::t;
 use crate::ui::{Icon, button, col, icon, kbd, muted, rem, row};
 use crate::window::sidebar_color;
 
 impl Screen {
-    pub(super) fn sidebar(self) -> View {
+    pub(crate) fn sidebar(self) -> View {
         let mmo = computed(move || self.mode() == JobMode::Mmo);
         let from_song = computed(move || self.source_is_song());
         view()

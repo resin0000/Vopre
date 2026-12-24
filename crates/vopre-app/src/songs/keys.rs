@@ -5,13 +5,13 @@ use nsh_core::element::{KeyOptions, on_key_with};
 use nsh_core::keymap::{OverFocused, When};
 use nsh_core::prelude::*;
 
-use super::Screen;
+use crate::job::Screen;
 use crate::player::Player;
 use crate::ui::{confirming, select_open};
 
 impl Screen {
     /// The shortcuts live as long as the view that calls this.
-    pub(super) fn bind_keys(self) {
+    pub(crate) fn bind_keys(self) {
         // A closed question gives the focus back to the delete button, which Space would press
         // again: take it from there.
         let asked = stored(false);

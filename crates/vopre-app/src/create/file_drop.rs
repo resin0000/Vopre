@@ -5,12 +5,12 @@ use nsh_core::PointerEvents;
 use nsh_core::prelude::*;
 use vopre_core::job::{JobModel, local_paths};
 
-use super::Screen;
+use crate::job::Screen;
 
 impl Screen {
     /// Make `root`, the whole screen, take dropped files, with a frame while they are over it.
     /// nsh doesn't look past an open dialog for a place to drop, so none gets here from there.
-    pub(super) fn accept_files(self, root: View) -> View {
+    pub(crate) fn accept_files(self, root: View) -> View {
         // Belongs to the view: if that goes during a drag, nobody hears the drag leave.
         let over = signal(false);
         let framed = computed(move || over.get() && self.read_run(JobModel::takes_files));

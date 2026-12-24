@@ -4,7 +4,7 @@ use nsh_base::theme;
 use nsh_core::prelude::*;
 use vopre_core::units;
 
-use super::Screen;
+use crate::job::Screen;
 use crate::shared::{ModelRow, ModelState, model_list, role_label};
 use crate::t;
 use crate::ui::{

@@ -5,8 +5,8 @@ use nsh_base::theme;
 use nsh_core::prelude::*;
 use vopre_core::job::{Saved, SavedSong};
 
-use super::Screen;
 use super::done::fact;
+use crate::job::Screen;
 use crate::t;
 use crate::ui::{Tone, alert, body_text, col, heading, label, rem, row, spinner};
 
@@ -17,7 +17,7 @@ const SONG_HEIGHT: f32 = 22.0;
 const TEMPO_REDO_HEIGHT: f32 = 2.5;
 
 impl Screen {
-    pub(super) fn saved_song(self, saved: Saved) -> View {
+    pub(crate) fn saved_song(self, saved: Saved) -> View {
         let (name, content) = match saved {
             Saved::None => return view(),
             Saved::Loading(name) => (name, self.loading_song()),

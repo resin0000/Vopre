@@ -8,8 +8,7 @@ use nsh_core::element::clipboard_text;
 use nsh_core::prelude::*;
 use vopre_core::job::{JobModel, SourceKind};
 
-use super::actions::Songs;
-use super::{Screen, texts};
+use crate::job::{Screen, Songs, texts};
 use crate::services::work;
 use crate::t;
 use crate::ui::{

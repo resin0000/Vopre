@@ -6,7 +6,7 @@ use std::time::Duration;
 use vopre_core::{cache_prune, units};
 use vopre_protocol::{SongsDelete, SongsDeleteParams, SongsDeleteResult};
 
-use super::{JobEvent, Screen};
+use crate::job::{JobEvent, Screen};
 use crate::services::work;
 use crate::t;
 use crate::ui::{Confirm, ToastKind, confirm, toast};
