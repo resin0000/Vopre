@@ -739,6 +739,19 @@ impl JobModel {
         None
     }
 
+    /// The request of the job that runs, unless it is being cancelled already. Cancelling it
+    /// throws work away; stopping a download doesn't, finished files are kept.
+    pub fn running_request(&self) -> Option<RequestId> {
+        match &self.run {
+            Run::Running {
+                id,
+                cancelling: false,
+                ..
+            } => Some(*id),
+            _ => None,
+        }
+    }
+
     pub fn cancel(&mut self) -> Cancel {
         match &mut self.run {
             Run::Running { id, cancelling, .. } if !*cancelling => {
@@ -1274,9 +1287,13 @@ mod tests {
         let t0 = Instant::now();
         let mut job = model();
         assert_eq!(job.cancel(), Cancel::Nothing);
+        job.begin_download(vec!["a".into()]);
+        assert_eq!(job.running_request(), None, "only a download so far");
         running(&mut job, t0);
         job.on_progress(&progress(7, "sep_karaoke", 0.4), t0);
+        assert_eq!(job.running_request(), Some(RequestId(7)));
         assert_eq!(job.cancel(), Cancel::Request(RequestId(7)));
+        assert_eq!(job.running_request(), None, "being cancelled");
         assert_eq!(job.cancel(), Cancel::Nothing);
         let err = vopre_sidecar::Error::Cancelled { data: None };
         assert_eq!(job.finish_run(Err(err), false, t0), None);

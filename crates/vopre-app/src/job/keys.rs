@@ -44,7 +44,7 @@ impl Screen {
         });
         effect(move || {
             if free.get() && self.busy.get() {
-                on_key_with("escape", anywhere, move |_| self.cancel());
+                on_key_with("escape", anywhere, move |_| self.request_cancel());
             }
         });
 

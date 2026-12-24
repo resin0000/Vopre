@@ -197,7 +197,7 @@ impl Screen {
                     }
                 })
                 .disabled(cancelling)
-                .on_press(move || self.cancel()),
+                .on_press(move || self.request_cancel()),
             )
             .child(
                 when(cancelling, || {

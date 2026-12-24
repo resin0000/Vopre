@@ -2062,6 +2062,31 @@ job:
     zh-CN: "将在当前步骤完成后停止"
     ja: "現在の工程が終わると停止します"
     ko: "현재 단계가 끝난 뒤 중지됩니다"
+  confirm_cancel:
+    title:
+      en: "Cancel this job?"
+      zh-TW: "要取消這次處理嗎？"
+      zh-CN: "要取消这次处理吗？"
+      ja: "この処理を中止しますか？"
+      ko: "이 작업을 취소하시겠습니까?"
+    body:
+      en: "It stops after the current step and no pack is created. Stems that are already finished are kept in the cache."
+      zh-TW: "將於目前步驟完成後停止，不會產生素材包；已完成的分軌快取將保留。"
+      zh-CN: "将在当前步骤完成后停止，不会生成结果包；已完成的分轨缓存会保留。"
+      ja: "現在の工程が終わると停止し、素材パックは作成されません。分離済みのデータは保存されます。"
+      ko: "현재 단계가 끝난 뒤 중지되며 패키지는 생성되지 않습니다. 완료된 스템 캐시는 유지됩니다."
+    action:
+      en: "Cancel job"
+      zh-TW: "取消處理"
+      zh-CN: "取消处理"
+      ja: "処理を中止"
+      ko: "작업 취소"
+    keep:
+      en: "Keep going"
+      zh-TW: "繼續處理"
+      zh-CN: "继续处理"
+      ja: "処理を続ける"
+      ko: "계속 진행"
   downloading:
     title:
       en: "Downloading models"

@@ -11,6 +11,8 @@ use super::Screen;
 use super::status::Phase;
 use crate::player::Player;
 use crate::services::{sound, work};
+use crate::t;
+use crate::ui::{Confirm, confirm_while, confirming};
 
 impl Screen {
     pub(super) fn start(self) {
@@ -132,7 +134,31 @@ impl Screen {
         }
     }
 
-    pub(super) fn cancel(self) {
+    /// Escape or the Cancel button. Asks first when a job runs, which has work to lose; a download
+    /// goes on from the finished files. The question is about this one job: it goes when the job
+    /// ends.
+    pub(super) fn request_cancel(self) {
+        if untracked(confirming) {
+            return;
+        }
+        let Some(id) = self.model.with(|model| model.running_request()) else {
+            self.cancel();
+            return;
+        };
+        let question = move || {
+            let runs = self.read_run(|model| model.running_request() == Some(id));
+            runs.then(|| Confirm {
+                title: t!("job.confirm_cancel.title"),
+                body: t!("job.confirm_cancel.body"),
+                action: t!("job.confirm_cancel.action"),
+                keep: Some(t!("job.confirm_cancel.keep")),
+                danger: true,
+            })
+        };
+        confirm_while(self.scope, question, move || self.cancel());
+    }
+
+    fn cancel(self) {
         match self.model.with(|model| model.cancel()) {
             Cancel::Nothing => return,
             Cancel::Download => {}
