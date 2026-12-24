@@ -151,6 +151,9 @@ missing it fails with `MODELS_MISSING` and
 `data: {"missing": [id]}`. In Custom mode without `audio-separator:lists` installed the ids can't be
 checked, so the error lists `audio-separator:lists` and both custom ids.
 
+It also fails at the start (-32603, with a message for the user) when the temp folder's or the
+output folder's drive has less than 1 GB free.
+
 If a separation model writes something other than one vocal output plus one other output, the
 job fails with an internal error whose message (in the session language) names the model and the
 files it wrote. Step 1 takes the `(Vocals)` output as vocals and the other as the instrumental
@@ -255,7 +258,7 @@ step is cached, so the next run continues from there.
 | Code | Meaning |
 |---|---|
 | -32700 / -32600 / -32601 / -32602 | parse error / invalid request / unknown method / bad params |
-| -32603 | unexpected failure; `data` = `{type, traceback}` |
+| -32603 | the request failed; `data` = `{type, traceback}` when there is one. For causes `job.run` and `songs.delete` know (download, disk space, missing stems, a file in use) `message` is text for the user in the session language, otherwise `Type: text`. For those causes `job.run` also sends the text in every language as `data.messages` (`{"zhtw": …, "zhcn": …, "en": …, "ja": …, "ko": …}`), so a failed job follows a later language switch |
 | -32001 | `BUSY`: another exclusive job is running |
 | -32002 | `NOT_INITIALIZED` |
 | -32003 | `MODELS_MISSING`: `job.run` needs models that aren't installed; `data` = `{missing: [id]}` |

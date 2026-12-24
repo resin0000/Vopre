@@ -29,10 +29,10 @@ from .config import (
     get_sep_mode_info,
 )
 from .device_utils import resolve_onnx_providers
-from .i18n import tr
 from .models import DRY_STEMS
 from .progress import StepProgress, report_stage, separator_progress
 from .song_cache import save_cached_audio
+from .user_errors import UserError
 
 if HAS_TORCH:
     import torch
@@ -107,11 +107,11 @@ def probe_source(url, uploaded_audio):
         with yt_dlp.YoutubeDL({**_youtube_options(), "extract_flat": "in_playlist", "playlistend": 1}) as ydl:
             info = ydl.extract_info(url.strip(), download=False)
         if info.get("_type") == "playlist":
-            raise ValueError(tr("error.playlist_link"))
+            raise UserError("error.playlist_link")
         title = sanitize_filename(info.get("title", "Unknown_Song"))
         return title, f"youtube:{info.get('id') or url.strip()}"
 
-    raise ValueError(tr("error.no_source"))
+    raise UserError("error.no_source")
 
 
 def prepare_source_wav(url, uploaded_audio, work_dir):
@@ -140,7 +140,7 @@ def prepare_source_wav(url, uploaded_audio, work_dir):
     wav_candidates = [f for f in os.listdir(work_dir) if f.lower().endswith(".wav")]
     if wav_candidates:
         return os.path.join(work_dir, wav_candidates[0])
-    raise FileNotFoundError(tr("error.youtube_no_wav"))
+    raise UserError("error.youtube_no_wav")
 
 
 # ---------------------------------------------------------------------------
@@ -192,15 +192,15 @@ def _stem_tag(path):
 def _pick_output(files, temp_dir, step, model):
     """
     (vocal output, the other output) from what audio-separator wrote for `step` ("vocals" or
-    "karaoke"). Raises RuntimeError naming the files when the model didn't produce exactly one
+    "karaoke"). Raises UserError naming the files when the model didn't produce exactly one
     vocal output and one other output.
     """
     full = [f if os.path.isabs(f) else os.path.join(temp_dir, os.path.basename(f)) for f in files]
     vocal = [p for p in full if _stem_tag(p) in _VOCAL_TAGS[step]]
     rest = [p for p in full if p not in vocal]
     if len(vocal) != 1 or len(rest) != 1:
-        names = tr("punct.list_separator").join(os.path.basename(p) for p in full) or "-"
-        raise RuntimeError(tr("error.sep_outputs", model=model, files=names))
+        names = ", ".join(os.path.basename(p) for p in full) or "-"
+        raise UserError("error.sep_outputs", model=model, files=names)
     return vocal[0], rest[0]
 
 
@@ -365,8 +365,8 @@ def _pick_dry_output(files, out_dir, model):
     full = [f if os.path.isabs(f) else os.path.join(out_dir, os.path.basename(f)) for f in files]
     dry = [p for p in full if _stem_tag(p) in DRY_STEMS]
     if len(dry) != 1:
-        names = tr("punct.list_separator").join(os.path.basename(p) for p in full) or "-"
-        raise RuntimeError(tr("error.sep_outputs", model=model, files=names))
+        names = ", ".join(os.path.basename(p) for p in full) or "-"
+        raise UserError("error.sep_outputs", model=model, files=names)
     return dry[0]
 
 
