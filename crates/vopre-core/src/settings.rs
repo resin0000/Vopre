@@ -548,6 +548,10 @@ pub struct Settings {
     /// BCP 47 tag (`zh-TW`, `en`, `ja`); `None` follows the system language.
     pub language: Option<String>,
     pub theme: ThemeChoice,
+    /// Follow the system's light or dark mode instead of `theme`. Not a third `ThemeChoice`: an
+    /// older Vopre would reject the whole file. Files from before this keep their theme.
+    #[serde(default)]
+    pub follow_system: bool,
     #[serde(default = "default_true")]
     pub use_gpu: bool,
     #[serde(default = "default_100")]
@@ -564,6 +568,7 @@ impl Default for Settings {
         Self {
             language: None,
             theme: ThemeChoice::default(),
+            follow_system: true,
             use_gpu: true,
             gpu_limit_pct: MAX_GPU_LIMIT_PCT,
             ui_scale_pct: DEFAULT_UI_SCALE_PCT,
@@ -677,6 +682,7 @@ mod tests {
         let settings = Settings {
             language: Some("ja".into()),
             theme: ThemeChoice::Dark,
+            follow_system: false,
             use_gpu: false,
             gpu_limit_pct: 75,
             ui_scale_pct: 115,
@@ -697,6 +703,45 @@ mod tests {
         assert!(fresh.tier_pending);
         let upgraded: JobOptions = toml::from_str("tier = \"quality\"").unwrap();
         assert!(!upgraded.tier_pending);
+    }
+
+    #[test]
+    fn only_new_installs_follow_the_system_theme() {
+        assert!(Settings::default().follow_system);
+        for theme in ["light", "dark"] {
+            let old = load_text(theme, &format!("theme = \"{theme}\"\n"));
+            assert!(!old.follow_system, "{theme}");
+        }
+        assert!(!load_text("no-theme", "ui_scale_pct = 100\n").follow_system);
+        assert!(load_text("follows", "theme = \"dark\"\nfollow_system = true\n").follow_system);
+    }
+
+    #[test]
+    fn an_older_vopre_reads_a_new_file() {
+        /// The theme as versions without `follow_system` read it.
+        #[derive(Deserialize)]
+        #[serde(default)]
+        struct Older {
+            theme: ThemeChoice,
+            ui_scale_pct: u32,
+        }
+        impl Default for Older {
+            fn default() -> Self {
+                Self {
+                    theme: ThemeChoice::Light,
+                    ui_scale_pct: 100,
+                }
+            }
+        }
+        let new = Settings {
+            theme: ThemeChoice::Dark,
+            ui_scale_pct: 120,
+            ..Settings::default()
+        };
+        assert!(new.follow_system);
+        let text = toml::to_string_pretty(&new).unwrap();
+        let old: Older = toml::from_str(&text).unwrap();
+        assert_eq!((old.theme, old.ui_scale_pct), (ThemeChoice::Dark, 120));
     }
 
     #[test]
