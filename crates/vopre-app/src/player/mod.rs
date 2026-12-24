@@ -1,5 +1,5 @@
-//! The preview player on the done screen: listen to the original and each stem of the song just
-//! processed, switching between them at the same moment of the song.
+//! The preview player of a finished or saved song: listen to the original and each stem, switching
+//! between them at the same moment of the song.
 //!
 //! ```text
 //! Player       state and playback; `view()` makes its card
@@ -47,7 +47,7 @@ enum Problem {
     Failed(String),
 }
 
-/// Made by the job screen for a finished job and closed when the result goes. Playing goes on
+/// Made by the job screen for the song in view and closed when that goes. Playing goes on
 /// while its view is away (another tab); [`Player::close`] stops it.
 #[derive(Clone, Copy)]
 pub struct Player {

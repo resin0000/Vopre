@@ -19,6 +19,7 @@ mod parts;
 mod presets;
 mod run;
 mod running;
+mod saved_song;
 mod sep_panel;
 mod sidebar;
 mod source_panel;
@@ -34,7 +35,7 @@ use vopre_core::closing::Work;
 use vopre_core::engine::Engine;
 use vopre_core::job::{JobForm, JobModel, SourceError};
 use vopre_core::settings::JobOptions;
-use vopre_protocol::{JobMode, JobProgress, SepStep};
+use vopre_protocol::{JobMode, JobProgress, PreviewTrack, SepStep};
 
 use self::actions::Songs;
 use self::presets::PresetDialog;
@@ -82,9 +83,11 @@ struct Screen {
     model: Stored<JobModel>,
     form_changed: Signal<u64>,
     run_changed: Signal<u64>,
-    /// What the right side shows; `busy` follows from it.
+    /// What the right side shows, unless it is a saved song; `busy` follows from it.
     phase: Signal<Phase>,
     busy: Signal<bool>,
+    /// A job runs or a song is being deleted: the source and the song list are off.
+    source_locked: Signal<bool>,
 
     // What the user typed or picked; the options are in `model`.
     url: Signal<String>,
@@ -95,6 +98,8 @@ struct Screen {
     bpm: Signal<Option<f64>>,
     song: Signal<Option<String>>,
     songs: Signal<Songs>,
+    /// The last list that was read. It stays while the songs are read again or that fails.
+    song_names: Signal<Vec<String>>,
     /// Shown under the source when Start was pressed without a usable one.
     source_error: Signal<Option<SourceError>>,
 
@@ -106,8 +111,10 @@ struct Screen {
     picking: Signal<Option<SepStep>>,
     preset_dialog: Signal<Option<PresetDialog>>,
 
-    /// Plays the finished song; only there with `Run::Done`.
+    /// Plays the song in view, finished or saved.
     player: Signal<Option<Player>>,
+    /// What `player` was opened with; empty without one.
+    player_tracks: Stored<Vec<PreviewTrack>>,
     /// The download, the run or the deletion under way.
     task: Stored<Option<Spawned<()>>>,
     ticker: Stored<Option<Spawned<()>>>,
@@ -208,12 +215,14 @@ impl Screen {
             run_changed: signal(0),
             phase: signal(Phase::Idle),
             busy: signal(false),
+            source_locked: signal(false),
             url: signal(String::new()),
             inst_url: signal(String::new()),
             lyrics: signal(String::new()),
             bpm: signal(Some(bpm)),
             song: signal(None),
             songs: signal(Songs::Loading),
+            song_names: signal(Vec::new()),
             source_error: signal(None),
             show_midi: signal(false),
             show_lyrics: signal(false),
@@ -222,6 +231,7 @@ impl Screen {
             picking: signal(None),
             preset_dialog: signal(None),
             player: signal_with(None, SignalEquals::Never),
+            player_tracks: stored(Vec::new()),
             task: stored(None),
             ticker: stored(None),
             songs_task: stored(None),
@@ -281,7 +291,7 @@ impl Screen {
             if let Some(task) = self.task.replace(None) {
                 task.cancel();
             }
-            self.on_run_changed();
+            self.on_job_ended();
         }
     }
 

@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use nsh_core::prelude::*;
 use vopre_core::engine::Engine;
-use vopre_core::job::{Cancel, Run};
+use vopre_core::job::Cancel;
 use vopre_protocol::{JobResult, JobRun, JobRunParams};
 
 use super::status::Phase;
@@ -72,7 +72,7 @@ impl Screen {
                     Ok(()) => self.run_job(params, true),
                     Err(err) => {
                         self.model.with(|model| model.download_failed(err));
-                        self.on_run_changed();
+                        self.on_job_ended();
                     }
                 }
             },
@@ -85,7 +85,7 @@ impl Screen {
             Ok(pending) => pending,
             Err(err) => {
                 self.model.with(|model| model.request_failed(&err));
-                self.on_run_changed();
+                self.on_job_ended();
                 return;
             }
         };
@@ -122,10 +122,36 @@ impl Screen {
             self.download_then_run(missing, params);
             return;
         }
-        self.on_run_changed();
+        self.on_job_ended();
         if self.phase.get_untracked() == Phase::Done {
             self.refresh_models();
-            // A new song folder exists now.
+        }
+    }
+
+    /// A job ended, however it did: play the cue, tell the shell, and read the songs again. Once
+    /// per job.
+    pub(super) fn on_job_ended(self) {
+        self.on_run_changed();
+        let sound = self.model.with(|model| model.options.sound);
+        let cue = match self.phase.get_untracked() {
+            Phase::Done => Some(sound::Cue::Done),
+            Phase::Failed => Some(sound::Cue::Failed),
+            _ => None,
+        };
+        if let Some(cue) = cue {
+            if sound {
+                sound::play(cue);
+            }
+            self.send(JobEvent::Ended);
+        }
+        // Even a cancelled job may have written a song's files.
+        self.reload_songs();
+    }
+
+    /// Read the songs again after a job or a deletion. Not from an engine that is gone: the list
+    /// would only turn into an error, and the one that replaces it reads its own.
+    pub(super) fn reload_songs(self) {
+        if self.engine().sidecar.is_alive() {
             self.load_songs();
         }
     }
@@ -173,42 +199,36 @@ impl Screen {
         self.touch_run();
     }
 
-    /// The run got into a new state: play the cue for its end, open or close the player, and tell
-    /// the shell whether a job is using models now and when it has ended.
+    /// The run, the saved song or a deletion got into a new state: show it, have the player play
+    /// the song in view, and tell the shell whether a job is using models now.
     pub(super) fn on_run_changed(self) {
-        let (phase, busy, sound) = self.model.with(|model| {
-            let phase = Phase::of(model.run());
-            (phase, model.is_busy(), model.options.sound)
-        });
-        match phase {
-            Phase::Done if sound => sound::play(sound::Cue::Done),
-            Phase::Failed if sound => sound::play(sound::Cue::Failed),
-            _ => {}
-        }
+        let (phase, busy, free) = self
+            .model
+            .with(|model| (Phase::of(model.run()), model.is_busy(), model.is_free()));
         batch(|| {
-            self.open_player();
+            self.update_player();
             self.phase.set(phase);
             self.busy.set(busy);
+            self.source_locked.set(!free);
             self.touch_run();
             self.activity.set_job_busy(busy);
         });
-        if matches!(phase, Phase::Done | Phase::Failed) {
-            self.send(JobEvent::Ended);
-        }
     }
 
-    /// A player for the finished song, or none (which stops one that was playing).
-    pub(super) fn open_player(self) {
+    /// A player for the song in view, or none (which stops one that was playing). It goes on when
+    /// the tracks are still the same. A job in between empties them, so files that it wrote again
+    /// are opened again.
+    fn update_player(self) {
+        let (tracks, volume) = self.model.with(|model| {
+            let tracks = model.tracks_in_view().to_vec();
+            (tracks, model.options.preview_volume)
+        });
+        if self.player_tracks.with(|playing| *playing == tracks) {
+            return;
+        }
         if let Some(old) = self.take_player() {
             work::after(self.scope, Duration::ZERO, move || old.close());
         }
-        let (tracks, volume) = self.model.with(|model| {
-            let tracks = match model.run() {
-                Run::Done { result, .. } => result.preview.clone(),
-                _ => Vec::new(),
-            };
-            (tracks, model.options.preview_volume)
-        });
         let player = self.scope.run(|| {
             Player::open(&tracks, volume, move |pct| {
                 self.update_options(|o| o.preview_volume = pct);
@@ -217,6 +237,7 @@ impl Screen {
         if player.is_some() {
             self.player.set(player);
         }
+        self.player_tracks.replace(tracks);
     }
 
     /// Takes the player's view away. Close the player after this update, when the view is gone.

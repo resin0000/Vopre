@@ -1079,6 +1079,25 @@ job:
       zh-CN: "刷新"
       ja: "更新"
       ko: "새로 고침"
+  saved:
+    loading:
+      en: "Loading the song…"
+      zh-TW: "正在載入歌曲…"
+      zh-CN: "正在加载歌曲…"
+      ja: "曲を読み込んでいます…"
+      ko: "곡 불러오는 중…"
+    no_audio:
+      en: "There are no audio files left to play in this song's folder."
+      zh-TW: "這首歌的資料夾裡已經沒有可以播放的音檔。"
+      zh-CN: "这首歌的文件夹里已经没有可以播放的音频文件。"
+      ja: "この曲のフォルダーに、再生できる音声ファイルは残っていません。"
+      ko: "이 곡의 폴더에 재생할 수 있는 오디오 파일이 남아 있지 않습니다."
+    failed:
+      en: "Couldn't load this song: %{error}"
+      zh-TW: "無法載入這首歌：%{error}"
+      zh-CN: "无法加载这首歌：%{error}"
+      ja: "この曲を読み込めませんでした：%{error}"
+      ko: "이 곡을 불러오지 못했습니다: %{error}"
   sep:
     title:
       en: "Separation and transcription"

@@ -41,6 +41,8 @@ impl Screen {
             dropped.is_some()
         });
         if let Some(result) = dropped {
+            // The source is a file now, which hides a saved song.
+            self.on_run_changed();
             self.source_error.set(result.err());
         }
     }

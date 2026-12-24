@@ -1,4 +1,4 @@
-//! "Delete this song" on the done screen: confirm, then have the sidecar (which knows what it
+//! "Delete this song", finished or saved: confirm, then have the sidecar (which knows what it
 //! wrote where) remove the song's outputs and cache.
 
 use std::time::Duration;
@@ -38,8 +38,8 @@ impl Screen {
         if !self.model.with(|model| model.begin_delete(&song.name)) {
             return;
         }
-        self.touch_run();
         let player = self.take_player();
+        self.on_run_changed();
         // After this update, when the player's view is gone. Closing it comes first: Windows
         // can't delete a file that is still open.
         work::after(self.scope, Duration::ZERO, move || {
@@ -59,10 +59,12 @@ impl Screen {
     }
 
     fn on_song_deleted(self, name: &str, result: Result<SongsDeleteResult, vopre_sidecar::Error>) {
-        match self.model.with(|model| model.finish_delete(result)) {
+        let result = self.model.with(|model| model.finish_delete(result));
+        // After a failure the player opens again.
+        self.on_run_changed();
+        self.reload_songs();
+        match result {
             Ok(kept) => {
-                self.on_run_changed();
-                self.load_songs();
                 self.send(JobEvent::SongDeleted);
                 if kept == 0 {
                     toast(ToastKind::Success, t!("job.delete.done", name = name));
@@ -74,11 +76,7 @@ impl Screen {
                 }
                 self.focus();
             }
-            Err(error) => {
-                self.touch_run();
-                self.open_player();
-                toast(ToastKind::Error, t!("job.delete.failed", error = error));
-            }
+            Err(error) => toast(ToastKind::Error, t!("job.delete.failed", error = error)),
         }
     }
 }

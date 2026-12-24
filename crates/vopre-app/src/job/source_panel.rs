@@ -29,7 +29,7 @@ const SOURCE_BODY: f32 = 2.0 + 0.5 + INST_ROW + 0.5 + KEEP_VIDEO_ROW;
 
 impl Screen {
     pub(super) fn source_panel(self) -> View {
-        let kind = computed(move || self.read(|model| model.source_kind));
+        let kind = computed(move || self.read(JobModel::source_kind));
         let hint = || {
             format!(
                 "{}: {}\n{}: {}\n{}: {}",
@@ -53,12 +53,9 @@ impl Screen {
                         SourceKind::Song => t!("job.source.song"),
                     })
                 }),
-                self.busy,
+                self.source_locked,
                 move |kind| {
-                    self.change(|model| {
-                        model.source_kind = kind;
-                        true
-                    });
+                    self.load_saved(|model, picked| model.set_source_kind(kind, picked));
                     self.source_error.set(None);
                 },
             ))
@@ -138,7 +135,7 @@ impl Screen {
                     .child(checkbox(
                         move || self.option(|o| o.keep_video),
                         || t!("job.source.keep_video"),
-                        self.busy,
+                        self.source_locked,
                         move |on| self.update_options(|o| o.keep_video = on),
                     ))
                     .child(info_hint(|| t!("job.source.keep_video_hint"))),
@@ -159,21 +156,24 @@ impl Screen {
                             .text_color(danger_color)
                             .into_element()
                     }
-                    Songs::Loaded(songs) if songs.is_empty() => label(|| t!("job.songs.empty"))
-                        .text_color(|| theme().muted_foreground)
-                        .into_element(),
-                    Songs::Loaded(songs) => with_placeholder(
+                    Songs::Loaded if self.song_names.with(Vec::is_empty) => {
+                        label(|| t!("job.songs.empty"))
+                            .text_color(|| theme().muted_foreground)
+                            .into_element()
+                    }
+                    Songs::Loaded => with_placeholder(
                         select(
                             || t!("job.source.song"),
                             self.song,
                             move || {
-                                let all = songs.iter();
-                                all.map(|name| (name.clone(), name.clone())).collect()
+                                let all = self.song_names.get().into_iter();
+                                all.map(|name| (name.clone(), name)).collect()
                             },
-                            self.busy,
+                            self.source_locked,
                             move |song| {
                                 self.song.set(Some(song));
                                 self.source_error.set(None);
+                                self.load_saved(JobModel::show_saved);
                             },
                         ),
                         move || self.song.with(Option::is_none),
@@ -185,8 +185,8 @@ impl Screen {
             .child(
                 icon_button(|| Icon::RefreshCw, || t!("job.songs.refresh"))
                     .small()
-                    .disabled(self.busy)
-                    .on_press(move || self.load_songs()),
+                    .disabled(self.source_locked)
+                    .on_press(move || self.refresh_songs()),
             )
     }
 
@@ -237,7 +237,7 @@ impl Screen {
                 .small()
                 .grow()
                 .icon(Icon::FolderOpen)
-                .disabled(self.busy)
+                .disabled(self.source_locked)
                 .on_press(move || choose(self)),
         )
     }
@@ -250,7 +250,7 @@ impl Screen {
     ) -> Button {
         icon_button(|| Icon::Close, name)
             .xsmall()
-            .disabled(self.busy)
+            .disabled(self.source_locked)
             .on_press(move || {
                 self.change(|model| file(model).take().is_some());
                 self.source_error.set(None);
@@ -267,15 +267,15 @@ impl Screen {
             self.source_error.set(None);
         })
         .element_ref(&field)
-        .disabled(self.busy)
+        .disabled(self.source_locked)
         .on_context_menu(move |_: &ContextMenuEvent| {
-            if self.busy.get_untracked() {
+            if self.source_locked.get_untracked() {
                 return;
             }
             work::spawn_in(self.scope, async move {
                 let pasted = clipboard_text().await;
                 let link = pasted.split_whitespace().collect::<Vec<_>>().join(" ");
-                if link.is_empty() || self.busy.get_untracked() {
+                if link.is_empty() || self.source_locked.get_untracked() {
                     return;
                 }
                 value.set(link);

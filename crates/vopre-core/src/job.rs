@@ -256,7 +256,7 @@ pub struct JobModel {
     pub options: JobOptions,
     pub use_gpu: bool,
     pub gpu_limit_pct: u32,
-    pub source_kind: SourceKind,
+    source_kind: SourceKind,
     pub file: Option<PathBuf>,
     pub inst_file: Option<PathBuf>,
     /// One-off output base folder chosen for this job; overrides `options.output_dir`.
@@ -458,6 +458,11 @@ impl JobModel {
     }
 
     // -- source -------------------------------------------------------------------------
+
+    /// Changed with [`Self::set_source_kind`] and by dropping a file.
+    pub fn source_kind(&self) -> SourceKind {
+        self.source_kind
+    }
 
     /// Use `path` as the song, if it is audio we can read.
     pub fn pick_file(&mut self, path: PathBuf) -> Result<(), SourceError> {

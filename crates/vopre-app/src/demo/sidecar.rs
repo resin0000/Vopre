@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use vopre_core::job::format_bpm;
 
 const CANCELLED: i64 = -32800;
 /// Size of every pretend model file.
@@ -21,12 +22,24 @@ const INSTALLED: [&str; 4] = [
     "sep_lists",
 ];
 
+/// What a pretend song has to play, each with the pitch of its tone.
+const TRACKS: [(&str, f32); 4] = [
+    ("original", 220.0),
+    ("instrumental", 330.0),
+    ("main_vocal", 440.0),
+    ("backing_vocal", 550.0),
+];
+/// Stands for the tempo in the MIDI files of a pretend song.
+const TEMPO_FILE: &str = "tempo.txt";
+
 pub fn run(root: &Path) {
     let server = serve_models();
     let songs = root.join("songs");
+    // Only the first has something to play.
     for name in ["First song", "二番目の曲"] {
         std::fs::create_dir_all(songs.join(name)).expect("songs can be written");
     }
+    write_song(&songs.join("First song"), "70");
     // The request a `$/cancel` was sent for.
     let cancelled = Arc::new(AtomicU64::new(0));
     for line in std::io::stdin().lock().lines() {
@@ -57,6 +70,16 @@ pub fn run(root: &Path) {
                     .map(|dir| json!({ "name": dir.file_name().to_string_lossy(), "dir": dir.path() }))
                     .collect();
                 reply(&id, json!({ "songs": all }));
+            }
+            "songs.info" => {
+                let dir = songs.join(params["name"].as_str().unwrap_or("-"));
+                reply(
+                    &id,
+                    json!({
+                        "bpm": std::fs::read_to_string(dir.join(TEMPO_FILE)).unwrap_or_default(),
+                        "preview": preview(&dir), "can_delete": true, "dir": dir,
+                    }),
+                );
             }
             "songs.delete" => {
                 // Only what `run_job` or the start of the demo made.
@@ -132,36 +155,48 @@ fn run_job(id: &Value, params: &Value, songs: &Path, cancelled: &AtomicU64) {
             std::thread::sleep(Duration::from_millis(120));
         }
     }
-    let dir = songs.join("Demo song");
-    std::fs::create_dir_all(&dir).expect("songs can be written");
-    let preview: Vec<Value> = [
-        ("original", 220.0),
-        ("instrumental", 330.0),
-        ("main_vocal", 440.0),
-        ("backing_vocal", 550.0),
-    ]
-    .into_iter()
-    .map(|(kind, pitch)| {
-        let path = dir.join(format!("{kind}.wav"));
-        std::fs::write(&path, tone(pitch, 20)).expect("songs can be written");
-        json!({ "kind": kind, "path": path })
-    })
-    .collect();
+    let picked = params["source"]["song"].as_str();
+    let song = picked.unwrap_or("Demo song");
+    let bpm = match params["midi"]["manual_bpm"].as_f64() {
+        Some(bpm) if bpm >= 20.0 => format_bpm(bpm),
+        _ => "128".into(),
+    };
+    let dir = songs.join(song);
+    write_song(&dir, &bpm);
     reply(
         id,
         json!({
-            "song": "Demo song", "song_dir": dir, "mode": params["mode"],
-            "reused_stems": false, "bpm": "128", "pad_sec": 0.0, "backing_voices": 2,
-            "summary_md": { "en": "**Demo song**\n\n- 128 BPM\n- A minor" },
+            "song": song, "song_dir": dir, "mode": params["mode"],
+            "reused_stems": picked.is_some(), "bpm": bpm, "pad_sec": 0.0, "backing_voices": 2,
+            "summary_md": { "en": format!("**{song}**\n\n- {bpm} BPM\n- A minor") },
             "key": { "en": "A minor" },
             "stems": {
                 "instrumental": dir.join("instrumental.wav"),
                 "main_vocal": dir.join("main_vocal.wav"),
                 "backing_vocal": dir.join("backing_vocal.wav"),
             },
-            "midi": {}, "preview": preview,
+            "midi": {}, "preview": preview(&dir),
         }),
     );
+}
+
+fn write_song(dir: &Path, bpm: &str) {
+    std::fs::create_dir_all(dir).expect("songs can be written");
+    std::fs::write(dir.join(TEMPO_FILE), bpm).expect("songs can be written");
+    for (kind, pitch) in TRACKS {
+        let path = dir.join(format!("{kind}.wav"));
+        std::fs::write(path, tone(pitch, 20)).expect("songs can be written");
+    }
+}
+
+/// The files of a song that are there to play.
+fn preview(dir: &Path) -> Vec<Value> {
+    TRACKS
+        .iter()
+        .map(|(kind, _)| (kind, dir.join(format!("{kind}.wav"))))
+        .filter(|(_, path)| path.exists())
+        .map(|(kind, path)| json!({ "kind": kind, "path": path }))
+        .collect()
 }
 
 /// A mono 16-bit WAV of `seconds` of a tone that gets louder and quieter, so it has a waveform.

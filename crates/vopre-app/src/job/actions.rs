@@ -3,9 +3,9 @@
 use std::path::PathBuf;
 
 use nsh_core::prelude::*;
-use vopre_core::job::{JobModel, SourceError, StartBlocker};
+use vopre_core::job::{InfoRequest, JobModel, SourceError, StartBlocker};
 use vopre_core::settings::JobOptions;
-use vopre_protocol::{Empty, SongsList};
+use vopre_protocol::{Empty, SongsInfo, SongsList};
 
 use super::{JobEvent, Screen};
 use crate::services::{files, work};
@@ -16,7 +16,8 @@ use crate::t;
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Songs {
     Loading,
-    Loaded(Vec<String>),
+    /// They are in `song_names`.
+    Loaded,
     Failed(String),
 }
 
@@ -98,7 +99,9 @@ impl Screen {
                         .get_untracked()
                         .filter(|picked| names.contains(picked));
                     self.song.set(kept.or_else(|| names.first().cloned()));
-                    self.songs.set(Songs::Loaded(names));
+                    self.song_names.set(names);
+                    self.songs.set(Songs::Loaded);
+                    self.load_saved(JobModel::songs_read);
                 }
                 Err(err) => self.songs.set(Songs::Failed(err.to_string())),
             }
@@ -107,6 +110,43 @@ impl Screen {
         if let Some(old) = self.songs_task.replace(Some(task)) {
             old.cancel();
         }
+    }
+
+    /// Refresh, by the list: also the way back from how a job ended to the picked song.
+    pub(super) fn refresh_songs(self) {
+        self.load_songs();
+        self.load_saved(JobModel::show_saved);
+    }
+
+    /// Run a transition of `vopre_core::job::saved` with the picked song, show what it changed,
+    /// and ask the engine about the song when it says so.
+    pub(super) fn load_saved(
+        self,
+        transition: impl FnOnce(&mut JobModel, Option<&str>) -> Option<InfoRequest>,
+    ) {
+        let picked = self.song.get_untracked();
+        let mut request = None;
+        batch(|| {
+            self.change(|model| {
+                request = transition(model, picked.as_deref());
+                true
+            });
+            self.on_run_changed();
+        });
+        let Some(request) = request else {
+            return;
+        };
+        let engine = self.engine();
+        // Not cancelled by a newer one: the model ignores late answers.
+        work::spawn_in(self.scope, async move {
+            let result = match engine.sidecar.request::<SongsInfo>(&request.params) {
+                Ok(pending) => pending.wait_async().await,
+                Err(err) => Err(err),
+            };
+            if self.model.with(|model| model.finish_info(request, result)) {
+                self.on_run_changed();
+            }
+        });
     }
 
     // -- source -------------------------------------------------------------------------
