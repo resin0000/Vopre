@@ -7,6 +7,7 @@
 //! - Nothing here is translated. Problems come back as typed values the app has a text for.
 
 pub mod cache_prune;
+pub mod closing;
 pub mod engine;
 pub mod installed;
 pub mod job;

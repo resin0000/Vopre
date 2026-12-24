@@ -24,7 +24,10 @@ pub use self::{
     },
     button::{Button, button, icon_button},
     choice::{Choice, checkbox, radio_group, segments, select, select_open, slider, switch},
-    dialog::{Confirm, confirm, confirm_host, confirming, dialog, dialog_actions},
+    dialog::{
+        Confirm, QuestionId, confirm, confirm_host, confirm_while, confirming, dialog,
+        dialog_actions, is_asking,
+    },
     feedback::{Tone, alert, kbd, progress_bar, skeleton, spinner, tag},
     icons::{Icon, icon},
     input::{number_input, search_input, text_area, text_input},

@@ -4,6 +4,8 @@ use std::path::PathBuf;
 
 use vopre_env::{CancelToken, Progress, ReleaseUpdate, UpdateAsset};
 
+use crate::closing::Work;
+
 #[derive(Debug, Default)]
 pub struct UpdateState {
     pub available: Option<ReleaseUpdate>,
@@ -76,6 +78,11 @@ impl UpdateState {
         self.installing = None;
         self.install_failed = !ok;
     }
+
+    /// What closing the app would cut short.
+    pub fn unfinished(&self) -> Option<Work> {
+        self.installing.map(|_| Work::Update)
+    }
 }
 
 /// Blocking: download the new version and swap it in. Returns the executable to start.
@@ -133,8 +140,9 @@ mod tests {
         u.on_install_progress(vec![bytes(1, 0), bytes(9, 4)]);
         assert_eq!(u.installing, Some(100));
         assert!(u.can_install());
+        assert_eq!(u.unfinished(), Some(Work::Update));
         u.finish_install(false);
-        assert_eq!(u.installing, None);
+        assert_eq!((u.installing, u.unfinished()), (None, None));
         assert!(!u.can_install());
     }
 }

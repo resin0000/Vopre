@@ -28,6 +28,7 @@ impl Screen {
             ]
             .join("\n"),
             action: t!("job.delete.confirm"),
+            keep: None,
             danger: true,
         };
         confirm(self.scope, question, move || self.delete_song(song));

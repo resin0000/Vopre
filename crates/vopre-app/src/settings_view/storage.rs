@@ -255,6 +255,7 @@ impl SettingsScreen {
                 title: t!("settings_tab.cache.confirm_title"),
                 body: t!("settings_tab.cache.confirm_body", size = size),
                 action: t!("settings_tab.cache.clear"),
+                keep: None,
                 danger: true,
             },
             move || self.clear_cache(),

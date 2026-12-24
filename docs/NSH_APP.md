@@ -19,10 +19,10 @@ All screens have the same form:
 | Screen | Lives | Shell calls | Events |
 |---|---|---|---|
 | `FirstRun` | until a folder is chosen | `view` | `Language`, `Chosen` |
-| `Setup` | until the engine is ready | `view` | `TierChosen`, `Ready` (last), `ChangeFolder` |
-| `Job` | as long as the engine | `focus is_busy mode set_mode set_sound set_gpu_limit set_default_output_dir load_songs on_progress on_engine_exited view` | `OptionsChanged`, `ComputeChanged`, `SongDeleted` |
-| `Models` | from first opening, as long as the engine | `show hide view` | `Back` |
-| `SettingsScreen` | as long as the engine | `scan_cache_size view` | see `SettingsEvent` |
+| `Setup` | until the engine is ready | `unfinished stop_installer view` | `TierChosen`, `Ready` (last), `ChangeFolder` |
+| `Job` | as long as the engine | `focus is_busy unfinished mode set_mode set_sound set_gpu_limit set_default_output_dir load_songs on_progress on_engine_exited view` | `OptionsChanged`, `ComputeChanged`, `Ended`, `SongDeleted` |
+| `Models` | from first opening, as long as the engine | `show hide unfinished view` | `Back` |
+| `SettingsScreen` | as long as the engine | `scan_cache_size unfinished view` | see `SettingsEvent` |
 
 Between screens:
 
@@ -111,13 +111,18 @@ See them all with `--gallery`; `src/demo/gallery.rs` is the example code.
 Every control takes a `name` or text for screen readers. Give it a translated one.
 
 ```rust
-confirm(self.scope, Confirm { title, body, action, danger: true }, move || self.delete(id));
+confirm(self.scope, Confirm { title, body, action, keep: None, danger: true }, move || self.delete(id));
 toast(ToastKind::Error, t!("job.failed.title"));
 dialog(open, || t!("models.title"), 40.0, move || open.set(false), move || content())
 ```
 
 The shell shows confirmations and toasts; toasts also appear above an open dialog. `dialog(..)`
 goes anywhere in your view and disappears with it.
+
+- `keep` names the button that changes nothing. Set it when "Cancel" would read both ways.
+- Ask about work that can end by itself with `confirm_while(scope, question, on_confirm)`:
+  `question` is read like a binding, and the question goes, unanswered, once it gives `None`.
+- A second question opens above the first, which is there again afterwards.
 
 Sizes: use `ui::rem(..)` for widths, heights and icons, or they ignore the UI scale. The shortcuts
 `.p_4()`, `.gap_3()` don't scale (known limit of nsh).
@@ -134,6 +139,19 @@ Bind in `view()`, so that the key lives as long as the view: `on_key("escape", m
 - Return and Space belong to the focused control. `over_focused: OverFocused::Pointer` takes them
   after a mouse click on one (the player's Space).
 - Ctrl+Q, Alt+F4 and Cmd+Q can't be bound (`on_key` panics); the shell handles quitting.
+
+## Closing the app
+
+- Every way the user closes the app calls `Shell::request_quit` (`shell/close_guard.rs`): the
+  window has `close_on_press: false`, and `on_quit_request` gets the menu, the Dock and the quit
+  keys. nsh's `quit()` doesn't ask again; only `request_quit` and the app update call it.
+- It asks while a screen's `unfinished()` gives some `Work` (`vopre-core/src/closing.rs`). New
+  long work goes in there, with a text under `app.close`.
+- The system shutting down or logging out doesn't ask: nsh would hold it up, with an English text.
+- `on_app_quit` has 200 ms. The sidecar ends with the app; other programs have to be stopped there,
+  as `Setup::stop_installer` does with uv.
+- `current_window()` is the main window only inside `window().content(..)`. Outside it is nsh's
+  hidden host, which has no taskbar button. The shell keeps the right one in `window`.
 
 ## Traps
 

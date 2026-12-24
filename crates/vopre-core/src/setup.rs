@@ -3,9 +3,10 @@
 
 use std::path::Path;
 
-use vopre_env::{CancelToken, DataDir, Progress, Ready, SourceMode, Variant};
+use vopre_env::{CancelToken, DataDir, Progress, Ready, SourceMode, UPDATE_CHECK_STEP, Variant};
 use vopre_protocol::SepMode;
 
+use crate::closing::Work;
 use crate::engine::Engine;
 use crate::settings::Tier;
 
@@ -214,6 +215,26 @@ impl SetupModel {
         };
     }
 
+    /// What closing the app would cut short. A step is only reported when there is something to
+    /// install, so a normal start has none; the daily look for a newer yt-dlp doesn't count.
+    pub fn unfinished(&self) -> Option<Work> {
+        let step = self.step.as_deref();
+        match self.phase {
+            _ if self.cancel.is_cancelled() => None,
+            Phase::Environment if step.is_some_and(|step| step != UPDATE_CHECK_STEP) => {
+                Some(Work::Setup)
+            }
+            Phase::Downloading { .. } => Some(Work::Models),
+            _ => None,
+        }
+    }
+
+    /// Whether a program (uv) is installing, which quitting has to stop. Our own downloads end
+    /// with the app, and go on from there the next time.
+    pub fn runs_installer(&self) -> bool {
+        self.phase == Phase::Environment && self.step.is_some() && self.download.is_none()
+    }
+
     /// The step Retry starts from, when setup has stopped.
     pub fn stopped_at(&self) -> Option<FailedAt> {
         match &self.phase {
@@ -322,6 +343,40 @@ mod tests {
         let mut s = SetupModel::new(Tier::Quality, false);
         assert_eq!(s.on_device(false), None, "an older install has picked");
         assert_eq!((s.tier, s.recommended_tier()), (Tier::Quality, Tier::Fast));
+    }
+
+    #[test]
+    fn closing_asks_while_something_is_installed() {
+        let mut s = SetupModel::new(Tier::Fast, false);
+        let step = |step: &str| vec![Progress::Step(step.into())];
+        assert_eq!(s.unfinished(), None, "nothing to install so far");
+        assert!(!s.runs_installer());
+        s.on_progress(step(UPDATE_CHECK_STEP));
+        assert_eq!(s.unfinished(), None);
+        assert!(s.runs_installer());
+        s.on_progress(step("Installing the Python environment"));
+        assert_eq!(s.unfinished(), Some(Work::Setup));
+        assert!(s.runs_installer());
+        s.on_progress(vec![Progress::Download {
+            what: "uv.zip".into(),
+            done: 1,
+            total: 2,
+        }]);
+        assert_eq!(s.unfinished(), Some(Work::Setup));
+        assert!(!s.runs_installer(), "our own download");
+        s.cancel.cancel();
+        assert_eq!(s.unfinished(), None);
+
+        s.begin_environment();
+        s.on_progress(step("uv"));
+        s.begin_engine();
+        assert_eq!(s.unfinished(), None, "starting the engine");
+        s.engine_started(needs(&["a"], &[]));
+        assert_eq!(s.unfinished(), None, "the user picks a tier");
+        s.begin_download(vec!["a".into()]);
+        assert_eq!(s.unfinished(), Some(Work::Models));
+        s.download_failed(&io_error(), || unreachable!());
+        assert_eq!(s.unfinished(), None);
     }
 
     #[test]

@@ -30,6 +30,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use nsh_core::prelude::*;
+use vopre_core::closing::Work;
 use vopre_core::engine::Engine;
 use vopre_core::job::{JobForm, JobModel, SourceError};
 use vopre_core::settings::JobOptions;
@@ -57,6 +58,8 @@ pub enum JobEvent {
         use_gpu: bool,
         gpu_limit_pct: u32,
     },
+    /// A job is done or has failed. Not when the user cancelled it.
+    Ended,
     /// A song's files are gone: the shell has Settings measure the cache again.
     SongDeleted,
 }
@@ -130,6 +133,11 @@ impl Job {
     /// Downloading models or processing. Tracked: the shell blocks the other mode's tab with it.
     pub fn is_busy(self) -> bool {
         self.0.get().busy.get()
+    }
+
+    /// What closing the app would cut short. Tracked.
+    pub fn unfinished(self) -> Option<Work> {
+        self.0.get().read_run(JobModel::unfinished)
     }
 
     /// Which of the two tabs this screen shows. Tracked.

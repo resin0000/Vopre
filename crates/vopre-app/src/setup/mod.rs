@@ -13,8 +13,10 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use nsh_core::prelude::*;
+use vopre_core::closing::Work;
 use vopre_core::engine::Engine;
 use vopre_core::settings::Tier;
 use vopre_core::setup::{FailedAt, Phase, SetupModel, tier_missing, tier_needs};
@@ -99,6 +101,21 @@ impl Setup {
         cleanup(move || running.borrow_mut().stop());
         setup.start_environment();
         setup
+    }
+
+    /// What closing the app would cut short. Tracked.
+    pub fn unfinished(self) -> Option<Work> {
+        self.read(SetupModel::unfinished)
+    }
+
+    /// The app quits: stop uv, which would go on without it. Ends when uv has.
+    pub async fn stop_installer(self) {
+        if self.model.with(|model| model.runs_installer()) {
+            self.cancel();
+            while self.model.with(|model| model.phase == Phase::Environment) {
+                timer(Duration::from_millis(10)).await;
+            }
+        }
     }
 
     fn emit(self, event: SetupEvent) {

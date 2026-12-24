@@ -4,6 +4,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use nsh_core::prelude::*;
+use vopre_core::closing::Work;
 use vopre_core::library::{self, DownloadEvent, DownloadOutcome, Library, SortBy};
 use vopre_core::model_query::{Filter, StepFilter};
 use vopre_core::units;
@@ -85,6 +86,11 @@ impl Models {
         if let Some(lookup) = self.size_lookup.replace(None) {
             lookup.cancel();
         }
+    }
+
+    /// What closing the app would cut short. Tracked.
+    pub fn unfinished(self) -> Option<Work> {
+        self.read(Library::unfinished)
     }
 
     // -- data ---------------------------------------------------------------------------
@@ -285,6 +291,7 @@ impl Models {
                 title: t!("models.delete.title", name = name),
                 body,
                 action: t!("models.delete.confirm"),
+                keep: None,
                 danger: true,
             },
             move || self.delete(id),
