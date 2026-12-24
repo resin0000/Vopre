@@ -143,6 +143,12 @@ Bind in `view()`, so that the key lives as long as the view: `on_key("escape", m
 - Reading a signal inside `Stored::with` or `Memo::with` can reach the same value again and panic.
   Read it first.
 
+- **Dropped files** (`job/file_drop.rs`): a view with `on_file_drop` gets everything dropped in it,
+  except under a dialog. It can't refuse: the pointer says "copy" over a busy screen and for a web
+  link too. On Windows nsh leaves out files with a `\\server\` path and then reports no drop. Keep
+  "files are over it" in a signal of the view, which ends with it: a view that goes during a drag
+  hears no leave.
+
 ## nsh rules here
 
 - Never use nsh's system notifications, login item, URL schemes or file types: they write to the
