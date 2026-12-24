@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use vopre_env::{CancelToken, DataDir, Progress};
 use vopre_protocol::{ModelCatalog, SepMode};
 
+use crate::closing::Work;
 use crate::model_query::{ByteTally, Filter, Size, list_order, selection_total, vocals_sdr};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -335,6 +336,12 @@ impl Library {
         !job_busy && self.download.is_none() && self.deleting.is_none()
     }
 
+    /// What closing the app would cut short.
+    pub fn unfinished(&self) -> Option<Work> {
+        let download = self.download.as_ref()?;
+        (!download.cancel.is_cancelled()).then_some(Work::Models)
+    }
+
     // -- download -----------------------------------------------------------------------
 
     /// Queue the selected models. Returns what to pass to [`download_queue`], or `None` when
@@ -542,6 +549,7 @@ mod tests {
         assert_eq!(queue, ["b", "a"]);
         assert_eq!(lib.download.as_ref().unwrap().total_bytes, Some(150));
         assert!(!lib.can_modify(false));
+        assert_eq!(lib.unfinished(), Some(Work::Models));
         assert!(lib.begin_download(false).is_none(), "already downloading");
 
         assert!(!lib.on_download_events(vec![
@@ -570,10 +578,13 @@ mod tests {
             }
         );
         assert!(lib.can_modify(false));
+        assert_eq!(lib.unfinished(), None);
 
         // Trying again forgets the old failure.
-        lib.begin_download(false).unwrap();
+        let (_, cancel) = lib.begin_download(false).unwrap();
         assert!(lib.failed.is_empty());
+        cancel.cancel();
+        assert_eq!(lib.unfinished(), None, "the user stopped it");
         assert_eq!(lib.finish_download(Ok(())), DownloadOutcome::Installed);
         lib.begin_download(false).unwrap();
         assert_eq!(

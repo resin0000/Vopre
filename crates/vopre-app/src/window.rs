@@ -122,6 +122,8 @@ pub fn attributes() -> WindowAttributes {
     let mut attributes = WindowAttributes::default();
     attributes.title_bar = Some(title);
     attributes.min_size = Some(Some(size(px(MIN.0), px(MIN.1))));
+    // The shell closes the app: it may have to ask first.
+    attributes.close_on_press = Some(false);
     match Material::current() {
         Material::Glass | Material::Blur => attributes.transparent = Some(true),
         Material::Acrylic => {

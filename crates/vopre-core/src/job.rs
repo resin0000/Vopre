@@ -14,6 +14,7 @@ use vopre_protocol::{
 };
 use vopre_sidecar::RequestId;
 
+use crate::closing::Work;
 use crate::engine;
 use crate::job_steps::{JobSteps, PlanSpec};
 use crate::settings::{JobOptions, MAX_BPM, MAX_GPU_LIMIT_PCT, MIN_GPU_LIMIT_PCT};
@@ -752,6 +753,14 @@ impl JobModel {
         }
     }
 
+    /// What closing the app would cut short.
+    pub fn unfinished(&self) -> Option<Work> {
+        match &self.run {
+            Run::Downloading { cancel, .. } if !cancel.is_cancelled() => Some(Work::Models),
+            _ => self.running_request().map(|_| Work::Job),
+        }
+    }
+
     pub fn cancel(&mut self) -> Cancel {
         match &mut self.run {
             Run::Running { id, cancelling, .. } if !*cancelling => {
@@ -1304,6 +1313,32 @@ mod tests {
                 download: false
             }
         ));
+    }
+
+    #[test]
+    fn closing_asks_about_a_job_until_it_ends_or_is_cancelled() {
+        let t0 = Instant::now();
+        let mut job = model();
+        assert_eq!(job.unfinished(), None);
+        job.begin_download(vec!["a".into()]);
+        assert_eq!(job.unfinished(), Some(Work::Models));
+        job.cancel();
+        assert_eq!(job.unfinished(), None);
+
+        running(&mut job, t0);
+        assert_eq!(job.unfinished(), Some(Work::Job));
+        job.cancel();
+        assert_eq!(job.unfinished(), None);
+
+        running(&mut job, t0);
+        job.finish_run(Ok(result()), false, t0);
+        assert_eq!(job.unfinished(), None);
+        assert!(job.begin_delete());
+        assert_eq!(job.unfinished(), None, "deleting the song");
+
+        running(&mut job, t0);
+        job.engine_exited();
+        assert_eq!(job.unfinished(), None);
     }
 
     #[test]

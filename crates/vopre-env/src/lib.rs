@@ -454,6 +454,9 @@ pub fn ensure_python_env(
     Ok(env)
 }
 
+/// The step of the daily look for a newer yt-dlp. Unlike the others it comes on a normal start.
+pub const UPDATE_CHECK_STEP: &str = "Checking for yt-dlp and certificate updates";
+
 /// When the environment last looked for a newer yt-dlp (seconds since the Unix epoch).
 const YT_DLP_STAMP: &str = ".vopre-updates-checked";
 /// How often to look for a newer yt-dlp.
@@ -512,9 +515,7 @@ pub fn update_yt_dlp(
     if !yt_dlp_check_due(stamp, now) {
         return Ok(());
     }
-    progress(Progress::Step(
-        "Checking for yt-dlp and certificate updates".into(),
-    ));
+    progress(Progress::Step(UPDATE_CHECK_STEP.into()));
     let mut cmd = Command::new(uv);
     cmd.args(["pip", "install", "--python"])
         .arg(&env.python)

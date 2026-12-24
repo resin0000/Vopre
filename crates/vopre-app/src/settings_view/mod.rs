@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use nsh_core::prelude::*;
+use vopre_core::closing::Work;
 use vopre_core::engine::Engine;
 use vopre_core::installed::InstalledModels;
 use vopre_core::settings::Settings;
@@ -116,6 +117,11 @@ impl SettingsScreen {
             }
         });
         this
+    }
+
+    /// What closing the app would cut short. Tracked.
+    pub fn unfinished(self) -> Option<Work> {
+        self.update.with(UpdateState::unfinished)
     }
 
     fn emit(self, event: SettingsEvent) {

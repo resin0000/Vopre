@@ -51,6 +51,49 @@ app:
     zh-CN: "点击前往更新"
     ja: "クリックして更新"
     ko: "클릭하여 업데이트"
+  close:
+    title:
+      en: "Close Vopre?"
+      zh-TW: "要關閉 Vopre 嗎？"
+      zh-CN: "要关闭 Vopre 吗？"
+      ja: "Vopre を終了しますか？"
+      ko: "Vopre를 종료하시겠습니까?"
+    job:
+      en: "A job is still running. If you close now, it stops at once and no pack is created. Stems that are already finished are kept in the cache."
+      zh-TW: "歌曲仍在處理中。現在關閉會立即停止處理，不會產生素材包；已完成的分軌快取將保留。"
+      zh-CN: "歌曲仍在处理中。现在关闭会立即停止处理，不会生成结果包；已完成的分轨缓存会保留。"
+      ja: "曲を処理しています。今終了すると処理はすぐに止まり、素材パックは作成されません。分離済みのデータは保存されます。"
+      ko: "아직 곡을 처리하는 중입니다. 지금 종료하면 작업이 즉시 중지되고 패키지는 생성되지 않습니다. 완료된 스템 캐시는 유지됩니다."
+    models:
+      en: "Models are still downloading. If you close now, the download stops. Models that finished are kept."
+      zh-TW: "模型仍在下載中。現在關閉會停止下載；已下載完成的模型將保留。"
+      zh-CN: "模型仍在下载中。现在关闭会停止下载；已下载完成的模型会保留。"
+      ja: "モデルをダウンロードしています。今終了するとダウンロードは止まります。完了したモデルは残ります。"
+      ko: "아직 모델을 다운로드하는 중입니다. 지금 종료하면 다운로드가 중지됩니다. 완료된 모델은 유지됩니다."
+    setup:
+      en: "Vopre is still being set up. If you close now, setup stops and goes on the next time you open Vopre."
+      zh-TW: "Vopre 仍在準備執行環境。現在關閉會停止準備，下次開啟 Vopre 時再繼續。"
+      zh-CN: "Vopre 仍在准备运行环境。现在关闭会停止准备，下次打开 Vopre 时再继续。"
+      ja: "Vopre の実行環境を準備しています。今終了すると準備は止まり、次に Vopre を開いたときに続きから進めます。"
+      ko: "아직 Vopre 실행 환경을 준비하는 중입니다. 지금 종료하면 준비가 중지되고 다음에 Vopre를 열 때 계속됩니다."
+    update:
+      en: "An update is still being installed. If you close now, it isn't installed and this version stays."
+      zh-TW: "仍在安裝更新。現在關閉將不會完成更新，並保留目前版本。"
+      zh-CN: "仍在安装更新。现在关闭将不会完成更新，并保留当前版本。"
+      ja: "更新をインストールしています。今終了すると更新は完了せず、現在のバージョンのままになります。"
+      ko: "아직 업데이트를 설치하는 중입니다. 지금 종료하면 업데이트가 완료되지 않고 현재 버전이 유지됩니다."
+    action:
+      en: "Close anyway"
+      zh-TW: "仍要關閉"
+      zh-CN: "仍要关闭"
+      ja: "終了する"
+      ko: "종료"
+    keep:
+      en: "Keep open"
+      zh-TW: "保持開啟"
+      zh-CN: "保持打开"
+      ja: "終了しない"
+      ko: "계속 열어 두기"
 
 common:
   cancel:

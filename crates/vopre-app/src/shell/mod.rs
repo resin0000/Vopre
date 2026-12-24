@@ -2,6 +2,7 @@
 //! the language and theme, and the running engine with its event stream. The screens get what
 //! they need when they are made and ask for everything else with events, which end up here.
 
+mod close_guard;
 mod view;
 
 use std::path::PathBuf;
@@ -11,7 +12,8 @@ use std::time::Duration;
 use nsh_core::desktop::QuitMode;
 use nsh_core::element::create_root;
 use nsh_core::element::desktop::{
-    MenuItem, on_app_quit, quit, set_application_menu, set_quit_mode, window,
+    MenuItem, WindowRef, current_window, on_app_quit, on_quit_request, set_application_menu,
+    set_quit_mode, window,
 };
 use nsh_core::platform::Appearance;
 use nsh_core::prelude::*;
@@ -93,26 +95,38 @@ struct Shell {
     save: work::Debounce,
     /// The folder whose settings wait for `save`.
     unsaved: Stored<Option<PathBuf>>,
+    window: Stored<Option<WindowRef>>,
+    /// The last question about closing the app; it may have been answered since.
+    closing: Stored<Option<ui::QuestionId>>,
 }
 
 #[component]
 pub fn App() -> impl IntoElement {
     set_quit_mode(QuitMode::LastWindowClosed);
+    let shell = Shell::new();
+    // The menu and the quit key of macOS and Linux.
+    on_quit_request(move || shell.request_quit());
     // macOS has Cmd+Q in the menu it makes, and Linux handles Ctrl+Q. Windows has neither; the
     // menu isn't shown (we draw our own title bar), only its shortcut counts.
     if cfg!(target_os = "windows") {
         set_application_menu(Some(vec![MenuItem::submenu(
             "Vopre",
-            [MenuItem::new("Quit").shortcut("ctrl+q").on_select(quit)],
+            [MenuItem::new("Quit")
+                .shortcut("ctrl+q")
+                .on_select(move || shell.request_quit())],
         )]));
     }
-    let shell = Shell::new();
     window()
         .id("main")
         .title("Vopre".to_owned())
         .default_size(app_window::initial_size())
         .attributes(app_window::attributes())
-        .content(move || shell.view())
+        .on_close_press(move |_| shell.request_quit())
+        .content(move || {
+            // Only in here: outside, it is nsh's hidden host window.
+            shell.window.replace(Some(current_window()));
+            shell.view()
+        })
 }
 
 impl Shell {
@@ -143,10 +157,17 @@ impl Shell {
             // Settings change in bursts (sliders); write once things settle.
             save: work::Debounce::new(Duration::from_millis(400)),
             unsaved: stored(None),
+            window: stored(None),
+            closing: stored(None),
         };
         on_app_quit(move || {
             shell.save_now();
-            async {}
+            let screen = shell.screen.get_untracked();
+            async move {
+                if let Screen::Setup(setup) = screen {
+                    setup.stop_installer().await;
+                }
+            }
         });
         #[cfg(debug_assertions)]
         if shell.start_demo(launch) {

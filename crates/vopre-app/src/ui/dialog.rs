@@ -120,9 +120,9 @@ pub struct Confirm {
     pub danger: bool,
 }
 
-/// Names one asked question.
+/// Names one asked question, for [`is_asking`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct QuestionId(u64);
+pub struct QuestionId(u64);
 
 #[derive(Clone)]
 struct Asked {
@@ -156,7 +156,7 @@ pub fn confirm_while(
     scope: Owner,
     question: impl Fn() -> Option<Confirm> + 'static,
     on_confirm: impl FnOnce() + 'static,
-) {
+) -> QuestionId {
     let asking = global::<Asking>();
     let id = QuestionId(asking.with_untracked(|asking| asking.next));
     let asked = Asked {
@@ -169,11 +169,17 @@ pub fn confirm_while(
         asking.next += 1;
         asking.open.push(asked);
     });
+    id
 }
 
 /// Whether a question is open. Tracked. For shortcuts, which nsh also fires under a dialog.
 pub fn confirming() -> bool {
     global::<Asking>().with(|asking| !asking.open.is_empty())
+}
+
+/// Whether this question is still open. Tracked.
+pub fn is_asking(id: QuestionId) -> bool {
+    global::<Asking>().with(|asking| asking.open.iter().any(|asked| asked.id == id))
 }
 
 /// Shows the questions asked with [`confirm`]. The shell has it once.
