@@ -10,7 +10,7 @@ use nsh_core::element::StyleRefinement;
 use nsh_core::geometry::Axis;
 use nsh_core::prelude::*;
 
-use super::{Icon, icon, label, rem, row, tooltip};
+use super::{Icon, full_text_on_hover, icon, label, rem, row, tooltip};
 
 /// One thing to pick, with its text.
 #[must_use]
@@ -302,6 +302,12 @@ pub fn select<T: Clone + PartialEq + 'static>(
         let value = value.get()?;
         choices.with(|all| all.iter().position(|(one, _)| *one == value))
     });
+    let title = move || {
+        picked
+            .get()
+            .and_then(|ix| choices.with(|all| all.get(ix).map(|c| c.1.clone())))
+            .unwrap_or_default()
+    };
     select_()
         .items(move || {
             choices.with(|all| {
@@ -354,17 +360,11 @@ pub fn select<T: Clone + PartialEq + 'static>(
                 .border_color(|| theme().input)
                 .bg(|| theme().card.opacity(0.5))
                 .opacity(move || if disabled.get() { OFF } else { 1.0 })
-                .child(
-                    text(move || {
-                        picked
-                            .get()
-                            .and_then(|ix| choices.with(|all| all.get(ix).map(|c| c.1.clone())))
-                            .unwrap_or_default()
-                    })
-                    .text_xs()
-                    .min_w_0()
-                    .number_of_lines(1_u32),
-                )
+                // A long title is cut off short of the arrow. Nothing picked, no empty bubble.
+                .child(view().flex_1().min_w_0().child(when(
+                    move || picked.with(Option::is_some),
+                    move || full_text_on_hover(title, |title| text(title).text_xs()),
+                )))
                 .child(icon(Icon::ChevronDown, 0.75)),
         )
 }
