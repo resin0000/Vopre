@@ -8,7 +8,7 @@ use super::tokens::{
     accent, accent_text, card_line, control_radius, danger_color, groove_color, secondary_color,
     subtle_color, success_color, warning_color,
 };
-use super::{Icon, icon, label, rem};
+use super::{Icon, card_title, icon, label, rem};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tone {
@@ -57,9 +57,36 @@ impl Tone {
 pub fn alert(tone: Tone, message: impl IntoReactive<SharedString>) -> View {
     let message = message.into_reactive();
     let spoken = message.clone();
+    info_bar(tone, move || spoken.get().to_string()).child(label(message).flex_1().min_w_0())
+}
+
+/// An [`alert`] with room for a longer message under its title.
+pub fn titled_alert(
+    tone: Tone,
+    title: impl IntoReactive<SharedString>,
+    message: impl IntoReactive<SharedString>,
+) -> View {
+    let (title, message) = (title.into_reactive(), message.into_reactive());
+    let spoken = (title.clone(), message.clone());
+    info_bar(tone, move || {
+        format!("{}: {}", spoken.0.get(), spoken.1.get())
+    })
+    .items_start()
+    .py(rem(0.75))
+    .child(
+        view()
+            .flex_1()
+            .min_w_0()
+            .gap(rem(0.25))
+            .child(card_title(title))
+            .child(label(message).selectable(true)),
+    )
+}
+
+fn info_bar(tone: Tone, spoken: impl Fn() -> String + 'static) -> View {
     view()
         .role(AccessibilityRole::Alert)
-        .label(move || spoken.get().to_string())
+        .label(spoken)
         .flex_row()
         .items_center()
         .gap(rem(0.75))
@@ -71,7 +98,6 @@ pub fn alert(tone: Tone, message: impl IntoReactive<SharedString>) -> View {
         .border_color(card_line)
         .bg(move || tone.tint())
         .child(icon(tone.icon(), 1.0).text_color(move || tone.color()))
-        .child(label(message).flex_1().min_w_0())
 }
 
 /// How much of a bar without an amount moves, and how long it takes from end to end.

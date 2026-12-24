@@ -37,7 +37,10 @@ Pages:
 - The sidebar has icons only while the width of the window / UI scale is below 1008.
 - The title of the page is in the title bar of the window (`Shell::title_line`): what can be pressed
   there needs `.window_drag(false)` around it. The banner of a stopped engine is over every page.
-- First run and setup have no sidebar but a plain title bar (`Shell::plain`).
+- First run and setup have no sidebar but a plain title bar (`Shell::plain`), and one card in the
+  middle: `shared::start_page` with a `start_card`. `on_enter` presses its main button. When a step
+  takes away what had the focus, the card takes it, not a text field of the next step: that submits
+  again and again while Enter is held.
 - `Material` (`window.rs`) says what is behind the window. Windows before 11 22H2 has nothing there,
   so `ui::content_layer`, `sidebar_layer` and `card_fill` are solid. See it on a newer Windows with
   `VOPRE_PREVIEW_BUILD=22000` (debug builds).
@@ -154,13 +157,15 @@ See them all with `--gallery`; `src/demo/gallery.rs` is the example code.
   `view_of_width`, `rem(n)`. Text: `heading`, `card_title`, `label`, `body_text`, `secondary`,
   `muted`, `code`, `full_text_on_hover(text, look)`.
 - **Buttons**: `button(text)`, `icon_button(icon, name)`; then `.primary() .ghost() .danger()
-  .danger_outline() .info()`, `.small() .xsmall() .grow()`, `.icon(..) .disabled(..) .loading(..)
-  .selected(..) .tooltip(..) .element_ref(..) .on_press(..)`. A loading button can't be pressed.
+  .danger_outline() .info()`, `.small() .xsmall() .grow()`, `.icon(..) .icon_from(..) .disabled(..)
+  .loading(..) .selected(..) .tooltip(..) .element_ref(..) .on_press(..)`. A loading button can't be
+  pressed.
 - **Choices**: `segments`, `radio_group` (both with `Choice::new(value, text)`), `select`,
   `checkbox`, `switch`, `slider(..)`, plus `.on_change_end(..)` for what is applied after a drag.
 - **Input**: `text_input`, `text_area`, `search_input`, `number_input` (`None` = empty).
-- **Feedback**: `alert(Tone, text)` (add a button with `.child`), `progress_bar(name, fraction)`
-  (0 to 1, `None` = unknown: a part of it moves), `spinner`, `tag`, `kbd`, `skeleton`, `info_hint`, `with_hint`.
+- **Feedback**: `alert(Tone, text)` (add a button with `.child`), `titled_alert(Tone, title, text)`,
+  `progress_bar(name, fraction)` (0 to 1, `None` = unknown: a part of it moves), `spinner`, `tag`,
+  `kbd`, `skeleton`, `info_hint`, `with_hint`.
 - **Lists**: `disclosure_button` with `collapsible`; `virtual_list(count, row_height, row)`. A row
   is built once per cell and reused: read `at.index()` inside the closures.
 - **Icons**: `icon(Icon::X, rems)`, Lucide only. Add another in `ui/icons.rs` with its SVG.
@@ -250,4 +255,5 @@ play. A job at 66 BPM fails. One with MIDI has a step without a percentage and a
 job finishes its step first.
 
 Both are only in debug builds. Without `--data-dir` the app uses the real data folder. Setup with
-invented steps: set `VOPRE_PREVIEW_SETUP` (see `setup/preview.rs`).
+invented steps: set `VOPRE_PREVIEW_SETUP` (see `setup/preview.rs`). *Change folder…* leads
+to the first run from there; the folder isn't saved as the choice then.

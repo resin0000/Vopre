@@ -173,6 +173,12 @@ impl Button {
         self
     }
 
+    /// [`Button::icon`], read again when it changes: the button stays, and with it the focus.
+    pub fn icon_from(mut self, icon: impl Fn() -> Icon + 'static) -> Self {
+        self.icon = Some(Reactive::Bound(std::rc::Rc::new(icon)));
+        self
+    }
+
     pub fn disabled(mut self, disabled: impl IntoReactive<bool>) -> Self {
         self.disabled = disabled.into_reactive();
         self

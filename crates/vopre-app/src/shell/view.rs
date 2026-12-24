@@ -13,7 +13,7 @@ use crate::services::open;
 use crate::t;
 use crate::ui::{
     self, Icon, Tone, alert, button, confirm_host, content_layer, divider_color, heading,
-    icon_button, label, rem, row, secondary, sidebar_layer, toast_host,
+    icon_button, rem, row, secondary, toast_host,
 };
 use crate::window::{self, TITLE_BAR};
 
@@ -150,21 +150,20 @@ impl Shell {
         view()
             .flex_1()
             .min_h_0()
+            .bg(content_layer)
             .child(self.title_bar())
-            .child(view().flex_1().min_h_0().bg(content_layer).child(screen))
+            .child(view().flex_1().min_h_0().child(screen))
     }
 
-    /// Logo and name on the left, then the app's own controls, then the system's window buttons.
+    /// The app's own controls, then the system's window buttons. Logo and name are on the page.
     fn title_bar(self) -> View {
         row()
             .h(px(TITLE_BAR))
             .flex_none()
-            .bg(sidebar_layer)
+            .justify_end()
             .window_drag(true)
-            .pl(move || title_bar().left + px(14.0))
+            .pl(move || title_bar().left)
             .pr(move || title_bar().right + px(8.0))
-            .child(image(logo()).size(px(18.0)).accessible(false))
-            .child(label("Vopre").font_weight(FontWeight::SEMIBOLD).flex_1())
             .child(
                 row()
                     .gap(rem(0.25))

@@ -34,7 +34,7 @@ pub use self::{
         dialog_actions, is_asking,
     },
     face::{Face, button_face, face},
-    feedback::{Tone, alert, kbd, progress_bar, skeleton, spinner, tag},
+    feedback::{Tone, alert, kbd, progress_bar, skeleton, spinner, tag, titled_alert},
     icons::{Icon, icon},
     input::{number_input, search_input, text_area, text_input},
     list::{collapsible, disclosure_button, virtual_list},
