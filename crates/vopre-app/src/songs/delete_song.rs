@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use vopre_core::job::{JobModel, Saved};
 use vopre_core::{cache_prune, units};
 use vopre_protocol::{SongsDelete, SongsDeleteParams, SongsDeleteResult};
 
@@ -12,20 +13,27 @@ use crate::t;
 use crate::ui::{Confirm, ToastKind, confirm, toast};
 
 impl Songs {
-    /// `cached`: the cache of this name is this song's, so it is deleted too.
-    pub(super) fn confirm_delete_song(self, cached: bool) {
+    pub(super) fn confirm_delete_song(self) {
         let Some(song) = self.job.model.with(|model| model.open_to_delete()) else {
             return;
         };
-        let cache = cached.then(|| {
+        // The cache is found by the name alone, so it may be another song's.
+        let cached = |model: &mut JobModel| match model.open_state() {
+            Saved::Ready(song) => song.can_redo,
+            _ => false,
+        };
+        let cache = self.job.model.with(cached).then(|| {
             let cache = self.job.engine().data().song_cache().join(&song.name);
-            let size = units::bytes(cache_prune::dir_size(&cache));
-            t!("job.delete.cache", size = size)
+            cache_prune::dir_size(&cache)
         });
+        let cache = cache.filter(|size| *size > 0);
         let body = [
-            Some(t!("job.delete.body")),
+            Some(match cache {
+                Some(_) => t!("job.delete.body"),
+                None => t!("songs.delete_files"),
+            }),
             Some(t!("job.delete.output", path = song.dir.display())),
-            cache,
+            cache.map(|size| t!("job.delete.cache", size = units::bytes(size))),
             Some(t!("job.delete.after")),
         ];
         let question = Confirm {

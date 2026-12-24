@@ -61,11 +61,14 @@ impl Shell {
                     asked.replace(true);
                 }
             });
-            pages.root.on_focus_in(move || {
-                if !untracked(confirming) && asked.replace(false) {
-                    pages.focus();
-                }
-            });
+            // The delete button is in the title bar, outside of the root.
+            for place in [pages.root, songs.delete_button] {
+                place.on_focus_in(move || {
+                    if !untracked(confirming) && asked.replace(false) {
+                        pages.focus();
+                    }
+                });
+            }
             songs.bind_player_keys(free);
         }
     }

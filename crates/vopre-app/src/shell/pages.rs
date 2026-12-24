@@ -96,8 +96,8 @@ impl Pages {
             _ => {}
         }
         self.songs.show_player(to == Page::Song);
-        // The search box of the library takes the focus by itself.
-        if to != Page::Models {
+        // The search boxes of these take the focus by themselves.
+        if !matches!(to, Page::Songs | Page::Models) {
             self.focus();
         }
     }
@@ -156,10 +156,11 @@ impl Pages {
         }
     }
 
-    /// The button or the search box beside the title.
+    /// The buttons and the search box beside the title.
     pub fn action(self, page: Page) -> Option<AnyElement> {
         match page {
-            Page::Songs => Some(self.songs.refresh_button().into_element()),
+            Page::Songs => Some(self.songs.list_actions().into_element()),
+            Page::Song => Some(self.songs.song_actions().into_element()),
             Page::Models => Some(self.library().search().into_element()),
             _ => None,
         }

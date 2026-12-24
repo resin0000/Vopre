@@ -3,7 +3,7 @@
 
 mod actions;
 mod cells;
-mod controls;
+pub mod controls;
 mod install;
 mod list;
 pub mod picker;

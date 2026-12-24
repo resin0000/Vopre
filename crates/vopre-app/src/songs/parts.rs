@@ -1,16 +1,16 @@
 //! The parts of the page of a song.
 
-use std::path::PathBuf;
-
 use nsh_base::{TextViewPart, TextViewParts, text_view};
 use nsh_core::prelude::*;
 use vopre_protocol::Localized;
 
 use super::Songs;
 use crate::i18n;
-use crate::services::open;
 use crate::t;
-use crate::ui::{Icon, button, card, card_title, col, muted, rem, row};
+use crate::ui::{
+    Icon, body_text, card, card_fill, card_line, card_radius, divider, expander, icon, muted, rem,
+    row, secondary_color, spinner,
+};
 
 /// What a song's page tells about it, as far as it is known.
 pub(super) struct Facts {
@@ -21,46 +21,49 @@ pub(super) struct Facts {
 }
 
 impl Songs {
-    /// Open the open song's folder `dir`, and delete the song if the engine would do that.
-    /// `cached`: the cache goes with it.
-    pub(super) fn song_actions(self, dir: PathBuf, can_delete: bool, cached: bool) -> View {
-        row()
-            .flex_wrap()
-            .justify_between()
-            .child(
-                button(|| t!("job.done.open_folder"))
-                    .primary()
-                    .icon(Icon::FolderOpen)
-                    .on_press(move || open::path(&dir)),
-            )
-            .children(can_delete.then(|| {
-                // While a job, a deletion or a cleanup is at work no song can be deleted.
-                let off = computed(move || {
-                    self.job.read_run(|model| {
-                        model.work_blocker(false).is_some() || model.open_to_delete().is_none()
-                    })
-                });
-                button(|| t!("job.delete.button"))
-                    .danger_outline()
-                    .icon(Icon::Trash)
-                    .disabled(off)
-                    .on_press(move || self.confirm_delete_song(cached))
-            }))
-    }
-
     /// The player, if the page has something to play.
     pub(super) fn player_card(self) -> impl IntoElement {
         dynamic(move || self.player.get().map(|player| player.view()))
     }
+
+    /// The summary of the last job of this session on the open song, if there was one.
+    pub(super) fn summary(self) -> impl IntoElement {
+        dynamic(move || {
+            let summary = self.job.read_run(|model| {
+                let song = model.open_song()?;
+                model.summary(song).cloned()
+            })?;
+            let opened = move || {
+                view()
+                    .child(divider().mx(rem(1.0)))
+                    .child(view().p(rem(1.0)).child(summary_text(summary.clone())))
+            };
+            let card = view()
+                .rounded(card_radius())
+                .border_1()
+                .border_color(card_line)
+                .bg(card_fill)
+                .child(expander(|| t!("job.done.summary"), self.show_summary, 1.0))
+                .child(when(self.show_summary, opened));
+            Some(card)
+        })
+    }
 }
 
-/// A fact about the song, under its name.
+/// A tile with a fact about the song.
 fn fact(name: fn() -> String, value: Text) -> View {
-    col()
-        .gap(px(2.0))
-        .min_w(rem(7.0))
+    view()
+        .flex_1()
+        .min_w(rem(12.0))
+        .gap(rem(0.125))
+        .px(rem(1.0))
+        .py(rem(0.75))
+        .rounded(card_radius())
+        .border_1()
+        .border_color(card_line)
+        .bg(card_fill)
         .child(muted(name))
-        .child(value.text_lg().font_weight(FontWeight::SEMIBOLD))
+        .child(value.text_xl().font_weight(FontWeight::SEMIBOLD))
 }
 
 /// `None` when nothing is known.
@@ -72,7 +75,7 @@ pub(super) fn facts(known: Facts) -> Option<View> {
         lead_in_sec,
     } = known;
     let all: Vec<View> = [
-        (!bpm.is_empty()).then(|| fact(|| t!("job.done.bpm"), text(bpm))),
+        (!bpm.is_empty()).then(|| fact(|| t!("create.tempo.title"), text(format!("{bpm} BPM")))),
         // The engine sends these in every language.
         key.map(|key| {
             let key = text(move || key.get(i18n::language()).to_owned());
@@ -90,13 +93,32 @@ pub(super) fn facts(known: Facts) -> Option<View> {
     .into_iter()
     .flatten()
     .collect();
-    (!all.is_empty()).then(|| row().items_start().gap_8().flex_wrap().children(all))
+    (!all.is_empty()).then(|| {
+        row()
+            .items_stretch()
+            .gap(rem(0.75))
+            .flex_wrap()
+            .children(all)
+    })
 }
 
-pub(super) fn summary_card(summary: Localized) -> View {
-    col()
-        .child(card_title(|| t!("job.done.summary")))
-        .child(card().p_4().child(summary_text(summary)))
+/// In place of the player.
+pub(super) fn no_audio() -> View {
+    card()
+        .items_center()
+        .py(rem(2.0))
+        .child(icon(Icon::Headphones, 1.5).text_color(secondary_color))
+        .child(body_text(|| t!("job.saved.no_audio")).text_center())
+}
+
+/// In place of what isn't there yet.
+pub(super) fn waiting(what: fn() -> String) -> View {
+    view()
+        .items_center()
+        .gap(rem(0.75))
+        .py(rem(4.0))
+        .child(spinner(1.5).text_color(secondary_color))
+        .child(body_text(what).text_center())
 }
 
 fn summary_text(summary: Localized) -> impl IntoElement {

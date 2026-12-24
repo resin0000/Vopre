@@ -1,21 +1,56 @@
-//! The page of the open song: what is known of it, the player, and the ways to change it. While
-//! something else needs its files, it only says so: the bottom bar has the job.
+//! The page of the open song: the player, what is known of the song, and the ways to change it.
+//! While something else needs its files, it only says so: the bottom bar has the job.
 
-use nsh_base::theme;
 use nsh_core::prelude::*;
 use vopre_core::job::{JobModel, Saved, SavedSong, SongUse, StartBlocker};
 use vopre_protocol::JobMode;
 
-use super::parts::{Facts, facts, summary_card};
+use super::parts::{Facts, facts, no_audio, waiting};
 use super::{Songs, SongsEvent};
 use crate::job::texts;
+use crate::services::open;
 use crate::t;
 use crate::ui::{
-    BAR_ROOM, Icon, Tone, alert, body_text, button, card_title, col, icon, label, muted, rem, row,
-    scroll_from, spinner,
+    BAR_ROOM, Icon, Tone, alert, button, col, group, icon_button, link_row, rem, row, scroll_from,
 };
 
 impl Songs {
+    /// Open the song's folder and delete the song, for the title bar.
+    pub fn song_actions(self) -> View {
+        // Also while the song is read again, so that the button doesn't come and go.
+        let can_delete = computed(move || {
+            self.job.read_run(|model| match model.open_state() {
+                Saved::Ready(song) => song.can_delete,
+                _ => true,
+            })
+        });
+        // While a job, a deletion or a cleanup is at work no song can be deleted.
+        let off = computed(move || {
+            self.job.read_run(|model| {
+                model.work_blocker(false).is_some() || model.open_to_delete().is_none()
+            })
+        });
+        let open_folder = move || {
+            let song = self.job.model.with(|model| model.open_song().cloned());
+            if let Some(song) = song {
+                open::path(&song.dir);
+            }
+        };
+        row()
+            .child(
+                button(|| t!("songs.open_folder"))
+                    .icon(Icon::FolderOpen)
+                    .on_press(open_folder),
+            )
+            .child(when(can_delete, move || {
+                icon_button(|| Icon::Trash, || t!("job.delete.button"))
+                    .standard()
+                    .disabled(off)
+                    .element_ref(self.delete_button)
+                    .on_press(move || self.confirm_delete_song())
+            }))
+    }
+
     /// `width` rems wide at most.
     pub fn song_page(self, width: f32) -> AnyElement {
         let in_use = computed(move || self.job.read_run(JobModel::open_use));
@@ -50,7 +85,11 @@ impl Songs {
             Saved::Failed { error, .. } => alert(Tone::Danger, move || {
                 t!("job.saved.failed", error = error.as_str())
             })
-            .child(button(|| t!("common.retry")).on_press(move || self.reread_open())),
+            .child(button(|| t!("common.retry")).on_press(move || {
+                self.reread_open();
+                // The button goes.
+                self.focus();
+            })),
         })
     }
 
@@ -64,65 +103,45 @@ impl Songs {
             lead_in_sec: song.lead_in_sec,
         };
         view()
-            .gap_5()
+            .gap(rem(1.5))
+            .child(if has_audio {
+                view().child(self.player_card())
+            } else {
+                no_audio()
+            })
             .children(facts(known))
-            .child(self.song_actions(song.dir, song.can_delete, song.can_redo))
-            .child(self.player_card())
-            .children((!has_audio).then(|| body_text(|| t!("job.saved.no_audio"))))
             .child(change)
-            .child(dynamic(move || {
-                let summary = self.job.read_run(|model| {
-                    let song = model.open_song()?;
-                    model.summary(song).cloned()
-                });
-                summary.map(summary_card)
-            }))
+            .child(self.summary())
     }
 
     /// Another tempo, and the ways to the Redo pages.
     fn change_song(self, song: &SavedSong) -> View {
         let can_redo = song.can_redo;
         let choices = self.job.model.with(|model| model.open_tempo_choices());
-        let has_tempo = !choices.is_empty();
-        let blocker = computed(move || {
-            if can_redo {
-                self.tempo_blocker().filter(|_| has_tempo)
-            } else {
-                Some(StartBlocker::StemsGone)
-            }
-        });
-        let redo = |name: fn() -> String, mode: JobMode| {
-            button(name)
-                .disabled(!can_redo)
-                .on_press(move || self.send(SongsEvent::Redo(mode)))
+        let redo = |name: fn() -> String, caption: fn() -> String, mode: JobMode| {
+            link_row(name, Some(caption.into_reactive()), !can_redo, move || {
+                self.send(SongsEvent::Redo(mode));
+            })
         };
+        let midi = redo(
+            || t!("songs.redo_midi"),
+            || t!("songs.redo_midi_caption"),
+            JobMode::Separate,
+        );
+        let mmo = redo(
+            || t!("songs.make_mmo"),
+            || t!("songs.make_mmo_caption"),
+            JobMode::Mmo,
+        );
+        let tempo = (!choices.is_empty()).then(|| self.tempo_row(choices));
         col()
-            .gap(rem(0.75))
-            .child(card_title(|| t!("songs.change")))
-            .children(has_tempo.then(|| self.tempo_redo(choices)))
-            .child(
-                row()
-                    .flex_wrap()
-                    .child(redo(|| t!("songs.redo_midi"), JobMode::Separate))
-                    .child(redo(|| t!("songs.make_mmo"), JobMode::Mmo)),
-            )
-            .child(when(
-                move || blocker.with(Option::is_some),
-                move || {
-                    row()
-                        .gap_1()
-                        .child(icon(Icon::Info, 0.875).text_color(|| theme().muted_foreground))
-                        .child(
-                            muted(move || {
-                                blocker.get().map(texts::start_blocker).unwrap_or_default()
-                            })
-                            .flex_1(),
-                        )
-                },
+            .child(group(
+                || t!("songs.change"),
+                tempo.into_iter().chain([midi, mmo]),
             ))
+            .children(
+                (!can_redo)
+                    .then(|| alert(Tone::Info, || texts::start_blocker(StartBlocker::StemsGone))),
+            )
     }
-}
-
-fn waiting(what: fn() -> String) -> View {
-    view().child(row().child(spinner(0.875)).child(label(what)))
 }

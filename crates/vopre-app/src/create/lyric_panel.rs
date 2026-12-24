@@ -6,9 +6,11 @@ use vopre_core::job::StartPage;
 use vopre_protocol::LyricLanguage;
 
 use super::Create;
-use super::parts::{SUB, SUB_SUB, below, expander, hinted, more_rows, words};
+use super::parts::{SUB, SUB_SUB, below, hinted, more_rows, words};
 use crate::t;
-use crate::ui::{Choice, custom_row, option_row, rem, secondary, segments, switch, text_area};
+use crate::ui::{
+    Choice, custom_row, expander, option_row, rem, secondary, segments, switch, text_area,
+};
 
 /// The box grows with the lyrics between these.
 const LINES: (f32, f32) = (4.0, 8.0);

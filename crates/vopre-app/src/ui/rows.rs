@@ -3,8 +3,12 @@
 use nsh_core::PointerEvents;
 use nsh_core::prelude::*;
 
-use super::tokens::{card_fill, card_line, card_radius};
-use super::{card_title, col, divider, label, muted, rem, secondary, tooltip};
+use super::tokens::{
+    card_fill, card_line, card_radius, secondary_color, subtle_color, tertiary_color, text_color,
+};
+use super::{
+    Icon, card_title, col, divider, focus_ring, icon, label, muted, rem, secondary, tooltip,
+};
 
 /// Options that belong together: their title above one card, whose rows ([`option_row`],
 /// [`sub_row`]) are parted by lines.
@@ -56,6 +60,84 @@ pub fn sub_row(
     control: impl IntoElement,
 ) -> View {
     option_row(name, caption, control).pl(rem(2.5))
+}
+
+/// A row that leads to another page.
+pub fn link_row(
+    name: impl IntoReactive<SharedString>,
+    caption: Option<Reactive<SharedString>>,
+    disabled: impl IntoReactive<bool>,
+    on_press: impl Fn() + 'static,
+) -> View {
+    let button = pressed_row(
+        name,
+        caption,
+        1.0,
+        disabled,
+        || Icon::ChevronRight,
+        on_press,
+    );
+    view().child(button)
+}
+
+/// A row that opens and closes those that follow it, `indent` rems in.
+pub fn expander(name: impl IntoReactive<SharedString>, open: Signal<bool>, indent: f32) -> View {
+    let chevron = move || {
+        if open.get() {
+            Icon::ChevronUp
+        } else {
+            Icon::ChevronDown
+        }
+    };
+    let button = pressed_row(name, None, indent, false, chevron, move || {
+        open.update(|open| *open = !*open);
+    });
+    view().child(button.expanded(move || Some(open.get())))
+}
+
+fn pressed_row(
+    name: impl IntoReactive<SharedString>,
+    caption: Option<Reactive<SharedString>>,
+    indent: f32,
+    disabled: impl IntoReactive<bool>,
+    glyph: impl Fn() -> Icon + 'static,
+    on_press: impl Fn() + 'static,
+) -> nsh_base::ButtonElement {
+    let name = name.into_reactive();
+    let spoken = name.clone();
+    let glyph = computed(move || Some(glyph()));
+    let disabled = disabled.into_reactive();
+    let off = computed(move || disabled.get());
+    let ink =
+        move |on: fn() -> AdaptiveColor| move || if off.get() { tertiary_color() } else { on() };
+    nsh_base::button()
+        .on_press(on_press)
+        .disabled(off)
+        .accessibility_label(move || Some(spoken.get()))
+        .flex_row()
+        .items_center()
+        .gap(rem(1.0))
+        .min_h(rem(3.25))
+        .pl(rem(indent))
+        .pr(rem(1.0))
+        .py(rem(0.625))
+        .rounded(card_radius())
+        .hover(move |s| s.style_with(move |s| if off.get() { s } else { s.bg(subtle_color()) }))
+        .focus_visible(focus_ring)
+        .child(
+            view()
+                .flex_1()
+                .min_w_0()
+                .gap(rem(0.125))
+                .child(label(name).text_color(ink(text_color)))
+                .children(
+                    caption.map(|caption| secondary(caption).text_color(ink(secondary_color))),
+                ),
+        )
+        .child(dynamic(move || {
+            let glyph = glyph.get();
+            glyph.map(|glyph| icon(glyph, 0.875).text_color(ink(secondary_color)))
+        }))
 }
 
 /// A name that may be cut off; hovering shows `full` (a path).

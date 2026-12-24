@@ -128,11 +128,6 @@ impl Button {
         self.look(Look::Danger)
     }
 
-    /// Leads to deleting something. Looks like [`Button::danger`].
-    pub fn danger_outline(self) -> Self {
-        self.danger()
-    }
-
     /// Points at news (an update).
     pub fn info(self) -> Self {
         self.look(Look::Info)

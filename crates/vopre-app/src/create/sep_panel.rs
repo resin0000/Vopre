@@ -6,11 +6,11 @@ use vopre_core::job::StartPage;
 use vopre_core::settings::{MAX_BPM, MIN_BPM, Tier};
 use vopre_protocol::JobMode;
 
-use super::parts::{hinted, link_row, words};
+use super::parts::{hinted, words};
 use super::{Create, texts};
 use crate::shared::tier_label;
 use crate::t;
-use crate::ui::{Choice, custom_row, group, label, number_input, secondary, segments};
+use crate::ui::{Choice, custom_row, group, label, link_row, number_input, secondary, segments};
 
 impl Create {
     pub(super) fn separation_group(self) -> View {
@@ -83,6 +83,11 @@ impl Create {
     }
 
     pub(super) fn models_row(self, page: StartPage) -> View {
-        link_row(|| t!("create.models.title"), move || self.open_models(page))
+        link_row(
+            || t!("create.models.title"),
+            None,
+            false,
+            move || self.open_models(page),
+        )
     }
 }

@@ -17,15 +17,16 @@ impl Create {
         let form = col().gap(rem(1.5));
         let form = match mode {
             JobMode::Separate => {
-                // By hand, some models still run. The Create pages have the choice of a quality.
+                // By hand, some models still run: those that make the MIDI. The choice of a quality is
+                // on the Create pages.
                 let has_steps =
                     move || self.job.option(|o| o.is_manual()) && self.transcribes(page);
-                let tempo = view()
-                    .child(self.tempo_row(page))
+                let midi = view()
+                    .child(self.midi_rows())
                     .child(more_rows(has_steps, move || vec![self.models_row(page)]));
                 form.child(group(
                     || t!("create.extras"),
-                    [tempo, self.midi_rows(), self.lyric_rows(page)],
+                    [self.tempo_row(page), midi, self.lyric_rows(page)],
                 ))
                 .child(self.files_group(false))
             }
@@ -33,6 +34,6 @@ impl Create {
                 .child(group(|| t!("create.mix.title"), [self.level_row()]))
                 .child(group(|| t!("create.file.title"), [self.format_row()])),
         };
-        self.scrolling(form.child(self.job_models(page)), width, scrolled)
+        self.scrolling(form, width, scrolled)
     }
 }

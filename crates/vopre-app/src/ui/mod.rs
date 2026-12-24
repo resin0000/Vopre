@@ -37,7 +37,10 @@ pub use self::{
     icons::{Icon, icon},
     input::{number_input, search_input, text_area, text_input},
     list::{collapsible, disclosure_button, virtual_list},
-    rows::{custom_row, group, name_with_path, option_row, sub_row, value_text, with_placeholder},
+    rows::{
+        custom_row, expander, group, link_row, name_with_path, option_row, sub_row, value_text,
+        with_placeholder,
+    },
     toast::{ToastKind, toast, toast_host},
     tokens::{
         accent, accent_text, bar_radius, card_fill, card_line, card_radius, content_layer,

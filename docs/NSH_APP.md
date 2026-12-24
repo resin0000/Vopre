@@ -22,7 +22,7 @@ All screens have the same form:
 | `Setup` | until the engine is ready | `unfinished stop_installer view` | `TierChosen`, `Ready` (last), `ChangeFolder` |
 | `Pages` (`shell/pages.rs`) | as long as the engine | `switch title caption action view unfinished` | those of the next ones |
 | ├ `JobHandle` | as long as the engine | `start request_cancel dismiss unfinished set_sound set_default_output_dir on_progress on_engine_exited` | `OptionsChanged`, `ComputeChanged`, `Ended` |
-| ├ `Songs` | as long as the engine | `list_page song_page open_name open_result start_redo redo_again show_player load_songs` | `Show`, `Redo`, `Deleted` |
+| ├ `Songs` | as long as the engine | `list_page list_actions song_page song_actions open_name open_result start_redo redo_again show_player load_songs` | `Show`, `Redo`, `Separate`, `Deleted` |
 | ├ `Models` | from first opening, as long as the engine | `show hide count_text search read cancel_download dismiss_outcome unfinished view` | `on_download_end` |
 | ├ `Create` | as long as the engine | `create_form redo_form models_page form redo_params start submit show_missing_model accept_files` | `ChooseModels` |
 | ├ `Bar` | as long as the engine | `view is_open close covers` | see `BarEvent` |
@@ -47,6 +47,13 @@ Pages:
 - The open song is `JobModel::open_song`, a name **and** a folder: two songs can share a name. It
   stays open when its page is left, and has nothing to do with the Create form. `Page::Song` shows it,
   or the job, deletion or cleanup that has its files (`open_use`).
+- What the list of songs is searched, filtered and sorted by, and how far it is scrolled, is in `Songs`,
+  so it stays when the page is left. `songs/lines.rs` makes the lines of the list: a group's title is a
+  line as high as a song's, since `ui::virtual_list` has one height for all, and each song draws its
+  piece of the card.
+- `services/clock.rs` has the time zone: the standard library doesn't know it.
+- The buttons of the title bar are outside of `Pages::root`: what hands the focus back after a question
+  (`shell/keys.rs`) has to know `Songs::delete_button` too.
 - `Page::Redo(mode)` makes things from the open song again: `Separate` its MIDI and lyrics, `Mmo` a
   backing track. It shows the cards of `create` (`create/redo.rs`), which take a `StartPage` to
   know whose tempo and lyrics they edit: those typed on Redo are in the model's `RedoForm`.
@@ -160,12 +167,12 @@ changes. Cancelling a task stops its callbacks, not blocking work, which needs a
 
 See them all with `--gallery`; `src/demo/gallery.rs` is the example code.
 
-- **Layout**: `page(max_width, content)`, `card`, `row`, `col`, `divider`,
-  `view_of_width`, `rem(n)`. Rows of settings: `group`, `option_row`, `custom_row`, `sub_row`.
+- **Layout**: `page(max_width, content)`, `card`, `row`, `col`, `divider`, `view_of_width`,
+  `rem(n)`. Rows of settings: `group`, `option_row`, `custom_row`, `sub_row`, `link_row`, `expander`.
   Text: `heading`, `card_title`, `label`, `body_text`, `secondary`, `muted`, `code`,
   `full_text_on_hover(text, look)`.
 - **Buttons**: `button(text)`, `icon_button(icon, name)`; then `.primary() .ghost() .danger()
-  .danger_outline() .info()`, `.small() .xsmall()`, `.icon(..) .icon_from(..) .disabled(..)
+  .info()`, `.small() .xsmall()`, `.icon(..) .icon_from(..) .disabled(..)
   .loading(..) .selected(..) .tooltip(..) .element_ref(..) .on_press(..)`. A loading button can't be
   pressed.
 - **Choices**: `segments`, `radio_group` (both with `Choice::new(value, text)`), `select`,
@@ -258,9 +265,11 @@ cargo run -p vopre-app --locked -- --demo --data-dir <new folder>      # with a 
 cargo run -p vopre-app --locked -- --gallery --data-dir <new folder>   # every control
 ```
 
-The demo has two songs of one name, one whose cache is gone, one without MIDI and one with nothing to
-play. A job at 66 BPM fails. One with MIDI has a step without a percentage and a skipped one. A cancelled
-job finishes its step first.
+The demo has songs of today, this week and long ago: two of one name, one whose cache is gone, one
+without MIDI, one with nothing to play, one about which little is known, and some that open slowly, fail
+to open the first time or can't be deleted (`demo/songs.rs`). Set `VOPRE_PREVIEW_SONGS` to `none`, `slow`
+or `fail` for the other states of the list. A job at 66 BPM fails. One with MIDI has a step without a
+percentage and a skipped one. A cancelled job finishes its step first.
 
 Both are only in debug builds. Without `--data-dir` the app uses the real data folder. Setup with
 invented steps: set `VOPRE_PREVIEW_SETUP` (see `setup/preview.rs`). *Change folder…* leads

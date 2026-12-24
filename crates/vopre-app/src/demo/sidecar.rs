@@ -11,6 +11,8 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use vopre_core::job::format_bpm;
 
+use super::songs;
+
 const CANCELLED: i64 = -32800;
 /// Size of every pretend model file.
 const MODEL_BYTES: u64 = 24 * 1024 * 1024;
@@ -22,46 +24,25 @@ const INSTALLED: [&str; 4] = [
     "sep_lists",
 ];
 
-/// What a pretend song has to play, each with the pitch of its tone.
-const TRACKS: [(&str, f32); 4] = [
-    ("original", 220.0),
-    ("instrumental", 330.0),
-    ("main_vocal", 440.0),
-    ("backing_vocal", 550.0),
-];
-/// Stands for the tempo in the MIDI files of a pretend song. A song without it has no MIDI.
-const TEMPO_FILE: &str = "tempo.txt";
-/// In a song's cache: the folder of the song it belongs to.
-const OWNER_FILE: &str = "owner.txt";
-/// A second folder with songs, like another output folder.
-const ELSEWHERE: &str = "elsewhere";
-/// The folder, name and tempo of the songs that are there from the start, and whether they are
-/// cached. Two share a name, so only one of them has the cache.
-const SONGS: [(&str, &str, Option<&str>, bool); 4] = [
-    ("songs", "First song", Some("70"), true),
-    (ELSEWHERE, "First song", Some("96"), false),
-    ("songs", "Cache cleaned up", Some("120"), false),
-    ("songs", "No MIDI", None, true),
-];
 /// A job at this tempo fails, to see what that looks like.
 const FAILING_BPM: f64 = 66.0;
+/// Of audio in the songs that jobs make.
+const SECONDS: u32 = 20;
 /// The engine can't say how far this stage is, so it takes a while here.
 const UNMEASURED: &str = "beat_grid";
+/// Other states of the list of songs: `none` (no songs yet), `slow`, or `fail` (the first time).
+const PREVIEW_SONGS: &str = "VOPRE_PREVIEW_SONGS";
+const SLOW: Duration = Duration::from_secs(4);
 
 pub fn run(root: &Path) {
     let server = serve_models();
-    let songs = root.join("songs");
-    for (folder, name, bpm, cached) in SONGS {
-        let dir = root.join(folder).join(name);
-        write_song(&dir, bpm);
-        if cached {
-            write_cache(root, &dir);
-        }
+    let folder = root.join("songs");
+    let state = std::env::var(PREVIEW_SONGS).unwrap_or_default();
+    if state != "none" {
+        songs::write_all(root);
     }
-    // Nothing to play.
-    let empty = songs.join("二番目の曲");
-    std::fs::create_dir_all(&empty).expect("songs can be written");
-    write_cache(root, &empty);
+    // Whether what fails the first time did.
+    let (mut list_failed, mut song_failed) = (state != "fail", false);
     // The request a `$/cancel` was sent for.
     let cancelled = Arc::new(AtomicU64::new(0));
     for line in std::io::stdin().lock().lines() {
@@ -79,51 +60,41 @@ pub fn run(root: &Path) {
                     "sidecar_version": "demo", "python": "3.12.0", "torch": "2.8.0",
                     "onnxruntime": "1.22.0", "cpu_threads": 8, "load_seconds": 0.1,
                     "device": { "status": "cuda", "use_gpu": true, "gpu_name": "Demo GPU" },
-                    "paths": { "data": root, "models": root.join("models"), "songs": songs },
+                    "paths": { "data": root, "models": root.join("models"), "songs": folder },
                 }),
             ),
             "models.catalog" => reply(&id, catalog(root, server)),
             "songs.list" => {
-                let all: Vec<Value> = [songs.clone(), root.join(ELSEWHERE)]
-                    .iter()
-                    .filter_map(|folder| folder.read_dir().ok())
-                    .flatten()
-                    .flatten()
-                    .map(|dir| {
-                        let (name, dir) = (dir.file_name(), dir.path());
-                        json!({
-                            "name": name.to_string_lossy(), "can_redo": has_cache(root, &dir),
-                            "has_midi": dir.join(TEMPO_FILE).exists(), "dir": dir,
-                        })
-                    })
-                    .collect();
-                reply(&id, json!({ "songs": all }));
+                if !std::mem::replace(&mut list_failed, true) {
+                    fail(&id, "Reading the songs fails once here.");
+                    continue;
+                }
+                let root = root.to_path_buf();
+                answer(id, state == "slow", move || songs::list(&root));
             }
             "songs.info" => {
-                let dir = song_dir(&songs, &params["name"], &params["dir"]);
-                let bpm = std::fs::read_to_string(dir.join(TEMPO_FILE)).ok();
-                reply(
-                    &id,
-                    json!({
-                        "can_redo": has_cache(root, &dir), "can_delete": true,
-                        "has_midi": bpm.is_some(), "has_main_midi": bpm.is_some(),
-                        "has_backing_midi": bpm.is_some(), "bpm": bpm.unwrap_or_default(),
-                        "lead_in_sec": 0.0, "key": { "en": "A minor" }, "backing_voices": 2,
-                        "preview": preview(&dir), "dir": dir,
-                    }),
-                );
+                let dir = song_dir(&folder, &params["name"], &params["dir"]);
+                if dir.ends_with(songs::FAILS_ONCE) && !std::mem::replace(&mut song_failed, true) {
+                    fail(&id, "This song always fails once here.");
+                    continue;
+                }
+                let root = root.to_path_buf();
+                let is_slow = dir.ends_with(songs::SLOW);
+                answer(id, is_slow, move || songs::info(&root, &dir));
             }
             "songs.delete" => {
-                // Only what `run_job` or the start of the demo made.
-                let dir = song_dir(&songs, &params["name"], &params["dir"]);
-                let known = [songs.clone(), root.join(ELSEWHERE)];
-                if known.iter().any(|folder| dir.parent() == Some(folder)) {
-                    if has_cache(root, &dir) {
-                        let _ = std::fs::remove_dir_all(cache_of(root, &dir));
-                    }
-                    let _ = std::fs::remove_dir_all(dir);
+                let dir = song_dir(&folder, &params["name"], &params["dir"]);
+                if dir.ends_with(songs::STAYS) {
+                    fail(&id, "This song can't be deleted here.");
+                    continue;
                 }
-                reply(&id, json!({ "kept": [] }));
+                let root = root.to_path_buf();
+                // Long enough to see it.
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_secs(1));
+                    songs::delete(&root, &dir);
+                    reply(&id, json!({ "kept": [] }));
+                });
             }
             "job.run" => {
                 let (root, cancelled) = (root.to_path_buf(), cancelled.clone());
@@ -152,30 +123,29 @@ fn reply(id: &Value, result: Value) {
     send(json!({ "jsonrpc": "2.0", "id": id, "result": result }));
 }
 
+fn fail(id: &Value, message: &str) {
+    send(json!({
+        "jsonrpc": "2.0", "id": id, "error": { "code": -32603, "message": message },
+    }));
+}
+
+/// Now, or after [`SLOW`] while other requests are answered.
+fn answer(id: Value, is_slow: bool, result: impl FnOnce() -> Value + Send + 'static) {
+    if !is_slow {
+        return reply(&id, result());
+    }
+    std::thread::spawn(move || {
+        std::thread::sleep(SLOW);
+        reply(&id, result());
+    });
+}
+
 /// The folder of the song that a request names; `dir` tells two of one name apart.
 fn song_dir(songs: &Path, name: &Value, dir: &Value) -> PathBuf {
     match dir.as_str() {
         Some(dir) => dir.into(),
         None => songs.join(name.as_str().unwrap_or("-")),
     }
-}
-
-/// As the engine does it: the cache is found by the song's name alone.
-fn cache_of(root: &Path, dir: &Path) -> PathBuf {
-    let caches = root.join("cache").join("songs");
-    caches.join(dir.file_name().unwrap_or_default())
-}
-
-fn has_cache(root: &Path, dir: &Path) -> bool {
-    let owner = std::fs::read_to_string(cache_of(root, dir).join(OWNER_FILE));
-    owner.is_ok_and(|owner| Path::new(&owner) == dir)
-}
-
-fn write_cache(root: &Path, dir: &Path) {
-    let cache = cache_of(root, dir);
-    std::fs::create_dir_all(&cache).expect("the cache can be written");
-    std::fs::write(cache.join(OWNER_FILE), dir.to_string_lossy().as_bytes())
-        .expect("the cache can be written");
 }
 
 fn run_job(id: &Value, params: &Value, root: &Path, cancelled: &AtomicU64) {
@@ -243,13 +213,24 @@ fn run_job(id: &Value, params: &Value, root: &Path, cancelled: &AtomicU64) {
             std::thread::sleep(Duration::from_millis(if measured { 120 } else { 360 }));
         }
     }
+    std::fs::create_dir_all(&dir).expect("songs can be written");
     let bpm = match params["midi"]["manual_bpm"].as_f64() {
         Some(bpm) if bpm >= 20.0 => format_bpm(bpm),
         _ => "128".into(),
     };
-    let made_midi = params["run_main_midi"] == true || params["run_backing_midi"] == true;
-    write_song(&dir, made_midi.then_some(bpm.as_str()));
-    write_cache(root, &dir);
+    // The rest of the song stays as it was.
+    if params["mode"] == "mmo" {
+        songs::write_backing_track(&dir, SECONDS);
+    } else {
+        songs::write_stems(&dir, SECONDS);
+        if params["run_main_midi"] == true || params["run_backing_midi"] == true {
+            songs::write_midi(&dir, &bpm);
+        }
+        if params["lyric"]["enabled"] == true {
+            songs::write_lyrics(&dir);
+        }
+    }
+    songs::write_cache(root, &dir);
     reply(
         id,
         json!({
@@ -262,55 +243,9 @@ fn run_job(id: &Value, params: &Value, root: &Path, cancelled: &AtomicU64) {
                 "main_vocal": dir.join("main_vocal.wav"),
                 "backing_vocal": dir.join("backing_vocal.wav"),
             },
-            "midi": {}, "preview": preview(&dir),
+            "midi": {}, "preview": songs::preview(&dir),
         }),
     );
-}
-
-/// Without `bpm` the MIDI stays as it was.
-fn write_song(dir: &Path, bpm: Option<&str>) {
-    std::fs::create_dir_all(dir).expect("songs can be written");
-    if let Some(bpm) = bpm {
-        std::fs::write(dir.join(TEMPO_FILE), bpm).expect("songs can be written");
-    }
-    for (kind, pitch) in TRACKS {
-        let path = dir.join(format!("{kind}.wav"));
-        std::fs::write(path, tone(pitch, 20)).expect("songs can be written");
-    }
-}
-
-/// The files of a song that are there to play.
-fn preview(dir: &Path) -> Vec<Value> {
-    TRACKS
-        .iter()
-        .map(|(kind, _)| (kind, dir.join(format!("{kind}.wav"))))
-        .filter(|(_, path)| path.exists())
-        .map(|(kind, path)| json!({ "kind": kind, "path": path }))
-        .collect()
-}
-
-/// A mono 16-bit WAV of `seconds` of a tone that gets louder and quieter, so it has a waveform.
-fn tone(pitch: f32, seconds: u32) -> Vec<u8> {
-    const RATE: u32 = 22_050;
-    let samples = RATE * seconds;
-    let size = samples * 2;
-    let mut wav = Vec::with_capacity(44 + size as usize);
-    wav.extend(b"RIFF");
-    wav.extend((36 + size).to_le_bytes());
-    wav.extend(b"WAVEfmt ");
-    wav.extend(16_u32.to_le_bytes());
-    wav.extend([1_u16, 1].iter().flat_map(|n| n.to_le_bytes()));
-    wav.extend([RATE, RATE * 2].iter().flat_map(|n| n.to_le_bytes()));
-    wav.extend([2_u16, 16].iter().flat_map(|n| n.to_le_bytes()));
-    wav.extend(b"data");
-    wav.extend(size.to_le_bytes());
-    for ix in 0..samples {
-        let at = ix as f32 / RATE as f32;
-        let loudness = 0.02 + 0.08 * (at * 0.9).sin().abs();
-        let sample = (at * pitch * std::f32::consts::TAU).sin() * loudness;
-        wav.extend(((sample * f32::from(i16::MAX)) as i16).to_le_bytes());
-    }
-    wav
 }
 
 /// Three presets like the real ones, and 170 more models for the library's list.

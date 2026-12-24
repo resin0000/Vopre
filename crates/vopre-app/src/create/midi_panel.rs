@@ -6,11 +6,11 @@ use vopre_core::settings::{DereverbLevel, MAX_HARMONY_VOICES, MAX_QUANTIZE};
 use vopre_protocol::{QuantizeGrid, QuantizeMode};
 
 use super::Create;
-use super::parts::{SUB, SUB_SUB, below, expander, hinted, more_rows, words};
+use super::parts::{SUB, SUB_SUB, below, hinted, more_rows, words};
 use crate::t;
 use crate::ui::{
-    Choice, custom_row, label, option_row, rem, row, secondary, segments, slider, sub_row, switch,
-    value_text, view_of_width,
+    Choice, custom_row, expander, label, option_row, rem, row, secondary, segments, slider,
+    sub_row, switch, value_text, view_of_width,
 };
 
 /// The width of a slider in a row, in rems.

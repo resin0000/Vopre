@@ -2895,6 +2895,201 @@ songs:
     zh-CN: "正在处理这首歌。"
     ja: "この曲を処理しています。"
     ko: "이 곡을 처리하는 중입니다."
+  search:
+    en: "Search songs"
+    zh-TW: "搜尋歌曲"
+    zh-CN: "搜索歌曲"
+    ja: "曲を検索"
+    ko: "곡 검색"
+  filter:
+    label:
+      en: "Which songs to show"
+      zh-TW: "要顯示的歌曲"
+      zh-CN: "要显示的歌曲"
+      ja: "表示する曲"
+      ko: "표시할 곡"
+    all:
+      en: "All"
+      zh-TW: "全部"
+      zh-CN: "全部"
+      ja: "すべて"
+      ko: "전체"
+    midi:
+      en: "With MIDI"
+      zh-TW: "有 MIDI"
+      zh-CN: "有 MIDI"
+      ja: "MIDI あり"
+      ko: "MIDI 있음"
+    lyrics:
+      en: "With lyrics"
+      zh-TW: "有歌詞"
+      zh-CN: "有歌词"
+      ja: "歌詞あり"
+      ko: "가사 있음"
+    mmo:
+      en: "Backing tracks"
+      zh-TW: "伴奏音檔"
+      zh-CN: "伴奏音频"
+      ja: "伴奏トラック"
+      ko: "반주 트랙"
+  sort:
+    label:
+      en: "Sort by"
+      zh-TW: "排序"
+      zh-CN: "排序"
+      ja: "並べ替え"
+      ko: "정렬"
+    newest:
+      en: "Newest first"
+      zh-TW: "最新的在前"
+      zh-CN: "最新的在前"
+      ja: "新しい順"
+      ko: "최신순"
+    name:
+      en: "Name"
+      zh-TW: "名稱"
+      zh-CN: "名称"
+      ja: "名前順"
+      ko: "이름순"
+  group:
+    today:
+      en: "Today"
+      zh-TW: "今天"
+      zh-CN: "今天"
+      ja: "今日"
+      ko: "오늘"
+    this_week:
+      en: "This week"
+      zh-TW: "本週"
+      zh-CN: "本周"
+      ja: "今週"
+      ko: "이번 주"
+    earlier:
+      en: "Earlier"
+      zh-TW: "更早"
+      zh-CN: "更早"
+      ja: "それ以前"
+      ko: "이전"
+  made:
+    stems:
+      en: "Stems"
+      zh-TW: "分軌"
+      zh-CN: "分轨"
+      ja: "ステム"
+      ko: "스템"
+    midi:
+      en: "MIDI"
+      zh-TW: "MIDI"
+      zh-CN: "MIDI"
+      ja: "MIDI"
+      ko: "MIDI"
+    lyrics:
+      en: "Lyrics"
+      zh-TW: "歌詞"
+      zh-CN: "歌词"
+      ja: "歌詞"
+      ko: "가사"
+    mmo:
+      en: "Backing track"
+      zh-TW: "伴奏音檔"
+      zh-CN: "伴奏音频"
+      ja: "伴奏トラック"
+      ko: "반주 트랙"
+  # Names are parted by spaces, so they can't have any themselves.
+  date:
+    weekdays:
+      en: "Mon Tue Wed Thu Fri Sat Sun"
+      zh-TW: "週一 週二 週三 週四 週五 週六 週日"
+      zh-CN: "周一 周二 周三 周四 周五 周六 周日"
+      ja: "月曜日 火曜日 水曜日 木曜日 金曜日 土曜日 日曜日"
+      ko: "월요일 화요일 수요일 목요일 금요일 토요일 일요일"
+    months:
+      en: "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec"
+      zh-TW: "1月 2月 3月 4月 5月 6月 7月 8月 9月 10月 11月 12月"
+      zh-CN: "1月 2月 3月 4月 5月 6月 7月 8月 9月 10月 11月 12月"
+      ja: "1月 2月 3月 4月 5月 6月 7月 8月 9月 10月 11月 12月"
+      ko: "1월 2월 3월 4월 5월 6월 7월 8월 9월 10월 11월 12월"
+    day:
+      en: "%{day} %{month}"
+      zh-TW: "%{month}%{day}日"
+      zh-CN: "%{month}%{day}日"
+      ja: "%{month}%{day}日"
+      ko: "%{month} %{day}일"
+    with_year:
+      en: "%{day} %{month} %{year}"
+      zh-TW: "%{year}年%{month}%{day}日"
+      zh-CN: "%{year}年%{month}%{day}日"
+      ja: "%{year}年%{month}%{day}日"
+      ko: "%{year}년 %{month} %{day}일"
+  empty:
+    title:
+      en: "No songs yet"
+      zh-TW: "還沒有歌曲"
+      zh-CN: "还没有歌曲"
+      ja: "まだ曲がありません"
+      ko: "아직 곡이 없습니다"
+    body:
+      en: "Songs you separate or make a backing track of show up here."
+      zh-TW: "分離過或製作過伴奏的歌曲會顯示在這裡。"
+      zh-CN: "分离过或制作过伴奏的歌曲会显示在这里。"
+      ja: "分離した曲や、伴奏トラックを作った曲がここに表示されます。"
+      ko: "분리하거나 반주 트랙을 만든 곡이 여기에 표시됩니다."
+  no_match:
+    title:
+      en: "No songs found"
+      zh-TW: "找不到歌曲"
+      zh-CN: "找不到歌曲"
+      ja: "曲が見つかりません"
+      ko: "곡을 찾을 수 없습니다"
+    body:
+      en: "Try other words, or show all songs."
+      zh-TW: "請換個關鍵字，或顯示所有歌曲。"
+      zh-CN: "请换个关键词，或显示所有歌曲。"
+      ja: "別の言葉で探すか、すべての曲を表示してください。"
+      ko: "다른 검색어를 입력하거나 모든 곡을 표시하세요."
+    clear:
+      en: "Show all songs"
+      zh-TW: "顯示所有歌曲"
+      zh-CN: "显示所有歌曲"
+      ja: "すべての曲を表示"
+      ko: "모든 곡 표시"
+  open_folder:
+    en: "Open folder"
+    zh-TW: "開啟資料夾"
+    zh-CN: "打开文件夹"
+    ja: "フォルダーを開く"
+    ko: "폴더 열기"
+  tempo_wrong:
+    title:
+      en: "Tempo is wrong"
+      zh-TW: "速度不對"
+      zh-CN: "速度不对"
+      ja: "テンポが違う"
+      ko: "템포가 잘못됨"
+    caption:
+      en: "Pick half or double. The MIDI and project files are made again."
+      zh-TW: "選擇一半或兩倍。MIDI 與專案檔會重新產生。"
+      zh-CN: "选择一半或两倍。MIDI 与工程文件会重新生成。"
+      ja: "半分か倍を選びます。MIDI とプロジェクトファイルを作り直します。"
+      ko: "절반 또는 두 배를 선택하세요. MIDI와 프로젝트 파일을 다시 만듭니다."
+  redo_midi_caption:
+    en: "Uses the stems you already have, so it's quick."
+    zh-TW: "使用已經分離好的音軌，所以很快。"
+    zh-CN: "使用已经分离好的音轨，所以很快。"
+    ja: "分離済みのステムを使うので、すぐに終わります。"
+    ko: "이미 분리된 스템을 사용하므로 빨리 끝납니다."
+  make_mmo_caption:
+    en: "The instrumental with the backing vocals, without the lead vocal."
+    zh-TW: "伴奏加上和聲，不包含主唱。"
+    zh-CN: "伴奏加上和声，不包含主唱。"
+    ja: "伴奏とハモリだけで、メインボーカルは入りません。"
+    ko: "반주와 화음만 담고 리드 보컬은 뺍니다."
+  delete_files:
+    en: "This deletes the files Vopre made for this song. It can't be undone."
+    zh-TW: "會刪除 Vopre 為這首歌產生的檔案，無法復原。"
+    zh-CN: "会删除 Vopre 为这首歌生成的文件，无法恢复。"
+    ja: "この曲のために Vopre が作成したファイルを削除します。元に戻せません。"
+    ko: "Vopre가 이 곡을 위해 만든 파일을 삭제합니다. 되돌릴 수 없습니다."
   change:
     en: "Change this song"
     zh-TW: "修改這首歌"

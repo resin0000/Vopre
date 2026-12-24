@@ -397,6 +397,7 @@ impl Shell {
             }
             SongsEvent::Show => self.go(Page::Song),
             SongsEvent::Redo(mode) => self.go(Page::Redo(mode)),
+            SongsEvent::Separate => self.go(Page::Stems),
         }
     }
 

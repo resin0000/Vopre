@@ -6,27 +6,62 @@ use vopre_core::job::{OpenSong, StartBlocker, TempoChoice, TempoFactor, format_b
 use vopre_core::units;
 
 use super::Songs;
+use crate::job::texts;
 use crate::t;
-use crate::ui::{Confirm, button, confirm_while, row};
+use crate::ui::{
+    Confirm, Face, button_face, confirm_while, control_radius, divider_color, focus_ring, label,
+    option_row, rem, row, secondary_color, tertiary_color, text_color, tooltip,
+};
 
 /// The name the engine gives a song's video.
 const VIDEO_FILE: &str = "00_Video.mp4";
 
 impl Songs {
-    pub(super) fn tempo_redo(self, choices: Vec<TempoChoice>) -> View {
-        let off = computed(move || self.tempo_blocker().is_some());
-        let buttons = choices.into_iter().map(|choice| {
-            let factor = match choice.factor {
-                TempoFactor::Double => "×2",
-                TempoFactor::Half => "÷2",
-            };
-            button(format!("BPM {factor} → {}", format_bpm(choice.bpm)))
-                .small()
-                .tooltip(|| t!("job.tempo_redo.hint"))
-                .disabled(off)
-                .on_press(move || self.ask_tempo_redo(choice.bpm))
-        });
-        row().flex_wrap().children(buttons)
+    /// A button for each of `choices`, half the tempo first. The caption says why they are off.
+    pub(super) fn tempo_row(self, choices: Vec<TempoChoice>) -> View {
+        let blocker = computed(move || self.tempo_blocker());
+        let caption = move || match blocker.get() {
+            // The page says that for all of its ways to change the song.
+            None | Some(StartBlocker::StemsGone) => t!("songs.tempo_wrong.caption"),
+            Some(blocker) => texts::start_blocker(blocker),
+        };
+        let off = computed(move || blocker.get().is_some());
+        let buttons = choices.into_iter().rev();
+        option_row(
+            || t!("songs.tempo_wrong.title"),
+            Some(caption.into_reactive()),
+            row().children(buttons.map(|choice| self.tempo_button(choice, off))),
+        )
+    }
+
+    /// What it does and what that gives: "÷2 | 48 BPM".
+    fn tempo_button(self, choice: TempoChoice, off: Memo<bool>) -> impl IntoElement {
+        let factor = match choice.factor {
+            TempoFactor::Double => "×2",
+            TempoFactor::Half => "÷2",
+        };
+        let result = format!("{} BPM", format_bpm(choice.bpm));
+        let name = format!("{factor}, {result}");
+        let ink = move |on: fn() -> AdaptiveColor| {
+            move || if off.get() { tertiary_color() } else { on() }
+        };
+        let button = nsh_base::button()
+            .on_press(move || self.ask_tempo_redo(choice.bpm))
+            .disabled(off)
+            .accessibility_label(move || Some(name.clone().into()))
+            .flex_none()
+            .flex_row()
+            .items_center()
+            .gap(rem(0.5))
+            .h(rem(2.0))
+            .px(rem(0.75))
+            .rounded(control_radius())
+            .focus_visible(focus_ring)
+            .tooltip(tooltip(|| t!("job.tempo_redo.hint")));
+        button_face(button, || Face::Neutral, move || off.get())
+            .child(label(factor).text_color(ink(secondary_color)))
+            .child(view().w(px(1.0)).h(rem(0.875)).bg(divider_color))
+            .child(label(result).text_color(ink(text_color)))
     }
 
     /// Why the open song can't be redone at another tempo now. Tracked.

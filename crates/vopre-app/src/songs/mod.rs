@@ -1,9 +1,11 @@
 //! What was made: the list of songs, the page of the open one with its player, another tempo, and
 //! deleting it.
 
+mod date;
 mod delete_song;
 mod follow;
 mod keys;
+mod lines;
 mod list;
 mod page;
 mod parts;
@@ -13,6 +15,7 @@ use std::time::Duration;
 
 use nsh_core::prelude::*;
 use vopre_core::job::{InfoRequest, JobModel, OpenSong};
+use vopre_core::songs::SongQuery;
 use vopre_protocol::{JobMode, JobRunParams, PreviewTrack, Song};
 
 use self::list::List;
@@ -28,6 +31,8 @@ pub enum SongsEvent {
     Show,
     /// Show the Redo page of the open song that makes this.
     Redo(JobMode),
+    /// Show the page that separates a new song.
+    Separate,
 }
 
 /// Lives as long as the engine; its views come and go with the pages. It follows the run: the
@@ -43,11 +48,21 @@ pub struct Songs {
     /// The last list that was read. It stays while the songs are read again or that fails.
     songs: Signal<Vec<Song>>,
     list_task: Stored<Option<Spawned<()>>>,
+    /// What the list is searched, filtered and sorted by.
+    query: Signal<SongQuery>,
+    /// The list, while it shows.
+    list_view: ElementRef,
+    /// The list has room for the tags beside the names.
+    wide: Signal<bool>,
     player: Signal<Option<Player>>,
     /// What `player` was opened with; empty without one.
     player_tracks: Stored<Vec<PreviewTrack>>,
     /// The page that shows has the player.
     has_player: Stored<bool>,
+    /// The summary on the page of the song is opened.
+    show_summary: Signal<bool>,
+    /// In the title bar, so outside of `root`.
+    pub delete_button: ElementRef,
     list_scrolled: Stored<Points>,
     song_scrolled: Stored<Points>,
     /// The two Redo pages of the open song.
@@ -64,9 +79,14 @@ impl Songs {
             list: signal(List::Loading),
             songs: signal(Vec::new()),
             list_task: stored(None),
+            query: signal(SongQuery::default()),
+            list_view: element_ref(),
+            wide: signal(true),
             player: signal_with(None, SignalEquals::Never),
             player_tracks: stored(Vec::new()),
             has_player: stored(false),
+            show_summary: signal(false),
+            delete_button: element_ref(),
             list_scrolled: stored(px(0.0)),
             song_scrolled: stored(px(0.0)),
             redo_scrolled: [stored(px(0.0)), stored(px(0.0))],
@@ -101,6 +121,7 @@ impl Songs {
                 for scrolled in [self.song_scrolled, midi, mmo] {
                     scrolled.replace(px(0.0));
                 }
+                self.show_summary.set(false);
                 self.send(SongsEvent::Show);
             }
         });

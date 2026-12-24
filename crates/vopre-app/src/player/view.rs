@@ -1,4 +1,4 @@
-//! The player card: track buttons, waveform and transport controls.
+//! The player card: the choice of a track, waveform and transport controls.
 
 use std::time::Duration;
 
@@ -10,8 +10,8 @@ use super::waveform::waveform;
 use super::{Player, Problem};
 use crate::t;
 use crate::ui::{
-    Icon, button, card, card_title, col, danger_color, icon, icon_button, label, muted, rem, row,
-    slider, view_of_width,
+    Choice, Face, Icon, button_face, card, danger_color, focus_ring, icon, icon_button, info_hint,
+    label, muted, on_accent, rem, row, segments, slider, tooltip, view_of_width,
 };
 
 impl Player {
@@ -19,39 +19,33 @@ impl Player {
     pub fn view(self) -> AnyElement {
         // Place in the song (0–1) being dragged to.
         let drag = signal(None::<f32>);
-        col()
-            .child(
-                row()
-                    .gap(px(6.0))
-                    .child(icon(Icon::Headphones, 0.875).text_color(|| theme().muted_foreground))
-                    .child(card_title(|| t!("player.title"))),
-            )
-            .child(
-                card()
-                    .child(self.track_buttons())
-                    .child(self.waveform_area(drag))
-                    .child(self.controls(drag))
-                    .child(dynamic(move || {
-                        self.problem.get().map(|problem| {
-                            muted(move || message(&problem)).text_color(danger_color)
-                        })
-                    }))
-                    .child(muted(|| t!("player.hint"))),
-            )
+        card()
+            .p(rem(1.25))
+            .gap(rem(1.25))
+            .child(self.track_choice())
+            .child(self.waveform_area(drag))
+            .child(self.controls(drag))
+            .child(dynamic(move || {
+                self.problem.get().map(|problem| {
+                    muted(move || message(&problem))
+                        .text_color(danger_color)
+                        .text_center()
+                })
+            }))
             .into_element()
     }
 
-    fn track_buttons(self) -> View {
-        let tracks = self.tracks.get();
-        row()
-            .flex_wrap()
-            .gap_1()
-            .children(tracks.into_iter().enumerate().map(move |(ix, track)| {
-                button(move || track.label())
-                    .small()
-                    .selected(move || self.selected.get() == ix)
-                    .on_press(move || self.select(ix))
-            }))
+    fn track_choice(self) -> View {
+        let tracks = self.tracks.get().into_iter().enumerate();
+        let choices = tracks.map(|(ix, track)| Choice::new(ix, move || track.label()));
+        let segments = segments(
+            || t!("player.title"),
+            self.selected,
+            choices,
+            false,
+            move |ix| self.select(ix),
+        );
+        view().items_center().child(segments.max_w(relative(1.0)))
     }
 
     /// Press or drag to seek. What is drawn in it lets the pointer through, so every position in
@@ -73,7 +67,7 @@ impl Player {
         let playhead = computed(move || drag.get().unwrap_or_else(|| self.progress()));
         view()
             .w_full()
-            .h(rem(4.25))
+            .h(rem(8.25))
             .cursor_pointer()
             .on_layout(move |frame: &Bounds<Points>| width.set(frame.size.width.0))
             .claim_touches(TouchClaim::on_start())
@@ -128,7 +122,6 @@ impl Player {
     }
 
     fn controls(self, drag: Signal<Option<f32>>) -> View {
-        let playing = self.playing;
         let at_start = computed(move || self.position.get().is_zero());
         let time = computed(move || {
             units::elapsed(match drag.get() {
@@ -136,39 +129,58 @@ impl Player {
                 None => self.position.get(),
             })
         });
-        // In a narrow window at a large UI scale the volume goes to a line of its own.
+        let time = label(move || {
+            let whole = units::elapsed(self.timeline.get());
+            format!("{} / {whole}", time.get())
+        });
+        let back = icon_button(|| Icon::SkipBack, || t!("player.back"))
+            .disabled(at_start)
+            .on_press(move || self.seek(Duration::ZERO));
+        // As wide as the button on the other side of the big one.
+        let hint = view_of_width(2.0)
+            .items_center()
+            .child(info_hint(|| t!("player.hint")));
+        // The outer parts take the same width, which keeps the big button in the middle.
         row()
-            .flex_wrap()
+            .gap(rem(1.0))
             .child(
-                icon_button(|| Icon::SkipBack, || t!("player.back"))
-                    .disabled(at_start)
-                    .on_press(move || self.seek(Duration::ZERO)),
-            )
-            .child(
-                icon_button(
-                    move || match playing.get() {
-                        true => Icon::PauseFill,
-                        false => Icon::PlayFill,
-                    },
-                    move || match playing.get() {
-                        true => t!("player.pause"),
-                        false => t!("player.play"),
-                    },
-                )
-                .primary()
-                .on_press(move || self.toggle()),
+                view()
+                    .flex_1()
+                    .child(time.tabular_nums().number_of_lines(1_u32)),
             )
             .child(
                 row()
-                    .gap_1()
-                    .child(label(move || time.get()).font_weight(FontWeight::SEMIBOLD))
-                    .child(
-                        label(move || format!("/ {}", units::elapsed(self.timeline.get())))
-                            .text_color(|| theme().muted_foreground),
-                    ),
+                    .gap(rem(0.75))
+                    .child(back)
+                    .child(self.play_button())
+                    .child(hint),
             )
-            .child(view().flex_1())
-            .child(self.volume())
+            .child(self.volume().flex_1().justify_end())
+    }
+
+    fn play_button(self) -> impl IntoElement {
+        let playing = self.playing;
+        let name = move || match playing.get() {
+            true => t!("player.pause"),
+            false => t!("player.play"),
+        };
+        let button = nsh_base::button()
+            .on_press(move || self.toggle())
+            .accessibility_label(move || Some(name().into()))
+            .size(rem(2.75))
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .focus_visible(focus_ring)
+            .tooltip(tooltip(name));
+        button_face(button, || Face::Accent, || false).child(dynamic(move || {
+            let glyph = match playing.get() {
+                true => Icon::PauseFill,
+                false => Icon::PlayFill,
+            };
+            icon(glyph, 1.125).text_color(on_accent)
+        }))
     }
 
     fn volume(self) -> View {
@@ -190,7 +202,7 @@ impl Player {
                 )
                 .on_press(move || self.toggle_mute()),
             )
-            .child(view_of_width(6.5).element_ref(&slider_area).child(slider(
+            .child(view_of_width(7.5).element_ref(&slider_area).child(slider(
                 || t!("player.volume"),
                 move || f64::from(self.volume_pct.get()),
                 (0.0, 100.0, 1.0),

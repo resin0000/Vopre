@@ -1,4 +1,4 @@
-//! Controls that only the Models page and the picker need so far.
+//! The search box of the Models and Songs pages and of the picker.
 
 use nsh_base::theme;
 use nsh_core::prelude::*;
@@ -7,7 +7,7 @@ use crate::t;
 use crate::ui::{Icon, icon, icon_button, rem, row, text_input};
 
 /// A search box that takes the focus when it is made, with a button to empty it.
-pub(super) fn search_box(
+pub fn search_box(
     name: impl IntoReactive<SharedString>,
     placeholder: impl Fn() -> String + 'static,
     value: impl Fn() -> String + 'static,
