@@ -1,65 +1,29 @@
 //! The page of the open song: what is known of it, the player, and the ways to change it. While
-//! something else needs its files, that shows in their place.
+//! something else needs its files, it only says so: the bottom bar has the job.
 
 use nsh_base::theme;
 use nsh_core::prelude::*;
 use vopre_core::job::{JobModel, Saved, SavedSong, SongUse, StartBlocker};
 use vopre_protocol::JobMode;
 
-use super::done::{Facts, facts, summary_card};
+use super::parts::{Facts, facts, summary_card};
 use super::{Songs, SongsEvent};
-use crate::job::{Phase, texts};
+use crate::job::texts;
 use crate::t;
 use crate::ui::{
-    Icon, Tone, alert, body_text, button, card_title, col, icon, label, muted, rem, row,
+    BAR_ROOM, Icon, Tone, alert, body_text, button, card_title, col, icon, label, muted, rem, row,
     scroll_from, spinner,
 };
-
-/// What the page shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Shown {
-    /// The job at work writes the song.
-    Job(Phase),
-    Deleting,
-    Cleaning,
-    /// The song; if the last job was about it, under how that ended.
-    Song(Option<Phase>),
-}
-
-impl Shown {
-    fn of(model: &JobModel) -> Self {
-        let phase = Phase::of(model.run());
-        match model.open_use() {
-            Some(SongUse::Processing) => Self::Job(phase),
-            Some(SongUse::Deleting) => Self::Deleting,
-            Some(SongUse::Cleaning) => Self::Cleaning,
-            None => {
-                let last = model.job().and_then(|job| job.song.as_ref());
-                let same = last.is_some() && last == model.open_song();
-                Self::Song((same && !model.is_busy()).then_some(phase))
-            }
-        }
-    }
-}
 
 impl Songs {
     /// `width` rems wide at most.
     pub fn song_page(self, width: f32) -> AnyElement {
-        let shown = computed(move || self.job.read_run(Shown::of));
-        let content = dynamic(move || match shown.get() {
-            Shown::Job(Phase::Downloading) => self.job.downloading(false),
-            Shown::Job(_) => self.job.running(false),
-            Shown::Deleting => waiting(|| t!("songs.deleting")),
-            Shown::Cleaning => waiting(|| t!("job.blocked.cleaning")),
-            Shown::Song(ended) => view()
-                .gap_5()
-                .children(match ended {
-                    Some(Phase::Failed) => Some(self.job.failed()),
-                    Some(Phase::Cancelled) => Some(self.job.cancelled()),
-                    Some(Phase::Done) => self.done_line(),
-                    _ => None,
-                })
-                .child(self.open_state()),
+        let in_use = computed(move || self.job.read_run(JobModel::open_use));
+        let content = dynamic(move || match in_use.get() {
+            Some(SongUse::Processing) => waiting(|| t!("songs.processing")).into_element(),
+            Some(SongUse::Deleting) => waiting(|| t!("songs.deleting")).into_element(),
+            Some(SongUse::Cleaning) => waiting(|| t!("job.blocked.cleaning")).into_element(),
+            None => self.open_state(),
         });
         scroll_from(self.song_scrolled)
             .flex_1()
@@ -70,7 +34,7 @@ impl Songs {
                     .items_center()
                     .px(rem(1.5))
                     .pt(rem(0.5))
-                    .pb(rem(1.5))
+                    .pb(rem(BAR_ROOM))
                     .child(view().w_full().max_w(rem(width)).child(content)),
             )
             .into_element()
@@ -102,11 +66,7 @@ impl Songs {
         view()
             .gap_5()
             .children(facts(known))
-            .child(self.song_actions(
-                song.dir,
-                song.can_delete.then_some(JobModel::open_to_delete),
-                song.can_redo,
-            ))
+            .child(self.song_actions(song.dir, song.can_delete, song.can_redo))
             .child(self.player_card())
             .children((!has_audio).then(|| body_text(|| t!("job.saved.no_audio"))))
             .child(change)

@@ -4,9 +4,10 @@
 //! shell::App (one window)  ── sidebar, pages, title bar; owns settings, engine, language
 //!   ├─ first_run       no saved data folder yet
 //!   ├─ setup           uv / FFmpeg / Python env → start the sidecar → default models
-//!   ├─ create          the form: source, options, models, Start
-//!   ├─ job             the run: models to download → job.run → its progress and end
-//!   ├─ songs           the Songs page, a finished or saved song with the player
+//!   ├─ bar             the bottom bar over every page: Start, the job or download at work, its end
+//!   ├─ create          the form: source, options, models
+//!   ├─ job             the run: models to download → job.run → its end
+//!   ├─ songs           the Songs page, the page of a song with the player
 //!   ├─ settings_view   the Settings page
 //!   └─ models          the Models page: search, download, delete
 //! ui/        styled controls      shared/    pieces several screens show
@@ -22,6 +23,7 @@
 rust_i18n::i18n!("locales", fallback = "en");
 
 mod activity;
+mod bar;
 mod create;
 #[cfg(debug_assertions)]
 mod demo;

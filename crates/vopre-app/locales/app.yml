@@ -145,6 +145,277 @@ nav:
     ja: "戻る"
     ko: "뒤로"
 
+bar:
+  name:
+    en: "Start and progress"
+    zh-TW: "開始與進度"
+    zh-CN: "开始与进度"
+    ja: "開始と進行状況"
+    ko: "시작 및 진행 상황"
+  separate:
+    en: "Separate"
+    zh-TW: "分離"
+    zh-CN: "分离"
+    ja: "分離"
+    ko: "분리"
+  make_track:
+    en: "Make track"
+    zh-TW: "製作"
+    zh-CN: "制作"
+    ja: "作成"
+    ko: "만들기"
+  redo:
+    en: "Redo"
+    zh-TW: "重做"
+    zh-CN: "重做"
+    ja: "作り直す"
+    ko: "다시 만들기"
+  no_song:
+    en: "No song chosen yet"
+    zh-TW: "尚未選擇歌曲"
+    zh-CN: "尚未选择歌曲"
+    ja: "曲が選ばれていません"
+    ko: "선택한 곡이 없습니다"
+  link:
+    en: "YouTube song"
+    zh-TW: "YouTube 歌曲"
+    zh-CN: "YouTube 歌曲"
+    ja: "YouTube の曲"
+    ko: "YouTube 곡"
+  makes:
+    comma:
+      en: ", "
+      zh-TW: "、"
+      zh-CN: "、"
+      ja: "、"
+      ko: ", "
+    stems:
+      en: "stems"
+      zh-TW: "分軌"
+      zh-CN: "分轨"
+      ja: "ステム"
+      ko: "스템"
+    backing_track:
+      en: "backing track"
+      zh-TW: "伴奏音檔"
+      zh-CN: "伴奏音频"
+      ja: "伴奏トラック"
+      ko: "반주 트랙"
+    midi:
+      en: "MIDI"
+      zh-TW: "MIDI"
+      zh-CN: "MIDI"
+      ja: "MIDI"
+      ko: "MIDI"
+    lyrics:
+      en: "lyrics"
+      zh-TW: "歌詞"
+      zh-CN: "歌词"
+      ja: "歌詞"
+      ko: "가사"
+    project:
+      en: "DAW project"
+      zh-TW: "DAW 專案"
+      zh-CN: "DAW 工程"
+      ja: "DAW プロジェクト"
+      ko: "DAW 프로젝트"
+    score:
+      en: "score"
+      zh-TW: "樂譜"
+      zh-CN: "乐谱"
+      ja: "楽譜"
+      ko: "악보"
+    video:
+      en: "video"
+      zh-TW: "影片"
+      zh-CN: "视频"
+      ja: "動画"
+      ko: "동영상"
+  show_models:
+    en: "Show models"
+    zh-TW: "查看模型"
+    zh-CN: "查看模型"
+    ja: "モデルを表示"
+    ko: "모델 보기"
+  choose_model:
+    en: "Go to the step"
+    zh-TW: "前往該步驟"
+    zh-CN: "前往该步骤"
+    ja: "その工程へ移動"
+    ko: "해당 단계로 이동"
+  models_downloading:
+    en: "Models are downloading"
+    zh-TW: "正在下載模型"
+    zh-CN: "正在下载模型"
+    ja: "モデルをダウンロードしています"
+    ko: "모델을 다운로드하는 중입니다"
+  task:
+    separate:
+      en: "Separating stems"
+      zh-TW: "正在分離音軌"
+      zh-CN: "正在分离音轨"
+      ja: "ステムを分離しています"
+      ko: "스템 분리 중"
+    mmo:
+      en: "Making a backing track"
+      zh-TW: "正在製作伴奏音檔"
+      zh-CN: "正在制作伴奏音频"
+      ja: "伴奏トラックを作成しています"
+      ko: "반주 트랙 만드는 중"
+    redo:
+      en: "Redoing MIDI and lyrics"
+      zh-TW: "正在重做 MIDI 與歌詞"
+      zh-CN: "正在重做 MIDI 与歌词"
+      ja: "MIDI と歌詞を作り直しています"
+      ko: "MIDI와 가사 다시 만드는 중"
+    tempo:
+      en: "Changing the tempo"
+      zh-TW: "正在更改速度"
+      zh-CN: "正在更改速度"
+      ja: "テンポを変更しています"
+      ko: "템포 변경 중"
+  step:
+    en: "Step %{at} of %{count}"
+    zh-TW: "步驟 %{at} / %{count}"
+    zh-CN: "步骤 %{at} / %{count}"
+    ja: "工程 %{at} / %{count}"
+    ko: "%{at} / %{count}단계"
+  amount:
+    en: "%{done} of %{total}"
+    zh-TW: "%{done} / %{total}"
+    zh-CN: "%{done} / %{total}"
+    ja: "%{done} / %{total}"
+    ko: "%{done} / %{total}"
+  show_steps:
+    en: "Show the steps"
+    zh-TW: "顯示步驟"
+    zh-CN: "显示步骤"
+    ja: "工程を表示"
+    ko: "단계 보기"
+  hide_steps:
+    en: "Hide the steps"
+    zh-TW: "隱藏步驟"
+    zh-CN: "隐藏步骤"
+    ja: "工程を隠す"
+    ko: "단계 숨기기"
+  cancelling:
+    step:
+      en: "The current step finishes first."
+      zh-TW: "會先完成目前的步驟。"
+      zh-CN: "会先完成当前步骤。"
+      ja: "現在の工程が終わると停止します。"
+      ko: "현재 단계를 마친 뒤 중지됩니다."
+    download:
+      en: "The download is being stopped."
+      zh-TW: "正在停止下載。"
+      zh-CN: "正在停止下载。"
+      ja: "ダウンロードを止めています。"
+      ko: "다운로드를 중지하는 중입니다."
+  done:
+    en: "%{song} is ready"
+    zh-TW: "%{song} 已完成"
+    zh-CN: "%{song} 已完成"
+    ja: "%{song} が完成しました"
+    ko: "%{song} 완료"
+  took:
+    en: "Took %{time}"
+    zh-TW: "耗時 %{time}"
+    zh-CN: "耗时 %{time}"
+    ja: "所要時間 %{time}"
+    ko: "소요 시간 %{time}"
+  reused:
+    en: "Reused stems"
+    zh-TW: "沿用先前的分軌"
+    zh-CN: "沿用之前的分轨"
+    ja: "以前のステムを再利用"
+    ko: "기존 스템 재사용"
+  open_song:
+    en: "Open song"
+    zh-TW: "開啟歌曲"
+    zh-CN: "打开歌曲"
+    ja: "曲を開く"
+    ko: "곡 열기"
+  try_again:
+    en: "Try again"
+    zh-TW: "再試一次"
+    zh-CN: "再试一次"
+    ja: "もう一度試す"
+    ko: "다시 시도"
+  dismiss:
+    en: "Dismiss"
+    zh-TW: "關閉"
+    zh-CN: "关闭"
+    ja: "閉じる"
+    ko: "닫기"
+  details:
+    en: "Details"
+    zh-TW: "詳細資訊"
+    zh-CN: "详细信息"
+    ja: "詳細"
+    ko: "자세히"
+  hide_details:
+    en: "Hide details"
+    zh-TW: "隱藏詳細資訊"
+    zh-CN: "隐藏详细信息"
+    ja: "詳細を隠す"
+    ko: "자세히 숨기기"
+  cancelled:
+    after:
+      en: "Stopped at “%{step}”. Finished stems are kept."
+      zh-TW: "停在「%{step}」。已完成的分軌會保留。"
+      zh-CN: "停在“%{step}”。已完成的分轨会保留。"
+      ja: "「%{step}」で停止しました。分離済みのステムは残ります。"
+      ko: "‘%{step}’ 단계에서 중지되었습니다. 완료된 스템은 유지됩니다."
+    before:
+      en: "Stopped before the first step."
+      zh-TW: "在第一個步驟之前停止。"
+      zh-CN: "在第一个步骤之前停止。"
+      ja: "最初の工程の前に停止しました。"
+      ko: "첫 단계 전에 중지되었습니다."
+    download:
+      en: "The models weren't all downloaded. “Try again” goes on from there."
+      zh-TW: "模型尚未全部下載。按「再試一次」可接續下載。"
+      zh-CN: "模型尚未全部下载。点击“再试一次”可继续下载。"
+      ja: "モデルのダウンロードは途中です。「もう一度試す」で続きから再開します。"
+      ko: "모델을 모두 다운로드하지 못했습니다. ‘다시 시도’를 누르면 이어서 진행됩니다."
+  library:
+    title:
+      en: "Downloading %{number} of %{total}"
+      zh-TW: "正在下載第 %{number} 個，共 %{total} 個"
+      zh-CN: "正在下载第 %{number} 个，共 %{total} 个"
+      ja: "ダウンロード中 %{number} / %{total}"
+      ko: "다운로드 중 %{number} / %{total}"
+    installed:
+      en: "Models downloaded"
+      zh-TW: "模型已下載"
+      zh-CN: "模型已下载"
+      ja: "モデルをダウンロードしました"
+      ko: "모델 다운로드 완료"
+    cancelled:
+      en: "Download cancelled"
+      zh-TW: "已取消下載"
+      zh-CN: "已取消下载"
+      ja: "ダウンロードをキャンセルしました"
+      ko: "다운로드 취소됨"
+    cancelled_note:
+      en: "Models that finished are kept."
+      zh-TW: "已下載完成的模型會保留。"
+      zh-CN: "已下载完成的模型会保留。"
+      ja: "完了したモデルは残ります。"
+      ko: "완료된 모델은 유지됩니다."
+    failed:
+      en: "Downloading models failed"
+      zh-TW: "模型下載失敗"
+      zh-CN: "模型下载失败"
+      ja: "モデルをダウンロードできませんでした"
+      ko: "모델 다운로드 실패"
+    some_failed:
+      en: "%{count} not downloaded, including “%{name}”. They stay selected on the Models page."
+      zh-TW: "%{count} 個未下載，包括「%{name}」。在「模型」頁面仍保持勾選。"
+      zh-CN: "%{count} 个未下载，包括“%{name}”。在“模型”页面仍保持勾选。"
+      ja: "「%{name}」など %{count} 個をダウンロードできませんでした。「モデル」ページで選択したままです。"
+      ko: "‘%{name}’ 등 %{count}개를 다운로드하지 못했습니다. ‘모델’ 페이지에 선택된 상태로 남아 있습니다."
+
 common:
   cancel:
     en: "Cancel"
@@ -461,42 +732,6 @@ models:
       zh-CN: "下载"
       ja: "ダウンロード"
       ko: "다운로드"
-    title:
-      en: "Downloading models"
-      zh-TW: "正在下載模型"
-      zh-CN: "正在下载模型"
-      ja: "モデルをダウンロードしています"
-      ko: "모델 다운로드 중"
-    progress:
-      en: "%{done} of %{total} models"
-      zh-TW: "%{done} / %{total} 個模型"
-      zh-CN: "%{done} / %{total} 个模型"
-      ja: "%{total} 個中 %{done} 個"
-      ko: "%{done} / %{total}개 모델"
-    progress_bytes:
-      en: "%{done} of %{total} models · %{received} of %{size}"
-      zh-TW: "%{done} / %{total} 個模型 · %{received} / %{size}"
-      zh-CN: "%{done} / %{total} 个模型 · %{received} / %{size}"
-      ja: "%{total} 個中 %{done} 個 · %{received} / %{size}"
-      ko: "%{done} / %{total}개 모델 · %{received} / %{size}"
-    cancelled:
-      en: "Download cancelled. Models that finished are kept."
-      zh-TW: "已取消下載；已完成的模型將保留。"
-      zh-CN: "已取消下载；已完成的模型会保留。"
-      ja: "ダウンロードをキャンセルしました。完了したモデルは残ります。"
-      ko: "다운로드가 취소되었습니다. 완료된 모델은 유지됩니다."
-    failed_title:
-      en: "Downloading the models failed"
-      zh-TW: "模型下載失敗"
-      zh-CN: "模型下载失败"
-      ja: "モデルのダウンロードに失敗しました"
-      ko: "모델 다운로드 실패"
-    some_failed:
-      en: "%{count} model(s) couldn't be downloaded, including “%{name}”. They stay selected so you can retry."
-      zh-TW: "有 %{count} 個模型無法下載（包括「%{name}」）；勾選已保留，可直接重試。"
-      zh-CN: "有 %{count} 个模型下载失败（包括“%{name}”）；勾选已保留，可直接重试。"
-      ja: "「%{name}」など %{count} 個のモデルをダウンロードできませんでした。選択したままなので再試行できます。"
-      ko: "‘%{name}’ 등 %{count}개 모델을 다운로드하지 못했습니다. 선택 상태가 유지되므로 바로 재시도할 수 있습니다."
   delete:
     button:
       en: "Delete…"
@@ -1722,24 +1957,6 @@ job:
       zh-CN: "MP3"
       ja: "MP3"
       ko: "MP3"
-    start:
-      en: "Export MMO"
-      zh-TW: "開始產生 MMO"
-      zh-CN: "开始生成 MMO"
-      ja: "MMO を書き出す"
-      ko: "MMO 내보내기"
-    idle_title:
-      en: "Ready to build MMO"
-      zh-TW: "尚未產生 MMO"
-      zh-CN: "尚未生成 MMO"
-      ja: "MMO の書き出し準備完了"
-      ko: "MMO 생성 준비 완료"
-    idle_body:
-      en: "Select a song or paste a YouTube link, adjust backing balance, and press Export MMO."
-      zh-TW: "選擇音檔或貼上 YouTube 連結，調整和聲大小聲後按「開始產生 MMO」。"
-      zh-CN: "选择音频或粘贴 YouTube 链接，调整和声音量后点击“开始生成 MMO”。"
-      ja: "音声ファイルまたは YouTube URL を選び、ハモリ音量を調整して「MMO を書き出す」を押してください。"
-      ko: "곡을 선택하거나 YouTube 링크를 붙여넣고 화음 볼륨을 조절한 뒤 ‘MMO 내보내기’를 누르세요."
   compute:
     title:
       en: "Compute device"
@@ -1777,121 +1994,6 @@ job:
       zh-CN: "GPU 负载上限"
       ja: "GPU 負荷上限"
       ko: "GPU 부하 상한"
-  flow:
-    title:
-      en: "Output workflow preview"
-      zh-TW: "依目前勾選執行的輸出流程"
-      zh-CN: "当前配置的输出流程预览"
-      ja: "現在の設定で実行されるフロー"
-      ko: "현재 설정 기준 출력 워크플로"
-    mmo_tag:
-      en: "MMO audio only"
-      zh-TW: "僅輸出單一 MMO 音檔"
-      zh-CN: "仅输出单个 MMO 音频"
-      ja: "MMO 音声のみ出力"
-      ko: "MMO 오디오만 출력"
-    active:
-      en: "Enabled"
-      zh-TW: "啟用"
-      zh-CN: "启用"
-      ja: "有効"
-      ko: "활성"
-    only_file:
-      en: "Single file"
-      zh-TW: "唯一輸出"
-      zh-CN: "唯一输出"
-      ja: "単一出力"
-      ko: "단일 파일"
-    skip:
-      en: "Skip"
-      zh-TW: "略過"
-      zh-CN: "跳过"
-      ja: "スキップ"
-      ko: "건너뜀"
-    required:
-      en: "Required"
-      zh-TW: "必執行"
-      zh-CN: "必执行"
-      ja: "必須"
-      ko: "필수"
-    output:
-      en: "Export"
-      zh-TW: "輸出"
-      zh-CN: "输出"
-      ja: "出力"
-      ko: "내보내기"
-    mmo_1:
-      en: "Separate vocals from instrumental"
-      zh-TW: "分離人聲與伴奏"
-      zh-CN: "分离人声与伴奏"
-      ja: "ボーカルと伴奏を分離"
-      ko: "보컬과 반주 분리"
-    mmo_2:
-      en: "Separate main vocal from backing vocals"
-      zh-TW: "分離主唱與和聲（主唱僅用於輔助判斷後丟棄）"
-      zh-CN: "分离主唱与和声（主唱仅作辅助判别后丢弃）"
-      ja: "メインとハモリを分離（メインは保存せず破棄）"
-      ko: "메인 보컬과 화음 분리 (메인은 판별 후 폐기)"
-    mmo_3:
-      en: "Discard main vocal and skip all MIDI"
-      zh-TW: "不儲存主唱與所有 MIDI"
-      zh-CN: "不保存主唱与所有 MIDI"
-      ja: "メインボーカルの保存と MIDI 変換をスキップ"
-      ko: "메인 보컬 저장 및 모든 MIDI 건너뛰기"
-    mmo_4:
-      en: "Mix Inst + Backing into MMO file"
-      zh-TW: "混音產生 Inst + Backing MMO 音檔"
-      zh-CN: "混音生成 Inst + Backing MMO 音频"
-      ja: "Inst + Backing をミックスして MMO を出力"
-      ko: "Inst + Backing을 믹스하여 MMO 생성"
-    tag_both:
-      en: "3 stems + Dual MIDI"
-      zh-TW: "三軌音檔 + 雙 MIDI"
-      zh-CN: "三轨音频 + 双 MIDI"
-      ja: "3トラック音声 + 両方 MIDI"
-      ko: "3트랙 + 양쪽 MIDI"
-    tag_main:
-      en: "3 stems + Main MIDI"
-      zh-TW: "三軌音檔 + Main MIDI"
-      zh-CN: "三轨音频 + Main MIDI"
-      ja: "3トラック音声 + メイン MIDI"
-      ko: "3트랙 + 메인 MIDI"
-    tag_back:
-      en: "3 stems + Backing MIDI"
-      zh-TW: "三軌音檔 + Backing MIDI"
-      zh-CN: "三轨音频 + Backing MIDI"
-      ja: "3トラック音声 + ハモリ MIDI"
-      ko: "3트랙 + 화음 MIDI"
-    tag_stems:
-      en: "3 audio stems only"
-      zh-TW: "僅三軌音檔"
-      zh-CN: "仅三轨音频"
-      ja: "3トラック音声のみ"
-      ko: "3트랙 오디오만"
-    sep_1:
-      en: "Separate Vocals / Inst / Backing (3 stems)"
-      zh-TW: "人聲 / 伴奏 / 和聲三軌分離"
-      zh-CN: "人声 / 伴奏 / 和声三轨分离"
-      ja: "ボーカル / 伴奏 / ハモリ 3トラック分離"
-      ko: "보컬 / 반주 / 화음 3트랙 분리"
-    sep_2:
-      en: "Main vocal de-reverb + Main MIDI (single melody)"
-      zh-TW: "主唱去混響 + Main 轉 MIDI（單一旋律）"
-      zh-CN: "主唱去混响 + Main 转 MIDI（单一旋律）"
-      ja: "メインのリバーブ除去 + メイン MIDI（単旋律）"
-      ko: "메인 잔향 제거 + 메인 MIDI (단일 멜로디)"
-    sep_3:
-      en: "Backing multi-voice harmony MIDI (experimental)"
-      zh-TW: "Backing 多聲部轉 MIDI（實驗性）"
-      zh-CN: "Backing 多声部转 MIDI（实验性）"
-      ja: "ハモリ複数声部 MIDI（実験的）"
-      ko: "화음 다성부 MIDI (실험적)"
-    sep_4:
-      en: "Write 01_Inst / 02_Main / 03_Backing & project files"
-      zh-TW: "寫入 01_Inst / 02_Main / 03_Backing 與工程檔"
-      zh-CN: "写入 01_Inst / 02_Main / 03_Backing 与工程文件"
-      ja: "01_Inst / 02_Main / 03_Backing とプロジェクトファイルを書き出し"
-      ko: "01_Inst / 02_Main / 03_Backing 및 프로젝트 파일 저장"
   harmony:
     auto:
       en: "Detect harmony parts automatically"
@@ -2144,61 +2246,18 @@ job:
       zh-CN: "选择默认输出文件夹"
       ja: "既定の出力先フォルダを選択"
       ko: "기본 출력 폴더 선택"
-  start:
-    en: "Start"
-    zh-TW: "開始處理"
-    zh-CN: "开始处理"
-    ja: "処理を開始"
-    ko: "시작"
-  start_shortcut:
-    en: "to start"
-    zh-TW: "開始"
-    zh-CN: "开始"
-    ja: "で開始"
-    ko: "시작"
-  idle:
-    title:
-      en: "Nothing processed yet"
-      zh-TW: "尚未處理歌曲"
-      zh-CN: "尚未处理歌曲"
-      ja: "まだ曲を処理していません"
-      ko: "아직 처리된 곡이 없습니다"
-    body:
-      en: "Choose an audio file or paste a YouTube link, then press Start."
-      zh-TW: "請選擇音檔或貼上 YouTube 連結，再按「開始處理」。"
-      zh-CN: "请选择音频文件或粘贴 YouTube 链接，然后点击“开始处理”。"
-      ja: "音声ファイルを選ぶか YouTube のリンクを貼り付けて、「処理を開始」を押してください。"
-      ko: "오디오 파일을 선택하거나 YouTube 링크를 붙여넣고 ‘시작’을 누르세요."
   preparing:
     en: "Preparing…"
     zh-TW: "正在準備…"
     zh-CN: "正在准备…"
     ja: "準備しています…"
     ko: "준비 중…"
-  running_title:
-    en: "Processing"
-    zh-TW: "處理中"
-    zh-CN: "处理中"
-    ja: "処理中"
-    ko: "처리 중"
   step_skipped:
     en: "Skipped"
     zh-TW: "已略過"
     zh-CN: "已跳过"
     ja: "スキップ"
     ko: "건너뜀"
-  elapsed:
-    en: "Elapsed %{time}"
-    zh-TW: "已耗時 %{time}"
-    zh-CN: "已耗时 %{time}"
-    ja: "経過 %{time}"
-    ko: "경과 %{time}"
-  cancelling_note:
-    en: "Stops after the current step"
-    zh-TW: "將於目前步驟完成後停止"
-    zh-CN: "将在当前步骤完成后停止"
-    ja: "現在の工程が終わると停止します"
-    ko: "현재 단계가 끝난 뒤 중지됩니다"
   confirm_cancel:
     title:
       en: "Cancel this job?"
@@ -2231,18 +2290,6 @@ job:
       zh-CN: "正在下载模型"
       ja: "モデルをダウンロードしています"
       ko: "모델 다운로드 중"
-    body:
-      en: "These options need %{count} more models (about %{size}). Processing starts right after."
-      zh-TW: "此設定尚需 %{count} 個模型（約 %{size}），下載完成後將自動開始處理。"
-      zh-CN: "此配置还需 %{count} 个模型（约 %{size}），下载完成后将自动开始处理。"
-      ja: "この設定にはあと %{count} 個のモデル（約 %{size}）が必要です。終わるとすぐ処理を始めます。"
-      ko: "이 설정에는 %{count}개의 추가 모델(약 %{size})이 필요합니다. 다운로드 후 바로 처리가 시작됩니다."
-    body_unknown:
-      en: "These options need %{count} more models. Processing starts right after."
-      zh-TW: "此設定尚需 %{count} 個模型，下載完成後將自動開始處理。"
-      zh-CN: "此配置还需 %{count} 个模型，下载完成后将自动开始处理。"
-      ja: "この設定にはあと %{count} 個のモデルが必要です。終わるとすぐ処理を始めます。"
-      ko: "이 설정에는 %{count}개의 추가 모델이 필요합니다. 다운로드 후 바로 처리가 시작됩니다."
   download_failed:
     en: "Downloading the models failed. Check your internet connection and try again."
     zh-TW: "模型下載失敗，請確認網路連線後重試。"
@@ -2274,24 +2321,6 @@ job:
       zh-CN: "已取消处理"
       ja: "キャンセルしました"
       ko: "취소됨"
-    after:
-      en: "Stopped during “%{step}”. No pack was created; finished stems are kept in the cache."
-      zh-TW: "已於「%{step}」步驟停止；未產生素材包，已完成的分軌快取將保留。"
-      zh-CN: "已在“%{step}”步骤停止；未生成结果包，已完成的分轨缓存会保留。"
-      ja: "「%{step}」で停止しました。素材パックは作成していません。分離済みのデータは保存されます。"
-      ko: "‘%{step}’ 단계에서 중지되었습니다. 패키지는 생성되지 않았으며 완료된 스템 캐시는 유지됩니다."
-    before:
-      en: "Stopped before processing started."
-      zh-TW: "已於開始處理前停止。"
-      zh-CN: "已在开始处理前停止。"
-      ja: "処理を始める前に停止しました。"
-      ko: "처리가 시작되기 전에 중지되었습니다."
-    download:
-      en: "The model download stopped before processing started. Press Start to resume it."
-      zh-TW: "模型下載已停止，尚未開始處理。按「開始處理」可繼續下載。"
-      zh-CN: "模型下载已停止，尚未开始处理。点击“开始处理”可继续下载。"
-      ja: "モデルのダウンロードを止めました。処理はまだ始めていません。「処理を開始」で再開できます。"
-      ko: "처리가 시작되기 전에 모델 다운로드가 중지되었습니다. ‘시작’을 누르면 이어서 진행됩니다."
   failed:
     title:
       en: "Processing failed"
@@ -2299,18 +2328,6 @@ job:
       zh-CN: "处理失败"
       ja: "処理中にエラーが発生しました"
       ko: "처리 실패"
-    show_detail:
-      en: "Show details"
-      zh-TW: "顯示詳細資訊"
-      zh-CN: "显示详细信息"
-      ja: "詳細を表示"
-      ko: "자세히 보기"
-    hide_detail:
-      en: "Hide details"
-      zh-TW: "隱藏詳細資訊"
-      zh-CN: "隐藏详细信息"
-      ja: "詳細を隠す"
-      ko: "자세히 숨기기"
   done:
     title:
       en: "Done"
@@ -2318,18 +2335,6 @@ job:
       zh-CN: "处理完成"
       ja: "完了しました"
       ko: "완료"
-    took:
-      en: "in %{time}"
-      zh-TW: "耗時 %{time}"
-      zh-CN: "耗时 %{time}"
-      ja: "所要 %{time}"
-      ko: "소요 시간 %{time}"
-    reused:
-      en: "Reused stems"
-      zh-TW: "沿用分離快取"
-      zh-CN: "复用分离缓存"
-      ja: "分離データを再利用"
-      ko: "분리 캐시 재사용"
     bpm:
       en: "BPM"
       zh-TW: "BPM"
@@ -2490,6 +2495,12 @@ job:
       ko: "곡을 삭제하지 못했습니다. %{error}"
 
 songs:
+  processing:
+    en: "This song is being processed."
+    zh-TW: "正在處理這首歌。"
+    zh-CN: "正在处理这首歌。"
+    ja: "この曲を処理しています。"
+    ko: "이 곡을 처리하는 중입니다."
   change:
     en: "Change this song"
     zh-TW: "修改這首歌"
@@ -2508,24 +2519,6 @@ songs:
     zh-CN: "制作伴奏音频"
     ja: "伴奏トラックを作る"
     ko: "반주 트랙 만들기"
-  start_redo:
-    en: "Redo"
-    zh-TW: "重做"
-    zh-CN: "重做"
-    ja: "作り直す"
-    ko: "다시 만들기"
-  start_mmo:
-    en: "Make track"
-    zh-TW: "製作"
-    zh-CN: "制作"
-    ja: "作成"
-    ko: "만들기"
-  open_result:
-    en: "Open song"
-    zh-TW: "開啟歌曲"
-    zh-CN: "打开歌曲"
-    ja: "曲を開く"
-    ko: "곡 열기"
   deleting:
     en: "Deleting the song…"
     zh-TW: "正在刪除歌曲…"

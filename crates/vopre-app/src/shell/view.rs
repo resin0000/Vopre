@@ -1,6 +1,6 @@
 //! What the shell draws around the screens. With a running engine: the sidebar, then the page
-//! under the line with its title, which is the window's title bar. Before that: a title bar with
-//! the first run or setup under it.
+//! under the line with its title, which is the window's title bar, and the bar over the page.
+//! Before that: a title bar with the first run or setup under it.
 
 use nsh_core::element::ImageSrc;
 use nsh_core::element::desktop::title_bar;
@@ -34,7 +34,16 @@ impl Shell {
                 }
             }))
             .child(confirm_host())
-            .child(toast_host())
+            .child(toast_host(
+                move || {
+                    let narrow = is_narrow(nsh_core::element::window().width.0, ui::scale());
+                    self.pages().map_or(px(0.0), |_| sidebar::width(narrow))
+                },
+                move || {
+                    let pages = self.pages();
+                    pages.map_or(px(0.0), |pages| pages.bar.covers())
+                },
+            ))
     }
 
     // -- with a running engine ----------------------------------------------------------
@@ -61,7 +70,11 @@ impl Shell {
             .child(self.title_line(pages, narrow))
             .child(self.caption(pages))
             .child(when(self.engine_stopped, move || self.engine_banner()))
-            .child(page);
+            .child(page)
+            .child(pages.bar.view(move || {
+                let content = nsh_core::element::window().width - sidebar::width(narrow.get());
+                content.0 / rem(1.0)().0 - 3.0
+            }));
         let all = view()
             .flex_1()
             .min_h_0()

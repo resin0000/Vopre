@@ -8,9 +8,8 @@ use super::Songs;
 use crate::player::Player;
 
 impl Songs {
-    /// They live as long as the view that calls this, and only work while `free`; the arrows not
-    /// while `in_options`.
-    pub fn bind_player_keys(self, free: Memo<bool>, in_options: Signal<bool>) {
+    /// They live as long as the view that calls this, and only work while `free`.
+    pub fn bind_player_keys(self, free: Memo<bool>) {
         let playing = computed(move || free.get() && self.player.with(Option::is_some));
         let play = move |key: &str, options: KeyOptions, run: fn(Player)| {
             on_key_with(key, options, move |_| {
@@ -38,10 +37,10 @@ impl Songs {
             }
         });
 
-        // Sliders and lists of choices use the arrows themselves, but a shortcut comes first.
+        // A slider uses the arrows itself, but a shortcut comes first.
         let on_slider = move || matches!(self.player.get(), Some(player) if player.uses_arrows());
         effect(move || {
-            if playing.get() && !in_options.get() && !on_slider() {
+            if playing.get() && !on_slider() {
                 play("left", held, |player| player.skip(false));
                 play("right", held, |player| player.skip(true));
             }

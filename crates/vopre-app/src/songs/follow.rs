@@ -2,45 +2,28 @@
 
 use std::time::Duration;
 
-use vopre_core::job::Run;
-
 use super::Songs;
 use crate::player::Player;
 use crate::services::work;
 
-/// What the page that shows can play.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PlayerOn {
-    Nothing,
-    /// The open song.
-    OpenSong,
-    /// What the last job made, on the Create pages.
-    Result,
-}
-
 impl Songs {
-    /// Another page shows. The player of the one before closes, which stops it and frees the
-    /// song's files.
-    pub fn show_player(self, on: PlayerOn) {
-        self.player_on.replace(on);
+    /// Whether the page that shows now has the player. Leaving that page closes it, which stops it
+    /// and frees the song's files.
+    pub fn show_player(self, shows: bool) {
+        self.has_player.replace(shows);
         self.update_player();
     }
 
-    /// A player for what the page plays, or none. It goes on when the tracks are still the same.
-    /// They are empty while a job, a deletion or a cleanup needs the files, so what a job wrote
+    /// A player for the open song if the page has one. It goes on when the tracks are still the
+    /// same. They are empty while a job, a deletion or a cleanup needs the files, so what a job wrote
     /// again is opened again.
     pub(super) fn update_player(self) {
-        let on = self.player_on.get();
-        let clearing = self.job.is_clearing();
+        let shows = self.has_player.get();
         let (tracks, volume) = self.job.model.with(|model| {
-            let tracks = match (on, model.run()) {
-                (PlayerOn::OpenSong, _) => model.open_tracks().to_vec(),
-                (PlayerOn::Result, Run::Done { result, .. })
-                    if !model.is_deleting() && !clearing =>
-                {
-                    result.preview.clone()
-                }
-                _ => Vec::new(),
+            let tracks = if shows {
+                model.open_tracks().to_vec()
+            } else {
+                Vec::new()
             };
             (tracks, model.options.preview_volume)
         });

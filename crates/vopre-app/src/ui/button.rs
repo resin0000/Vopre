@@ -74,6 +74,7 @@ pub struct Button {
     loading: Reactive<bool>,
     selected: Option<Reactive<bool>>,
     tooltip: Option<Reactive<SharedString>>,
+    element: Option<ElementRef>,
     on_press: Option<Box<dyn Fn()>>,
 }
 
@@ -90,6 +91,7 @@ pub fn button(text: impl IntoReactive<SharedString>) -> Button {
         loading: Reactive::Static(false),
         selected: None,
         tooltip: None,
+        element: None,
         on_press: None,
     }
 }
@@ -201,6 +203,12 @@ impl Button {
         self
     }
 
+    /// To give it the focus from elsewhere.
+    pub fn element_ref(mut self, element: ElementRef) -> Self {
+        self.element = Some(element);
+        self
+    }
+
     /// Runs under the owner of the UI around the button: start tasks with
     /// `work::spawn_in(scope, ..)`, not `spawn`.
     pub fn on_press(mut self, f: impl Fn() + 'static) -> Self {
@@ -222,6 +230,7 @@ impl IntoElement for Button {
             loading,
             selected,
             tooltip: hint,
+            element,
             on_press,
         } = self;
         let look = computed(move || look.get());
@@ -283,6 +292,9 @@ impl IntoElement for Button {
         }
         if let Some(hint) = hint {
             el = el.tooltip(tooltip(hint));
+        }
+        if let Some(element) = element {
+            el = el.element_ref(&element);
         }
         let has_glyph = glyph.is_some();
         el.children(glyph.map(|glyph| {

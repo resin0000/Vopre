@@ -75,11 +75,15 @@ pub(super) fn toasts_in_dialog() -> AnyElement {
     cleanup(move || {
         dialogs.update(|dialogs| dialogs.0 -= 1);
     });
-    toasts_in(layer)
+    toasts_in(layer, || px(0.0), || px(0.0))
 }
 
-/// Shows the toasts. The shell has it once.
-pub fn toast_host() -> AnyElement {
+/// Shows the toasts, in the middle of what is right of `left` and above `bottom`: the content over
+/// the bottom bar. The shell has it once.
+pub fn toast_host(
+    left: impl Fn() -> Points + Clone + 'static,
+    bottom: impl Fn() -> Points + Clone + 'static,
+) -> AnyElement {
     let toasts = global::<Toasts>();
     let any = computed(move || toasts.with(|toasts| !toasts.manager.is_empty()));
     // Time passes for the toasts only while there are some.
@@ -94,14 +98,18 @@ pub fn toast_host() -> AnyElement {
             cleanup(move || tick.cancel());
         }
     });
-    toasts_in(0)
+    toasts_in(0, left, bottom)
 }
 
 /// The pointer is on the toasts: they stay.
 #[derive(Clone, Copy, Default)]
 struct Paused(bool);
 
-fn toasts_in(layer: usize) -> AnyElement {
+fn toasts_in(
+    layer: usize,
+    left: impl Fn() -> Points + Clone + 'static,
+    bottom: impl Fn() -> Points + Clone + 'static,
+) -> AnyElement {
     let toasts = global::<Toasts>();
     let shown = computed(move || {
         toasts.with(|toasts| {
@@ -117,9 +125,9 @@ fn toasts_in(layer: usize) -> AnyElement {
     });
     when(here, move || {
         overlay()
-            .left_0()
+            .left(left.clone())
             .right_0()
-            .bottom_0()
+            .bottom(bottom.clone())
             .p(rem(1.0))
             .items_center()
             .pointer_events(PointerEvents::BoxNone)

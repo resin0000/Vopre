@@ -5,13 +5,13 @@ use std::rc::Rc;
 
 use nsh_core::prelude::*;
 use vopre_core::closing::Work;
-use vopre_core::library::{self, DownloadEvent, DownloadOutcome, Library, SortBy};
+use vopre_core::library::{self, DownloadEvent, Library, SortBy};
 use vopre_core::model_query::{Filter, StepFilter};
 use vopre_core::units;
 use vopre_env::CancelToken;
 use vopre_protocol::SepStep;
 
-use super::{Models, ModelsProps, Notice, Running};
+use super::{DeleteFailed, Models, ModelsProps, Running};
 use crate::services::work;
 use crate::shared::preset_label;
 use crate::t;
@@ -19,7 +19,11 @@ use crate::ui::{Confirm, confirm};
 
 impl Models {
     pub fn new(props: ModelsProps) -> Self {
-        let ModelsProps { engine, activity } = props;
+        let ModelsProps {
+            engine,
+            activity,
+            on_download_end,
+        } = props;
         let running = Rc::<RefCell<Running>>::default();
         cleanup({
             let running = running.clone();
@@ -38,8 +42,9 @@ impl Models {
             )))),
             engine: stored(engine),
             activity,
+            on_download_end: stored(on_download_end),
             changed: signal(0),
-            notice: signal(None),
+            delete_failed: signal(None),
             list: element_ref(),
             scrolled: stored(px(0.0)),
             stems_fit: signal(true),
@@ -98,7 +103,7 @@ impl Models {
     // -- data ---------------------------------------------------------------------------
 
     /// Look at the library's state. Tracked.
-    pub(super) fn read<R>(self, f: impl FnOnce(&Library) -> R) -> R {
+    pub fn read<R>(self, f: impl FnOnce(&Library) -> R) -> R {
         self.changed.get();
         let library = self.library.get();
         let library = library.borrow();
@@ -209,7 +214,7 @@ impl Models {
         let Some((queue, cancel)) = self.change(|library| library.begin_download(job_busy)) else {
             return;
         };
-        self.notice.set(None);
+        self.delete_failed.set(None);
         self.activity.set_library_busy(true);
         self.running
             .with(|r| r.borrow_mut().download = Some(cancel.clone()));
@@ -230,21 +235,9 @@ impl Models {
 
     fn on_download_done(self, result: Result<(), vopre_env::Error>) {
         self.running.with(|r| r.borrow_mut().download = None);
-        let outcome = self.change(|library| library.finish_download(result));
-        self.notice.set(match outcome {
-            DownloadOutcome::Installed => None,
-            DownloadOutcome::Cancelled => Some(Notice::Cancelled),
-            DownloadOutcome::Failed(detail) => Some(Notice::DownloadFailed(detail)),
-            DownloadOutcome::SomeFailed {
-                count,
-                name,
-                detail,
-            } => Some(Notice::SomeFailed {
-                count,
-                name,
-                detail,
-            }),
-        });
+        self.on_download_end.with(|ended| ended());
+        // The bottom bar says how it ended.
+        self.change(|library| library.finish_download(result));
         self.finish_modifying();
     }
 
@@ -254,12 +247,13 @@ impl Models {
         self.activity.models_changed();
     }
 
-    pub(super) fn cancel_download(self) {
-        self.change(|library| {
-            if let Some(download) = &library.download {
-                download.cancel.cancel();
-            }
-        });
+    pub fn cancel_download(self) {
+        self.change(Library::cancel_download);
+    }
+
+    /// Put away how the last download ended.
+    pub fn dismiss_outcome(self) {
+        self.change(Library::dismiss_outcome);
     }
 
     // -- delete -------------------------------------------------------------------------
@@ -305,7 +299,7 @@ impl Models {
         if !self.change(|library| library.begin_delete(&id, job_busy)) {
             return;
         }
-        self.notice.set(None);
+        self.delete_failed.set(None);
         self.activity.set_library_busy(true);
         let engine = self.engine.get();
         work::run(
@@ -320,7 +314,7 @@ impl Models {
                     library.display_name(&id).to_owned()
                 });
                 if let Err(err) = result {
-                    self.notice.set(Some(Notice::DeleteFailed {
+                    self.delete_failed.set(Some(DeleteFailed {
                         name,
                         detail: err.to_string(),
                     }));

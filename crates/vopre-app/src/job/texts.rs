@@ -4,7 +4,7 @@ use vopre_core::job::{JobError, StartBlocker};
 
 use crate::{i18n, t};
 
-pub(super) fn job_error(err: &JobError) -> String {
+pub fn job_error(err: &JobError) -> String {
     match err {
         JobError::Download { .. } => t!("job.download_failed"),
         JobError::ModelsMissing => t!("job.models_missing"),

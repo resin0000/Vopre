@@ -24,6 +24,8 @@ use crate::ui::rem;
 pub struct ModelsProps {
     pub engine: Arc<Engine>,
     pub activity: Activity,
+    /// A download ended, just before the library says how.
+    pub on_download_end: Box<dyn Fn()>,
 }
 
 /// Made the first time it is opened and kept while the engine runs, so a download goes on after
@@ -35,11 +37,12 @@ pub struct Models {
     scope: Owner,
     engine: Stored<Arc<Engine>>,
     activity: Activity,
+    on_download_end: Stored<Box<dyn Fn()>>,
     /// Read it with [`Models::read`] and change it with [`Models::change`].
     library: Stored<Rc<RefCell<Library>>>,
     /// Goes up with each change of `library`.
     changed: Signal<u64>,
-    notice: Signal<Option<Notice>>,
+    delete_failed: Signal<Option<DeleteFailed>>,
     /// The list, while it shows, and how far it is scrolled, for when it shows again.
     list: ElementRef,
     scrolled: Stored<Points>,
@@ -57,26 +60,18 @@ struct Running {
     download: Option<CancelToken>,
 }
 
-/// How the last download or delete ended, if there is something to say.
+/// The last model couldn't be deleted.
 #[derive(Debug, Clone, PartialEq)]
-enum Notice {
-    Cancelled,
-    DownloadFailed(String),
-    SomeFailed {
-        count: usize,
-        name: String,
-        detail: String,
-    },
-    DeleteFailed {
-        name: String,
-        detail: String,
-    },
+struct DeleteFailed {
+    name: String,
+    detail: String,
 }
 
 impl Models {
-    /// `width` rems wide at most.
-    pub fn view(self, width: f32) -> AnyElement {
-        let screen = view().flex_1().min_h_0().items_center().child(
+    /// `width` rems wide at most, and `room` left empty below: only the list scrolls, so what is
+    /// under it must stay clear of the bottom bar.
+    pub fn view(self, width: f32, room: impl Fn() -> Points + 'static) -> AnyElement {
+        let screen = view().flex_1().min_h_0().items_center().pb(room).child(
             view()
                 .w_full()
                 .max_w(rem(width))

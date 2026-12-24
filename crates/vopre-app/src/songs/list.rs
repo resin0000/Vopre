@@ -9,9 +9,9 @@ use super::Songs;
 use crate::services::work;
 use crate::t;
 use crate::ui::{
-    Button, Icon, Tone, alert, card_fill, card_line, card_radius, col, control_radius, divider,
-    focus_ring, icon, icon_button, label, rem, row, scroll_from, secondary, secondary_color,
-    spinner, subtle_color,
+    BAR_ROOM, Button, Icon, Tone, alert, card_fill, card_line, card_radius, col, control_radius,
+    divider, focus_ring, icon, icon_button, label, rem, row, scroll_from, secondary,
+    secondary_color, spinner, subtle_color,
 };
 
 /// How far reading the list got.
@@ -103,7 +103,7 @@ impl Songs {
                     .items_center()
                     .px(rem(1.5))
                     .pt(rem(0.5))
-                    .pb(rem(1.5))
+                    .pb(rem(BAR_ROOM))
                     .child(
                         col()
                             .w_full()

@@ -1,14 +1,18 @@
-//! The screens of a running engine and the pages they make. It puts `job`, `create` and `songs`
-//! together, which don't know each other.
+//! The screens of a running engine and the pages they make, with the bar over them. It puts `job`,
+//! `create`, `songs` and `models` together, which don't know each other.
 
 use std::time::Duration;
 
 use nsh_core::prelude::*;
+use vopre_core::bar::{BarInput, BarState, bar_state};
 use vopre_core::closing::Work;
-use vopre_protocol::JobMode;
+use vopre_core::job::JobModel;
+use vopre_core::library::Library;
+use vopre_protocol::{JobMode, Source};
 
 use super::page::Page;
 use crate::activity::Activity;
+use crate::bar::{Bar, BarEvent};
 use crate::create::Create;
 use crate::job::{JobEvent, JobHandle, JobProps};
 use crate::models::{Models, ModelsProps};
@@ -16,7 +20,7 @@ use crate::services::work;
 use crate::settings_view::{SettingsEvent, SettingsProps, SettingsScreen};
 use crate::songs::{Songs, SongsEvent};
 use crate::t;
-use crate::ui::Button;
+use crate::ui::{BAR_ROOM, Button, rem};
 
 /// Lives as long as the engine; the views of the pages come and go.
 #[derive(Clone, Copy)]
@@ -28,35 +32,42 @@ pub(super) struct Pages {
     pub activity: Activity,
     /// The model library, made when its page is first opened.
     pub models: Signal<Option<Models>>,
+    pub bar: Bar,
     /// What every page is in. It takes the keyboard focus when a control that had it goes.
     pub root: ElementRef,
-    /// How far the two columns of [`Page::Stems`] and [`Page::Mmo`] are scrolled.
-    pub(super) scrolled: [[Stored<Points>; 2]; 2],
+    /// How far [`Page::Stems`] and [`Page::Mmo`] are scrolled.
+    scrolled: [Stored<Points>; 2],
 }
 
 impl Pages {
-    /// `settings` makes the props of the Settings page. Call it under the engine's owner.
+    /// `page` is the one that shows, `settings` makes the props of the Settings page. Call it under
+    /// the engine's owner.
     pub fn new(
         props: JobProps,
+        page: ReadSignal<Page>,
         settings: impl FnOnce(JobHandle) -> SettingsProps,
         on_job: impl Fn(JobEvent) + 'static,
         on_songs: impl Fn(SongsEvent) + 'static,
         on_settings: impl Fn(SettingsEvent) + 'static,
+        on_bar: impl Fn(BarEvent) + 'static,
     ) -> Self {
         let (root, activity) = (element_ref(), props.activity);
         let job = JobHandle::new(props, on_job);
         let songs = Songs::new(job, root, on_songs);
         let create = Create::new(job, root);
-        let top = || stored(px(0.0));
+        let models = signal_with(None, SignalEquals::Never);
+        let start_page = move || page.get().start_page();
+        let state = move || bar_of(job, create, models, activity, page.get());
         Self {
             job,
             create,
             songs,
             settings: SettingsScreen::new(settings(job), on_settings),
             activity,
-            models: signal_with(None, SignalEquals::Never),
+            models,
+            bar: Bar::new(job, root, start_page, state, on_bar),
             root,
-            scrolled: [[top(), top()], [top(), top()]],
+            scrolled: [stored(px(0.0)), stored(px(0.0))],
         }
     }
 
@@ -80,7 +91,7 @@ impl Pages {
             Page::Settings => self.settings.scan_cache_size(),
             _ => {}
         }
-        self.songs.show_player(to.player_on());
+        self.songs.show_player(to == Page::Song);
         // The search box of the library takes the focus by itself.
         if to != Page::Models {
             self.focus();
@@ -94,6 +105,9 @@ impl Pages {
         let props = ModelsProps {
             engine: self.job.engine(),
             activity: self.activity,
+            on_download_end: Box::new(move || {
+                self.job.model.with(JobModel::library_download_ended);
+            }),
         };
         // Under the engine's scope: it outlives the button that opened it.
         let models = self.job.scope.run(|| Models::new(props));
@@ -142,18 +156,31 @@ impl Pages {
 
     pub fn view(self, page: Page) -> AnyElement {
         match page {
-            Page::Stems => self.two_columns(JobMode::Separate),
-            Page::Mmo => self.two_columns(JobMode::Mmo),
+            Page::Stems | Page::Mmo => {
+                let mmo = page == Page::Mmo;
+                let mode = if mmo { JobMode::Mmo } else { JobMode::Separate };
+                let scrolled = self.scrolled[usize::from(mmo)];
+                let form = self.create.create_form(mode, page.width(), scrolled);
+                form.into_element()
+            }
             Page::Songs => self.songs.list_page(page.width()),
             Page::Song => self.songs.song_page(page.width()),
             Page::Redo(mode) => {
                 let scrolled = self.songs.redo_scrolled[usize::from(mode == JobMode::Mmo)];
-                let start = move || self.start_redo(mode);
-                self.create
-                    .redo_form(mode, page.width(), scrolled, start)
-                    .into_element()
+                let form = self.create.redo_form(mode, page.width(), scrolled);
+                form.into_element()
             }
-            Page::Models => self.library().view(page.width()),
+            Page::Models => {
+                // There is no scrolling here that would bring the last line out from under the bar.
+                let room = move || {
+                    if self.bar.is_shown() {
+                        rem(BAR_ROOM - 1.0)()
+                    } else {
+                        px(0.0)
+                    }
+                };
+                self.library().view(page.width(), room)
+            }
             Page::Settings => self.settings.view(page.width()),
         }
     }
@@ -163,5 +190,45 @@ impl Pages {
         if let Some(params) = self.create.redo_params(mode) {
             self.songs.start_redo(params);
         }
+    }
+
+    /// Run the job that failed or was cancelled again, with the compute device as it is now.
+    pub fn try_again(self) {
+        let Some(params) = self.job.model.with(|model| model.try_again_params()) else {
+            return;
+        };
+        if matches!(params.source, Source::Song { .. }) {
+            self.songs.redo_again(params);
+        } else {
+            self.job.start(params);
+        }
+    }
+}
+
+/// What the bar shows on `page`. Tracked.
+fn bar_of(
+    job: JobHandle,
+    create: Create,
+    models: Signal<Option<Models>>,
+    activity: Activity,
+    page: Page,
+) -> BarState {
+    let (engine, form) = (job.engine(), create.form());
+    let library_busy = activity.is_library_busy();
+    let state = |library: Option<&Library>| {
+        job.read_all(|job| {
+            bar_state(BarInput {
+                job,
+                library,
+                library_busy,
+                catalog: &engine.catalog,
+                page: page.start_page(),
+                form: &form,
+            })
+        })
+    };
+    match models.get() {
+        Some(models) => models.read(|library| state(Some(library))),
+        None => state(None),
     }
 }

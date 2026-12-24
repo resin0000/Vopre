@@ -7,7 +7,6 @@ use nsh_core::prelude::*;
 use super::Shell;
 use super::page::Page;
 use super::pages::Pages;
-use crate::songs::PlayerOn;
 use crate::ui::{confirming, select_open};
 
 impl Shell {
@@ -15,7 +14,11 @@ impl Shell {
     /// shortcuts under an open dialog or drop-down too, so they are only bound while none is open.
     pub(super) fn bind_keys(self, pages: Pages, page: Page) {
         let Pages {
-            job, create, songs, ..
+            job,
+            create,
+            songs,
+            bar,
+            ..
         } = pages;
         let free = computed(move || !create.has_dialog() && !confirming() && !select_open());
         // Also from a text box, as in the lyrics, and with a button focused.
@@ -24,40 +27,32 @@ impl Shell {
             over_focused: OverFocused::Always,
             ..KeyOptions::default()
         };
-        if let Some(parent) = page.parent() {
-            effect(move || {
-                if free.get() {
-                    on_key_with("escape", anywhere, move |_| self.go(parent));
-                }
-            });
-        }
-        let in_options = signal(false);
+        // The opened steps, then the way back, then the running job.
+        effect(move || {
+            if !free.get() {
+                return;
+            }
+            if bar.is_open() {
+                on_key_with("escape", anywhere, move |_| bar.close());
+            } else if let Some(parent) = page.parent() {
+                on_key_with("escape", anywhere, move |_| self.go(parent));
+            } else if job.busy.get() {
+                on_key_with("escape", anywhere, move |_| job.request_cancel());
+            }
+        });
         let start = move || match (page, page.mode()) {
             (Page::Redo(mode), _) => pages.start_redo(mode),
-            (_, Some(mode)) => create.start(mode),
+            (_, Some(mode)) => create.submit(mode),
             _ => {}
         };
-        if page.mode().is_some() || matches!(page, Page::Redo(_)) {
+        if page.start_page().is_some() {
             effect(move || {
                 if free.get() {
                     on_key_with("ctrl+enter", anywhere, move |_| start());
                 }
             });
         }
-        if page.mode().is_some() {
-            effect(move || {
-                if free.get() && job.busy.get() {
-                    on_key_with("escape", anywhere, move |_| job.request_cancel());
-                }
-            });
-            create
-                .options_area
-                .on_focus_in(move || in_options.set(true));
-            create
-                .options_area
-                .on_focus_out(move || in_options.set(false));
-        }
-        if page.player_on() != PlayerOn::Nothing {
+        if page == Page::Song {
             // A closed question gives the focus back to the delete button, which Space would press
             // again: take it from there.
             let asked = stored(false);
@@ -71,7 +66,7 @@ impl Shell {
                     pages.focus();
                 }
             });
-            songs.bind_player_keys(free, in_options);
+            songs.bind_player_keys(free);
         }
     }
 }

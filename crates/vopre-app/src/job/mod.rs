@@ -9,8 +9,6 @@
 
 mod actions;
 mod run;
-mod running;
-mod status;
 pub mod texts;
 
 use std::path::PathBuf;
@@ -25,7 +23,6 @@ use vopre_core::job::JobModel;
 use vopre_core::settings::JobOptions;
 use vopre_protocol::JobProgress;
 
-pub use self::status::Phase;
 use crate::activity::Activity;
 
 pub struct JobProps {
@@ -74,13 +71,9 @@ pub struct JobHandle {
     pub model: Stored<JobModel>,
     form_changed: Signal<u64>,
     run_changed: Signal<u64>,
-    /// What the run is doing; `busy` follows from it.
-    pub phase: Signal<Phase>,
     pub busy: Signal<bool>,
     /// A job runs or a song is being deleted: the source and the song list are off.
     pub source_locked: Signal<bool>,
-    show_error_detail: Signal<bool>,
-    clearing: Stored<bool>,
     /// The download or the run under way.
     task: Stored<Option<Spawned<()>>>,
     ticker: Stored<Option<Spawned<()>>>,
@@ -107,11 +100,8 @@ impl JobHandle {
             model: stored(model),
             form_changed: signal(0),
             run_changed: signal(0),
-            phase: signal(Phase::Idle),
             busy: signal(false),
             source_locked: signal(false),
-            show_error_detail: signal(false),
-            clearing: stored(false),
             task: stored(None),
             ticker: stored(None),
         };

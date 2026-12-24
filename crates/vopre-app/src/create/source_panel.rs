@@ -106,7 +106,11 @@ impl Create {
                             )
                         },
                     ))
-                    .child(self.choose_button(|| t!("job.source.choose"), Self::choose_file))
+                    .child(self.choose_button(
+                        || t!("job.source.choose"),
+                        self.file_button,
+                        Self::choose_file,
+                    ))
                     // As wide as the hint after the official instrumental's button, so the two
                     // buttons line up.
                     .child(view_of_width(0.875)),
@@ -119,7 +123,7 @@ impl Create {
             .child(
                 self.link_box(|| t!("job.source.url"), self.url, self.url_box)
                     .placeholder("https://www.youtube.com/watch?v=…")
-                    .on_submit(move |_: &str| self.start(mode)),
+                    .on_submit(move |_: &str| self.submit(mode)),
             )
             .child(self.inst_row())
             // Only a YouTube source has a video to keep.
@@ -173,16 +177,21 @@ impl Create {
                     )
                 }),
             )
-            .child(self.choose_button(|| t!("job.source.inst_choose"), Self::choose_inst_file))
+            .child(self.choose_button(
+                || t!("job.source.inst_choose"),
+                element_ref(),
+                Self::choose_inst_file,
+            ))
             .child(info_hint(|| t!("job.source.inst_hint")))
     }
 
-    fn choose_button(self, name: fn() -> String, choose: fn(Self)) -> View {
+    fn choose_button(self, name: fn() -> String, button_ref: ElementRef, choose: fn(Self)) -> View {
         view_of_width(CHOOSE_BUTTON).flex_row().child(
             button(name)
                 .small()
                 .grow()
                 .icon(Icon::FolderOpen)
+                .element_ref(button_ref)
                 .disabled(self.job.source_locked)
                 .on_press(move || choose(self)),
         )
@@ -212,8 +221,8 @@ impl Create {
     /// Cut/Copy/Paste menu. Each box holds one link, so the pasted one replaces what is there.
     fn link_box(self, name: fn() -> String, value: Signal<String>, field: ElementRef) -> Input {
         text_input(name, value, move |link| {
-            value.set(link.to_owned());
             self.typed();
+            value.set(link.to_owned());
             self.source_error.set(None);
         })
         .element_ref(&field)
@@ -228,8 +237,8 @@ impl Create {
                 if link.is_empty() || self.job.source_locked.get_untracked() {
                     return;
                 }
-                value.set(link);
                 self.typed();
+                value.set(link);
                 field.focus();
                 self.source_error.set(None);
             });

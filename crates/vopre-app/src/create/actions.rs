@@ -1,11 +1,12 @@
-//! What the controls do: Start, and choosing files and folders.
+//! What the controls do, starting a job, and choosing files and folders.
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use nsh_core::prelude::*;
 use vopre_core::job::{JobForm, JobModel, SourceError, StartBlocker, StartPage};
 use vopre_core::settings::MAX_BPM;
-use vopre_protocol::{JobMode, JobRunParams};
+use vopre_protocol::{JobMode, JobRunParams, SepStep};
 
 use super::Create;
 use crate::services::{files, work};
@@ -15,7 +16,7 @@ impl Create {
     // -- start --------------------------------------------------------------------------
 
     /// What the user typed, for the logic in `vopre_core::job`. Tracked.
-    pub(super) fn form(self) -> JobForm {
+    pub fn form(self) -> JobForm {
         JobForm {
             url: self.url.get(),
             inst_url: self.inst_url.get(),
@@ -24,13 +25,14 @@ impl Create {
         }
     }
 
-    /// Something was typed that counts for the next job.
+    /// Something is being typed that counts for the next job. Call it before the signal is set:
+    /// whoever reads that reads the model too.
     pub(super) fn typed(self) {
         self.job.model.with(JobModel::form_changed);
     }
 
     /// Why Start on `page` can't be pressed right now. Tracked.
-    pub(super) fn start_blocker(self, page: StartPage) -> Option<StartBlocker> {
+    fn start_blocker(self, page: StartPage) -> Option<StartBlocker> {
         let library_busy = self.job.activity.is_library_busy();
         let engine = self.job.engine();
         // A redo also depends on the open song.
@@ -54,17 +56,60 @@ impl Create {
         })
     }
 
-    /// Start a new song.
-    pub fn start(self, mode: JobMode) {
+    /// Start a new song. `false` when it can't start; a problem with the source shows then.
+    pub fn start(self, mode: JobMode) -> bool {
         match self.params(StartPage::Create(mode)) {
-            None => {}
-            Some(Err(err)) => self.source_error.set(Some(err)),
-            Some(Ok(params)) => {
-                self.job.start(params);
-                // The button is off now and would take the focus with it.
-                self.focus();
+            None => false,
+            Some(Err(err)) => {
+                self.show_source_error(err);
+                false
             }
+            Some(Ok(params)) => self.job.start(params),
         }
+    }
+
+    /// [`Self::start`] from the keyboard, wherever the focus is.
+    pub fn submit(self, mode: JobMode) {
+        if self.start(mode) {
+            // What had the focus may be off now.
+            self.focus();
+        }
+    }
+
+    /// Scroll to what is wrong with the source, and have it take the focus.
+    fn show_source_error(self, err: SourceError) {
+        self.source_error.set(Some(err));
+        // The source comes first in the form.
+        self.form.scroll_to_offset(px(0.0), false);
+        let field = match err {
+            SourceError::NeedUrl | SourceError::BadUrl => self.url_box,
+            SourceError::InstBadUrl => self.inst_url_box,
+            _ => self.file_button,
+        };
+        work::after(self.job.scope, Duration::ZERO, move || field.focus());
+    }
+
+    /// Go to the first step of `page` that has no model yet.
+    pub fn show_missing_model(self, page: StartPage) {
+        let engine = self.job.engine();
+        let missing = untracked(|| {
+            let steps = self.manual_steps(page).iter();
+            self.job.option(|o| {
+                steps
+                    .filter(|step| **step != SepStep::Dereverb || o.manual.dereverb)
+                    .find(|step| o.sep_model(&engine.catalog, **step).is_none())
+                    .copied()
+            })
+        });
+        if let Some(step) = missing {
+            self.step_button(step).focus();
+        }
+    }
+
+    /// The "Change…" button of a step.
+    pub(super) fn step_button(self, step: SepStep) -> ElementRef {
+        let at = SepStep::ALL.iter().position(|each| *each == step);
+        self.step_buttons[at.unwrap_or_default()]
     }
 
     /// The job that Start on the Redo page makes of the open song. `None` while it can't start.
@@ -118,8 +163,8 @@ impl Create {
     pub(super) fn set_lyrics(self, page: StartPage, text: &str) {
         match page {
             StartPage::Create(_) => {
-                self.lyrics.set(text.to_owned());
                 self.typed();
+                self.lyrics.set(text.to_owned());
             }
             StartPage::Redo(_) => {
                 self.job

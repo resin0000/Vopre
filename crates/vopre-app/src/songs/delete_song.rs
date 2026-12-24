@@ -1,12 +1,11 @@
-//! "Delete this song", the open one or the last result: confirm, then have the sidecar
-//! (which knows what it wrote where) remove the song's outputs and cache.
+//! "Delete this song", the open one: confirm, then have the sidecar (which knows what it wrote
+//! where) remove the song's outputs and cache.
 
 use std::time::Duration;
 
 use vopre_core::{cache_prune, units};
 use vopre_protocol::{SongsDelete, SongsDeleteParams, SongsDeleteResult};
 
-use super::done::ToDelete;
 use super::{Songs, SongsEvent};
 use crate::services::work;
 use crate::t;
@@ -14,8 +13,8 @@ use crate::ui::{Confirm, ToastKind, confirm, toast};
 
 impl Songs {
     /// `cached`: the cache of this name is this song's, so it is deleted too.
-    pub(super) fn confirm_delete_song(self, to_delete: ToDelete, cached: bool) {
-        let Some(song) = self.job.model.with(|model| to_delete(model)) else {
+    pub(super) fn confirm_delete_song(self, cached: bool) {
+        let Some(song) = self.job.model.with(|model| model.open_to_delete()) else {
             return;
         };
         let cache = cached.then(|| {

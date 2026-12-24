@@ -1,24 +1,16 @@
-//! The result of a job on the Create pages, and the parts it shares with the page of a song.
+//! The parts of the page of a song.
 
 use std::path::PathBuf;
 
-use nsh_base::{TextViewPart, TextViewParts, text_view, theme};
+use nsh_base::{TextViewPart, TextViewParts, text_view};
 use nsh_core::prelude::*;
-use vopre_core::job::{JobModel, Run};
-use vopre_core::units;
-use vopre_protocol::{JobMode, JobResult, Localized, SongsDeleteParams};
+use vopre_protocol::Localized;
 
 use super::Songs;
 use crate::i18n;
 use crate::services::open;
 use crate::t;
-use crate::ui::{
-    Icon, Tone, button, card, card_title, col, heading, icon, label, muted, rem, row,
-    success_color, tag,
-};
-
-/// Finds the song that a delete button is for.
-pub(super) type ToDelete = fn(&JobModel) -> Option<SongsDeleteParams>;
+use crate::ui::{Icon, button, card, card_title, col, muted, rem, row};
 
 /// What a song's page tells about it, as far as it is known.
 pub(super) struct Facts {
@@ -29,66 +21,9 @@ pub(super) struct Facts {
 }
 
 impl Songs {
-    pub fn done(self) -> View {
-        let result = self.job.model.with(|model| match model.run() {
-            Run::Done { result, .. } => Some(JobResult::clone(result)),
-            _ => None,
-        });
-        let Some(result) = result else {
-            return view();
-        };
-        let known = (result.mode == JobMode::Separate && !result.bpm.is_empty()).then(|| Facts {
-            bpm: result.bpm.clone(),
-            key: Some(result.key.clone()),
-            voices: Some(result.backing_voices),
-            lead_in_sec: Some(result.pad_sec),
-        });
-        view()
-            .gap_5()
-            .child(
-                col()
-                    .gap_1()
-                    .children(self.done_line())
-                    .child(heading(result.song.clone())),
-            )
-            .children(known.and_then(facts))
-            .child(
-                row().child(
-                    button(|| t!("songs.open_result"))
-                        .icon(Icon::Music)
-                        .on_press(move || self.open_result()),
-                ),
-            )
-            .child(self.song_actions(result.song_dir, Some(JobModel::song_to_delete), true))
-            .child(self.player_card())
-            .child(summary_card(result.summary_md))
-    }
-
-    /// "Done", how long the last job took, and whether it reused the stems.
-    pub(super) fn done_line(self) -> Option<View> {
-        let (elapsed, reused) = self.job.model.with(|model| match model.run() {
-            Run::Done { result, elapsed } => Some((*elapsed, result.reused_stems)),
-            _ => None,
-        })?;
-        let quiet = |content: Text| content.text_color(|| theme().muted_foreground);
-        let line = row()
-            .child(icon(Icon::CircleCheck, 1.0).text_color(success_color))
-            .child(quiet(label(|| t!("job.done.title"))))
-            .child(quiet(label(move || {
-                t!("job.done.took", time = units::elapsed(elapsed))
-            })))
-            .children(reused.then(|| tag(Tone::Neutral, || t!("job.done.reused"))));
-        Some(line)
-    }
-
-    /// Open the song's folder `dir`, and delete the song where the engine would do that.
+    /// Open the open song's folder `dir`, and delete the song if the engine would do that.
     /// `cached`: the cache goes with it.
-    pub(super) fn song_actions(
-        self,
-        dir: PathBuf,
-        to_delete: Option<ToDelete>,
-        cached: bool,
-    ) -> View {
+    pub(super) fn song_actions(self, dir: PathBuf, can_delete: bool, cached: bool) -> View {
         row()
             .flex_wrap()
             .justify_between()
@@ -98,17 +33,18 @@ impl Songs {
                     .icon(Icon::FolderOpen)
                     .on_press(move || open::path(&dir)),
             )
-            .children(to_delete.map(|to_delete| {
+            .children(can_delete.then(|| {
                 // While a job, a deletion or a cleanup is at work no song can be deleted.
                 let off = computed(move || {
-                    self.job
-                        .read_run(|m| m.work_blocker(false).is_some() || to_delete(m).is_none())
+                    self.job.read_run(|model| {
+                        model.work_blocker(false).is_some() || model.open_to_delete().is_none()
+                    })
                 });
                 button(|| t!("job.delete.button"))
                     .danger_outline()
                     .icon(Icon::Trash)
                     .disabled(off)
-                    .on_press(move || self.confirm_delete_song(to_delete, cached))
+                    .on_press(move || self.confirm_delete_song(cached))
             }))
     }
 

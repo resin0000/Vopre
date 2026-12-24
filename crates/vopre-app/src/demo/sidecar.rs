@@ -45,6 +45,8 @@ const SONGS: [(&str, &str, Option<&str>, bool); 4] = [
 ];
 /// A job at this tempo fails, to see what that looks like.
 const FAILING_BPM: f64 = 66.0;
+/// The engine can't say how far this stage is, so it takes a while here.
+const UNMEASURED: &str = "beat_grid";
 
 pub fn run(root: &Path) {
     let server = serve_models();
@@ -180,11 +182,18 @@ fn run_job(id: &Value, params: &Value, root: &Path, cancelled: &AtomicU64) {
     let picked = params["source"]["song"].as_str();
     let song = picked.unwrap_or("Demo song");
     let dir = song_dir(&root.join("songs"), &json!(song), &params["source"]["dir"]);
-    let mut stages = vec!["probe_source", "prepare_audio", "sep_vocals", "sep_karaoke"];
+    let mut stages = Vec::new();
+    if picked.is_none() {
+        stages.extend(["probe_source", "prepare_audio", "sep_vocals", "sep_karaoke"]);
+    }
     if !params["dereverb"].is_null() {
         stages.push("dereverb");
     }
-    stages.extend(["beat_grid", "analyze_key", "pad_stems"]);
+    if params["run_main_midi"] == true || params["run_backing_midi"] == true {
+        // Without "analyze_key", which the app expects: a skipped step.
+        stages.push(UNMEASURED);
+    }
+    stages.push("pad_stems");
     for (wanted, stage) in [
         ("run_main_midi", "main_midi"),
         ("run_backing_midi", "backing_midi"),
@@ -200,7 +209,8 @@ fn run_job(id: &Value, params: &Value, root: &Path, cancelled: &AtomicU64) {
     });
     for (ix, stage) in stages.iter().enumerate() {
         for step in 0..=10_u32 {
-            if id.as_u64() == Some(cancelled.load(Ordering::SeqCst)) {
+            // Like the engine: the current step finishes first.
+            if step == 0 && id.as_u64() == Some(cancelled.load(Ordering::SeqCst)) {
                 send(json!({
                     "jsonrpc": "2.0", "id": id,
                     "error": { "code": CANCELLED, "message": "cancelled" },
@@ -208,7 +218,7 @@ fn run_job(id: &Value, params: &Value, root: &Path, cancelled: &AtomicU64) {
                 return;
             }
             let bpm = params["midi"]["manual_bpm"].as_f64();
-            if ix == 3 && bpm == Some(FAILING_BPM) {
+            if ix + 1 == stages.len() && bpm == Some(FAILING_BPM) {
                 send(json!({
                     "jsonrpc": "2.0", "id": id,
                     "error": {
@@ -219,8 +229,9 @@ fn run_job(id: &Value, params: &Value, root: &Path, cancelled: &AtomicU64) {
                 return;
             }
             let inside = f64::from(step) / 10.0;
+            let measured = *stage != UNMEASURED;
             let mut progress = json!({
-                "request": id, "stage": stage, "step_fraction": inside,
+                "request": id, "stage": stage, "step_fraction": measured.then_some(inside),
                 "fraction": (ix as f64 + inside) / stages.len() as f64,
             });
             // The name of a new song is only known after a look at the source.
@@ -229,7 +240,7 @@ fn run_job(id: &Value, params: &Value, root: &Path, cancelled: &AtomicU64) {
                 progress["song_dir"] = json!(dir);
             }
             send(json!({ "jsonrpc": "2.0", "method": "job.progress", "params": progress }));
-            std::thread::sleep(Duration::from_millis(120));
+            std::thread::sleep(Duration::from_millis(if measured { 120 } else { 360 }));
         }
     }
     let bpm = match params["midi"]["manual_bpm"].as_f64() {

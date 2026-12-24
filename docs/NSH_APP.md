@@ -21,10 +21,11 @@ All screens have the same form:
 | `FirstRun` | until a folder is chosen | `view` | `Language`, `Chosen` |
 | `Setup` | until the engine is ready | `unfinished stop_installer view` | `TierChosen`, `Ready` (last), `ChangeFolder` |
 | `Pages` (`shell/pages.rs`) | as long as the engine | `switch title caption action view unfinished` | those of the next ones |
-| ├ `JobHandle` | as long as the engine | `unfinished set_sound set_default_output_dir on_progress on_engine_exited` | `OptionsChanged`, `ComputeChanged`, `Ended` |
-| ├ `Songs` | as long as the engine | `list_page song_page open_name start_redo show_player load_songs` | `Show`, `Redo`, `Deleted` |
-| ├ `Create` | as long as the engine | `sidebar redo_form redo_params start accept_files` | – |
-| ├ `Models` | from first opening, as long as the engine | `show hide count_text unfinished view` | – |
+| ├ `JobHandle` | as long as the engine | `start request_cancel dismiss unfinished set_sound set_default_output_dir on_progress on_engine_exited` | `OptionsChanged`, `ComputeChanged`, `Ended` |
+| ├ `Songs` | as long as the engine | `list_page song_page open_name open_result start_redo redo_again show_player load_songs` | `Show`, `Redo`, `Deleted` |
+| ├ `Create` | as long as the engine | `create_form redo_form form redo_params start submit show_missing_model accept_files` | – |
+| ├ `Models` | from first opening, as long as the engine | `show hide count_text read cancel_download dismiss_outcome unfinished view` | `on_download_end` |
+| ├ `Bar` | as long as the engine | `view is_open close is_shown covers` | see `BarEvent` |
 | └ `SettingsScreen` | as long as the engine | `scan_cache_size unfinished view` | see `SettingsEvent` |
 
 Pages:
@@ -46,26 +47,45 @@ Pages:
 - `Page::Redo(mode)` makes things from the open song again: `Separate` its MIDI and lyrics, `Mmo` a
   backing track. It shows the cards of `create` (`create/redo.rs`), which take a `StartPage` to
   know whose tempo and lyrics they edit: those typed on Redo are in the model's `RedoForm`.
-- The player exists only while a page shows it (`Page::player_on`), so leaving one stops it.
+- The player exists only while the Song page shows, so leaving it stops the player.
+- What scrolls on a page ends with `pb(rem(ui::BAR_ROOM))`: the bar floats over its last rows.
+
+The bottom bar (`bar/`):
+
+- One bar over every page, put in by `Shell::with_sidebar`: Start, a job or a download at work, how it
+  ended. **What it shows is decided in `vopre_core::bar::bar_state`**, not here. `Pages` gathers what
+  that needs (`bar_of`) and `Shell::on_bar_event` does what a button asks for. No page shows a run or
+  has a Start button of its own.
+- The view is made from `Shape`, which stays the same while a job goes on: progress changes only
+  texts and lines. Keep numbers out of `Shape`.
+- A new shape replaces the buttons. If the focus was in the bar, the bar itself takes it, not the next
+  button, which a second Return would press.
+- Screen readers hear `texts::spoken` when it changes. Keep percentages out of it.
+- In a narrow bar the elapsed time gives way first, then the step count, then the text of Dismiss
+  (`Room`). The other buttons never do.
+- `covers()` is how high it reaches, opened too: the toasts stand on it.
 
 Between screens:
 
 - **`job`, `create`, `songs`**: `job` has the engine, the model and the run, and knows neither of the
   others. `Create` (the form) and `Songs` (the list, the open song, the player) each hold a copy of
   the `JobHandle` and don't import each other; `Pages` puts them together. `Songs` hears of the
-  run through `JobHandle::follow`, in the same update as the views: with an effect, the result page
+  run through `JobHandle::follow`, in the same update as the views: with an effect, the Song page
   would be built before its player. Never call `on_run_changed` while `model` is borrowed.
 - **Songs → Player**: `scope.run(|| Player::open(&tracks, volume, on_volume))`, then `view`, `toggle`,
   `step_track`, `skip`, `close`. `Songs` binds the keys, the player doesn't. `close` frees
   the player's signals: take its view away first (set the signal holding it to `None`), then close.
 - **Create → ModelPicker**: made inside the content of a `ui::dialog` that the form owns; the
   example is in `models/picker.rs`. It reports `Chosen` or `Cancelled` and the form closes the dialog.
-- **Starting a job**: only `JobHandle::start`, which downloads missing models first. A job on the open
+- **Starting a job**: only `JobHandle::start`, which downloads missing models first. It is called for
+  the bar's button and Ctrl+Return; `Pages::try_again` runs the last one again. A job on the open
   song goes through `Songs::start_redo`: it closes the player, starts in the next update and shows the
   Song page. A Create job that turns out to be about the open song closes the player when
   `job.progress` names the song.
 - **After a job or a deletion** `Songs` reads the list and the open song again. Call `on_run_changed`
   after a transition of the model: the player follows what the page plays.
+- **A download of the library ended**: the job model hears of it before the library changes
+  (`ModelsProps::on_download_end`), so that the bar shows the newer of two results.
 - **Cleaning the cache** is between `JobHandle::begin_cleaning` and `finish_cleaning`. `Clear` takes the
   files of every song; `Trim` leaves the open one, whose name goes to `storage::auto_clean`.
 - **`Activity`** (`Copy`): `JobHandle` sets `job_busy`, the library sets `library_busy`. Whoever
@@ -86,7 +106,7 @@ A component body and `view()` run once. Only closures, signals and memos given t
 label(move || t!("models.title"))                       // follows the language
 label(t!("models.title"))                               // WRONG: stays in the first language
 let ready = computed(move || !url.with(String::is_empty) && !busy.get());
-button(|| t!("job.start")).primary().disabled(move || !ready.get()).on_press(move || self.start())
+button(|| t!("bar.separate")).primary().disabled(move || !ready.get()).on_press(move || self.start())
 when(open, move || details()).otherwise(|| hint())   // structure
 each(move || songs.get(), |song| song.id.clone(), |song, _at| row_of(song))
 ```
@@ -135,12 +155,12 @@ See them all with `--gallery`; `src/demo/gallery.rs` is the example code.
   `muted`, `code`, `full_text_on_hover(text, look)`.
 - **Buttons**: `button(text)`, `icon_button(icon, name)`; then `.primary() .ghost() .danger()
   .danger_outline() .info()`, `.small() .xsmall() .grow()`, `.icon(..) .disabled(..) .loading(..)
-  .selected(..) .tooltip(..) .on_press(..)`. A loading button can't be pressed.
+  .selected(..) .tooltip(..) .element_ref(..) .on_press(..)`. A loading button can't be pressed.
 - **Choices**: `segments`, `radio_group` (both with `Choice::new(value, text)`), `select`,
   `checkbox`, `switch`, `slider(..)`, plus `.on_change_end(..)` for what is applied after a drag.
 - **Input**: `text_input`, `text_area`, `search_input`, `number_input` (`None` = empty).
 - **Feedback**: `alert(Tone, text)` (add a button with `.child`), `progress_bar(name, fraction)`
-  (0 to 1, `None` = unknown), `spinner`, `tag`, `kbd`, `skeleton`, `info_hint`, `with_hint`.
+  (0 to 1, `None` = unknown: a part of it moves), `spinner`, `tag`, `kbd`, `skeleton`, `info_hint`, `with_hint`.
 - **Lists**: `disclosure_button` with `collapsible`; `virtual_list(count, row_height, row)`. A row
   is built once per cell and reused: read `at.index()` inside the closures.
 - **Icons**: `icon(Icon::X, rems)`, Lucide only. Add another in `ui/icons.rs` with its SVG.
@@ -172,7 +192,8 @@ Bind in `view()`, so that the key lives as long as the view: `on_key("escape", m
 - The newest binding wins, and nsh also fires a window's keys under an open dialog or drop-down.
   `ui::dialog` and `ui::confirm` take Escape themselves; bind other keys only while
   `!confirming() && !select_open()` and none of the screen's own dialogs is open.
-- The keys of the pages are in `shell/keys.rs`, bound by the page that shows.
+- The keys of the pages are in `shell/keys.rs`, bound by the page that shows. Escape, after dialogs
+  and drop-downs: closes the opened bar, then goes back from a subpage, then asks to cancel the job.
 - Plain keys and Escape don't fire while a text field has the focus. For that use `on_key_with` and
   `KeyOptions { when: When::Always, .. }`.
 - Return and Space belong to the focused control. `over_focused: OverFocused::Pointer` takes them
@@ -225,7 +246,8 @@ cargo run -p vopre-app --locked -- --gallery --data-dir <new folder>   # every c
 ```
 
 The demo has two songs of one name, one whose cache is gone, one without MIDI and one with nothing to
-play. A job at 66 BPM fails.
+play. A job at 66 BPM fails. One with MIDI has a step without a percentage and a skipped one. A cancelled
+job finishes its step first.
 
 Both are only in debug builds. Without `--data-dir` the app uses the real data folder. Setup with
 invented steps: set `VOPRE_PREVIEW_SETUP` (see `setup/preview.rs`).

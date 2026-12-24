@@ -4,11 +4,10 @@ use std::time::{Duration, Instant};
 
 use nsh_core::prelude::*;
 use vopre_core::engine::Engine;
-use vopre_core::job::{Cancel, Cleaning, FirstStep, InfoRequest, Saved};
+use vopre_core::job::{Cancel, Cleaning, FirstStep, InfoRequest, JobModel, Run, Saved};
 use vopre_env::CancelToken;
 use vopre_protocol::{JobResult, JobRun, JobRunParams, SongsInfo};
 
-use super::status::Phase;
 use super::{JobEvent, JobHandle, RunChange};
 use crate::services::{sound, work};
 use crate::t;
@@ -78,7 +77,6 @@ impl JobHandle {
         self.model
             .with(|model| model.begin_run(pending.id(), &params, Instant::now()));
         self.on_run_changed();
-        self.show_error_detail.set(false);
         let task = work::spawn_in(self.scope, async move {
             let result = pending.wait_async().await;
             self.on_job_done(result, params, after_download);
@@ -112,7 +110,10 @@ impl JobHandle {
             return;
         }
         self.on_job_ended();
-        if self.phase.get_untracked() == Phase::Done {
+        if self
+            .model
+            .with(|model| matches!(model.run(), Run::Done { .. }))
+        {
             self.refresh_models();
         }
     }
@@ -121,12 +122,14 @@ impl JobHandle {
     /// per job.
     pub(super) fn on_job_ended(self) {
         self.on_run_changed();
-        let sound = self.model.with(|model| model.options.sound);
-        let cue = match self.phase.get_untracked() {
-            Phase::Done => Some(sound::Cue::Done),
-            Phase::Failed => Some(sound::Cue::Failed),
-            _ => None,
-        };
+        let (sound, cue) = self.model.with(|model| {
+            let cue = match model.run() {
+                Run::Done { .. } => Some(sound::Cue::Done),
+                Run::Failed(_) => Some(sound::Cue::Failed),
+                _ => None,
+            };
+            (model.options.sound, cue)
+        });
         if let Some(cue) = cue {
             if sound {
                 sound::play(cue);
@@ -180,6 +183,13 @@ impl JobHandle {
         self.touch_run();
     }
 
+    /// Put away how the last job ended.
+    pub fn dismiss(self) {
+        if self.model.with(JobModel::dismiss_run) {
+            self.on_run_changed();
+        }
+    }
+
     // -- the songs' files ---------------------------------------------------------------
 
     /// Ask the engine about the open song, as the model wants it.
@@ -212,13 +222,11 @@ impl JobHandle {
         if !self.model.with(|model| model.begin_cleaning(how)) {
             return false;
         }
-        self.clearing.replace(how == Cleaning::Clear);
         self.on_run_changed();
         true
     }
 
     pub fn finish_cleaning(self) {
-        self.clearing.replace(false);
         let request = self.model.with(|model| model.finish_cleaning());
         self.on_run_changed();
         if let Some(request) = request {
@@ -226,20 +234,12 @@ impl JobHandle {
         }
     }
 
-    /// All of the song cache is being deleted: nothing may play from it.
-    pub fn is_clearing(self) -> bool {
-        self.clearing.get()
-    }
-
     /// The run, the open song, a deletion or a cleanup got into a new state: show it, have the
     /// player follow, and tell the shell whether a job is using models now.
     pub fn on_run_changed(self) {
-        let (phase, busy, free) = self
-            .model
-            .with(|model| (Phase::of(model.run()), model.is_busy(), model.is_free()));
+        let (busy, free) = self.model.with(|model| (model.is_busy(), model.is_free()));
         batch(|| {
             self.tell(RunChange::State);
-            self.phase.set(phase);
             self.busy.set(busy);
             self.source_locked.set(!free);
             self.touch_run();

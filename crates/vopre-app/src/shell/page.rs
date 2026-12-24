@@ -1,8 +1,7 @@
 //! The pages of the window and how they hang together.
 
+use vopre_core::job::StartPage;
 use vopre_protocol::JobMode;
-
-use crate::songs::PlayerOn;
 
 /// What the content shows while the engine runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,12 +43,11 @@ impl Page {
         }
     }
 
-    /// What the player on it plays.
-    pub fn player_on(self) -> PlayerOn {
+    /// What Start in the bottom bar does on it, if it is there.
+    pub fn start_page(self) -> Option<StartPage> {
         match self {
-            Self::Song => PlayerOn::OpenSong,
-            Self::Stems | Self::Mmo => PlayerOn::Result,
-            _ => PlayerOn::Nothing,
+            Self::Redo(mode) => Some(StartPage::Redo(mode)),
+            _ => self.mode().map(StartPage::Create),
         }
     }
 
@@ -79,6 +77,7 @@ mod tests {
             assert_eq!(Page::Redo(mode).parent(), Some(Page::Song));
             assert_eq!(Page::Redo(mode).in_sidebar(), Page::Songs);
             assert_eq!(Page::Redo(mode).mode(), None);
+            assert_eq!(Page::Redo(mode).start_page(), Some(StartPage::Redo(mode)));
         }
         for page in [
             Page::Stems,
@@ -89,6 +88,16 @@ mod tests {
         ] {
             assert_eq!(page.parent(), None, "{page:?}");
             assert_eq!(page.in_sidebar(), page);
+        }
+    }
+
+    #[test]
+    fn start_is_on_the_pages_that_make_something() {
+        let create = |mode| Some(StartPage::Create(mode));
+        assert_eq!(Page::Stems.start_page(), create(JobMode::Separate));
+        assert_eq!(Page::Mmo.start_page(), create(JobMode::Mmo));
+        for page in [Page::Songs, Page::Song, Page::Models, Page::Settings] {
+            assert_eq!(page.start_page(), None, "{page:?}");
         }
     }
 

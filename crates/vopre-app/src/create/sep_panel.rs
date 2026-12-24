@@ -70,7 +70,7 @@ impl Create {
     }
 
     /// The steps to choose a model for: an open song is separated already. Tracked.
-    fn manual_steps(self, page: StartPage) -> &'static [SepStep] {
+    pub(super) fn manual_steps(self, page: StartPage) -> &'static [SepStep] {
         match (page, self.transcribes(page)) {
             (StartPage::Create(_), true) => &SepStep::ALL,
             (StartPage::Create(_), false) => &[SepStep::Vocals, SepStep::Karaoke],
@@ -190,6 +190,7 @@ impl Create {
                     button(|| t!("job.sep.change"))
                         .ghost()
                         .xsmall()
+                        .element_ref(self.step_button(step))
                         .disabled(self.job.busy)
                         .on_press(move || self.picking.set(Some(step))),
                 )

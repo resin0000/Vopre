@@ -1,12 +1,12 @@
-//! What was made: the list of songs, the page of the open one with its player, another tempo,
-//! deleting it, and the result of a job on the Create pages.
+//! What was made: the list of songs, the page of the open one with its player, another tempo, and
+//! deleting it.
 
 mod delete_song;
-mod done;
 mod follow;
 mod keys;
 mod list;
 mod page;
+mod parts;
 mod tempo_redo;
 
 use std::time::Duration;
@@ -15,7 +15,6 @@ use nsh_core::prelude::*;
 use vopre_core::job::{InfoRequest, JobModel, OpenSong};
 use vopre_protocol::{JobMode, JobRunParams, PreviewTrack, Song};
 
-pub use self::follow::PlayerOn;
 use self::list::List;
 use crate::job::{JobHandle, RunChange};
 use crate::player::Player;
@@ -47,8 +46,8 @@ pub struct Songs {
     player: Signal<Option<Player>>,
     /// What `player` was opened with; empty without one.
     player_tracks: Stored<Vec<PreviewTrack>>,
-    /// What the page that shows plays.
-    player_on: Stored<PlayerOn>,
+    /// The page that shows has the player.
+    has_player: Stored<bool>,
     list_scrolled: Stored<Points>,
     song_scrolled: Stored<Points>,
     /// The two Redo pages of the open song.
@@ -67,7 +66,7 @@ impl Songs {
             list_task: stored(None),
             player: signal_with(None, SignalEquals::Never),
             player_tracks: stored(Vec::new()),
-            player_on: stored(PlayerOn::Result),
+            has_player: stored(false),
             list_scrolled: stored(px(0.0)),
             song_scrolled: stored(px(0.0)),
             redo_scrolled: [stored(px(0.0)), stored(px(0.0))],
@@ -91,7 +90,7 @@ impl Songs {
     }
 
     /// Open the song of the job that is done, which dismisses its result.
-    fn open_result(self) {
+    pub fn open_result(self) {
         self.open_with(JobModel::open_result);
     }
 
@@ -138,9 +137,22 @@ impl Songs {
         })
     }
 
-    /// Start a job on the open song, and show its page, where the job can be seen. The engine
-    /// writes its files, so the player closes first.
+    /// Start a job on the open song, and show its page. The bottom bar has the job.
     pub fn start_redo(self, params: JobRunParams) {
+        self.start_without_player(params, move || {
+            self.send(SongsEvent::Show);
+            // The button is off now and would take the focus with it.
+            self.focus();
+        });
+    }
+
+    /// Start a job on a song again, whichever page shows.
+    pub fn redo_again(self, params: JobRunParams) {
+        self.start_without_player(params, || {});
+    }
+
+    /// The engine writes the song's files, so the player closes first.
+    fn start_without_player(self, params: JobRunParams, started: impl FnOnce() + 'static) {
         let player = self.take_player();
         // After this update, when the player's view is gone.
         work::after(self.job.scope, Duration::ZERO, move || {
@@ -148,9 +160,7 @@ impl Songs {
                 player.close();
             }
             if self.job.start(params) {
-                self.send(SongsEvent::Show);
-                // The button is off now and would take the focus with it.
-                self.focus();
+                started();
             } else {
                 self.player_tracks.replace(Vec::new());
                 self.update_player();

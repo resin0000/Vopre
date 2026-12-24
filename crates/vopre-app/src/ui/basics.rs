@@ -54,6 +54,10 @@ fn rem_now(n: f32) -> Points {
     untracked(rem(n))
 }
 
+/// What a page leaves empty at its end, in rems: the bottom bar floats there, and what is last must
+/// scroll clear of it.
+pub const BAR_ROOM: f32 = 7.25;
+
 /// The font for paths, sizes and logs.
 pub const MONO: &str = "ui-monospace";
 

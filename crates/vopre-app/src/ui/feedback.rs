@@ -1,6 +1,7 @@
 //! What tells the user how things are: messages, progress, tags.
 
 use nsh_base::progress;
+use nsh_core::element::Animation;
 use nsh_core::prelude::*;
 
 use super::tokens::{
@@ -73,7 +74,12 @@ pub fn alert(tone: Tone, message: impl IntoReactive<SharedString>) -> View {
         .child(label(message).flex_1().min_w_0())
 }
 
-/// A progress bar. `fraction` is 0 to 1; `None` while the amount isn't known.
+/// How much of a bar without an amount moves, and how long it takes from end to end.
+const MOVING: f32 = 0.4;
+const MOVING_MS: f32 = 1500.0;
+
+/// A progress bar. `fraction` is 0 to 1; `None` while the amount isn't known: a part moves along
+/// it then, or, where the user asked for less motion, all of it is dimmed.
 pub fn progress_bar(
     name: impl IntoReactive<SharedString>,
     fraction: impl IntoReactive<Option<f32>>,
@@ -84,6 +90,7 @@ pub fn progress_bar(
     let known = computed(move || fraction.get().is_some());
     dynamic(move || {
         let (name, known) = (name.clone(), known.get());
+        let moving = !known && !reduce_motion();
         let bar = progress()
             .value(move || fraction.get().unwrap_or(0.0) * 100.0)
             .indeterminate(!known)
@@ -95,13 +102,40 @@ pub fn progress_bar(
                     .bg(groove_color)
             })
             .indicator_style(move |s| {
-                // Without an amount: the whole bar, dimmed.
+                let share = if moving || known { 1.0 } else { 0.35 };
+                let s = if moving { s.w(px(0.0)) } else { s };
                 s.h_full()
                     .rounded_full()
-                    .bg(move || accent().opacity(if known { 1.0 } else { 0.35 }))
+                    .bg(move || accent().opacity(share))
             });
-        if known { bar } else { bar.animate_pulse() }
+        view().child(bar).children(moving.then(moving_part))
     })
+}
+
+/// Runs along the bar it is laid over.
+fn moving_part() -> View {
+    let width = signal(px(0.0));
+    view()
+        .absolute()
+        .inset_0()
+        .overflow_hidden()
+        .rounded_full()
+        .accessible(false)
+        .on_layout(move |frame: &Bounds<Points>| width.set(frame.size.width))
+        .child(dynamic(move || {
+            let width = width.get().0;
+            let at = animated_value(-MOVING * width);
+            let timing = Timing::new(MOVING_MS, Easing::EaseInOut);
+            let run = Animation::timing(&at, width, timing).looped(None);
+            let _ = run.start();
+            cleanup(move || run.stop());
+            view()
+                .h_full()
+                .w(px(MOVING * width))
+                .rounded_full()
+                .bg(accent)
+                .bind_translate_x(&at)
+        }))
 }
 
 /// Turning while something is under way. `size` in rems.

@@ -24,7 +24,7 @@ use vopre_protocol::Language;
 use self::watched::Watched;
 use crate::activity::Activity;
 use crate::job::JobHandle;
-use crate::ui::{col, rem, scroll_from};
+use crate::ui::{BAR_ROOM, col, rem, scroll_from};
 
 pub struct SettingsProps {
     pub engine: Arc<Engine>,
@@ -159,7 +159,7 @@ impl SettingsScreen {
                     .w_full()
                     .items_center()
                     .px(rem(1.5))
-                    .pb(rem(1.5))
+                    .pb(rem(BAR_ROOM))
                     .child(content),
             )
             .into_element()

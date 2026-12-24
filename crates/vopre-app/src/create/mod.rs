@@ -1,5 +1,6 @@
-//! The form a job is made from: the source, the options, the models and Start. The Redo pages of an
-//! open song have some of the same cards; a [`StartPage`] tells a card which page it is on.
+//! The form a job is made from: the source, the options and the models. Start is in the bottom bar.
+//! The Redo pages of an open song have some of the same cards; a [`StartPage`] tells a card which
+//! page it is on.
 //!
 //! The options are in the job's model; this has what the user typed or picked besides them.
 //!
@@ -8,6 +9,7 @@
 mod actions;
 mod export_panel;
 mod file_drop;
+mod form;
 mod lyric_panel;
 mod midi_panel;
 mod mmo_panel;
@@ -15,7 +17,6 @@ mod models_panel;
 mod presets;
 mod redo;
 mod sep_panel;
-mod sidebar;
 mod source_panel;
 mod texts;
 
@@ -54,10 +55,14 @@ pub struct Create {
     picking: Signal<Option<SepStep>>,
     preset_dialog: Signal<Option<PresetDialog>>,
 
-    /// The whole form, where sliders and choices use the arrow keys.
-    pub options_area: ElementRef,
+    /// The scroll view of the form.
+    form: ElementRef,
+    /// What a problem with the source is about gets the focus.
+    file_button: ElementRef,
     url_box: ElementRef,
     inst_url_box: ElementRef,
+    /// "Change…" of every step, in the order of `SepStep::ALL`.
+    step_buttons: [ElementRef; 3],
 }
 
 impl Create {
@@ -76,9 +81,11 @@ impl Create {
             show_job_models: signal(false),
             picking: signal(None),
             preset_dialog: signal(None),
-            options_area: element_ref(),
+            form: element_ref(),
+            file_button: element_ref(),
             url_box: element_ref(),
             inst_url_box: element_ref(),
+            step_buttons: [element_ref(), element_ref(), element_ref()],
         }
     }
 

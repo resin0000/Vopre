@@ -7,7 +7,6 @@ mod keys;
 mod page;
 mod pages;
 mod sidebar;
-mod two_columns;
 mod view;
 
 use std::path::PathBuf;
@@ -32,6 +31,7 @@ use self::page::Page;
 use self::pages::Pages;
 use crate::Launch;
 use crate::activity::Activity;
+use crate::bar::BarEvent;
 use crate::first_run::{FirstRun, FirstRunEvent, FirstRunProps};
 use crate::i18n;
 use crate::job::{JobEvent, JobProps};
@@ -312,6 +312,7 @@ impl Shell {
                         gpu_limit_pct: settings.gpu_limit_pct,
                         activity,
                     },
+                    self.page.read_only(),
                     |job| SettingsProps {
                         engine,
                         activity,
@@ -322,6 +323,7 @@ impl Shell {
                     emit,
                     self.emitter(self.turn.get(), Self::on_songs_event),
                     self.emitter(self.turn.get(), Self::on_settings_event),
+                    self.emitter(self.turn.get(), Self::on_bar_event),
                 );
                 self.pump_events(events);
                 Screen::Job(stored(pages))
@@ -385,6 +387,45 @@ impl Shell {
             }
             SongsEvent::Show => self.go(Page::Song),
             SongsEvent::Redo(mode) => self.go(Page::Redo(mode)),
+        }
+    }
+
+    /// The bar is the same on every page: the page that shows says what Start means.
+    fn on_bar_event(self, event: BarEvent) {
+        let Some(pages) = self.pages() else {
+            return;
+        };
+        let models = pages.models.get_untracked();
+        let page = self.page.get_untracked();
+        match event {
+            BarEvent::Start => match (page, page.mode()) {
+                (Page::Redo(mode), _) => pages.start_redo(mode),
+                (_, Some(mode)) => {
+                    pages.create.start(mode);
+                }
+                _ => {}
+            },
+            BarEvent::Cancel => pages.job.request_cancel(),
+            BarEvent::OpenSong => pages.songs.open_result(),
+            BarEvent::TryAgain => pages.try_again(),
+            BarEvent::Dismiss => pages.job.dismiss(),
+            BarEvent::CancelDownload => {
+                if let Some(models) = models {
+                    models.cancel_download();
+                }
+            }
+            BarEvent::DismissDownload => {
+                if let Some(models) = models {
+                    models.dismiss_outcome();
+                }
+            }
+            BarEvent::RestartEngine => self.show_setup(),
+            BarEvent::ShowModels => self.go(Page::Models),
+            BarEvent::ChooseModel => {
+                if let Some(page) = page.start_page() {
+                    pages.create.show_missing_model(page);
+                }
+            }
         }
     }
 

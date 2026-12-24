@@ -21,8 +21,8 @@ mod tooltip;
 #[allow(unused_imports, reason = "the set the screens choose from")]
 pub use self::{
     basics::{
-        MONO, body_text, card, card_title, code, col, divider, field_box, heading, label, muted,
-        page, rem, row, scale, scroll_from, secondary, set_scale, small_title, surface,
+        BAR_ROOM, MONO, body_text, card, card_title, code, col, divider, field_box, heading, label,
+        muted, page, rem, row, scale, scroll_from, secondary, set_scale, small_title, surface,
         view_of_width,
     },
     button::{Button, button, icon_button},
