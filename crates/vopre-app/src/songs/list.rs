@@ -5,7 +5,7 @@ use nsh_core::prelude::*;
 use vopre_core::job::{InfoRequest, JobModel, SourceKind};
 use vopre_protocol::{Empty, SongsInfo, SongsList};
 
-use super::Songs;
+use super::{Songs, SongsEvent};
 use crate::services::work;
 use crate::t;
 use crate::ui::{
@@ -48,6 +48,14 @@ impl Songs {
                     // The list is for redoing songs; those without cached stems can't be.
                     let songs = list.songs.into_iter().filter(|song| song.can_redo);
                     let names: Vec<String> = songs.map(|song| song.name).collect();
+                    let open = self.is_open.get();
+                    if open
+                        && !self
+                            .song
+                            .with_untracked(|song| song.iter().any(|s| names.contains(s)))
+                    {
+                        self.send(SongsEvent::Gone);
+                    }
                     let kept = self
                         .song
                         .get_untracked()

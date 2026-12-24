@@ -36,10 +36,15 @@ pub fn set_scale(scale: f32) {
     }
 }
 
+/// The UI scale: 1.0 is 100%. Tracked.
+pub fn scale() -> f32 {
+    global::<Scale>().with(|scale| scale.0)
+}
+
 /// `n` rems that follow the UI scale: 16 px each at 100%. Use it for widths and heights that hold
 /// text (columns, buttons, inputs).
 pub fn rem(n: f32) -> impl Fn() -> Points + Copy + 'static {
-    move || px(n * 16.0 * global::<Scale>().with(|scale| scale.0))
+    move || px(n * 16.0 * scale())
 }
 
 /// [`rem`] as it is now, for the defaults of [`row`], [`col`] and [`card`]: nsh applies fixed values
@@ -140,6 +145,19 @@ pub fn divider() -> View {
 /// An empty view `width` rems wide, for a control that fills what it is in.
 pub fn view_of_width(width: f32) -> View {
     view().w(rem(width)).flex_none()
+}
+
+/// A scroll view that starts at `at` and keeps it up to date, for a page that is made again each
+/// time it shows and should be where the user left it.
+pub fn scroll_from(at: Stored<Points>) -> Scroll {
+    scroll()
+        .content_offset(Point {
+            x: px(0.0),
+            y: at.get(),
+        })
+        .on_scroll(move |event: &ScrollEvent| {
+            at.replace(event.offset.y);
+        })
 }
 
 /// A scrolling screen with its content in a centered column at most `max_width` rems wide.

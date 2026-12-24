@@ -1,8 +1,12 @@
-//! The app shell: owns the window's state machine (first run → setup → job), the app settings,
+//! The app shell: owns the window's state machine (first run → setup → the pages), the app settings,
 //! the language and theme, and the running engine with its event stream. The screens get what
 //! they need when they are made and ask for everything else with events, which end up here.
 
 mod close_guard;
+mod keys;
+mod page;
+mod pages;
+mod sidebar;
 mod two_columns;
 mod view;
 
@@ -21,51 +25,21 @@ use nsh_core::prelude::*;
 use vopre_core::engine::Engine;
 use vopre_core::settings::{MAX_UI_SCALE_PCT, MIN_UI_SCALE_PCT, Settings, ThemeChoice};
 use vopre_env::ReleaseUpdate;
-use vopre_protocol::{JobMode, Language, LanguageParams, Notification, SepStep, SetLanguage};
+use vopre_protocol::{Language, LanguageParams, Notification, SetLanguage};
 use vopre_sidecar::Event;
 
-use self::two_columns::TwoColumns;
+use self::page::Page;
+use self::pages::Pages;
 use crate::Launch;
 use crate::activity::Activity;
 use crate::first_run::{FirstRun, FirstRunEvent, FirstRunProps};
 use crate::i18n;
 use crate::job::{JobEvent, JobProps};
-use crate::models::{Models, ModelsEvent, ModelsProps};
-use crate::services::{open, work};
-use crate::settings_view::{SettingsEvent, SettingsProps, SettingsScreen};
+use crate::services::work;
+use crate::settings_view::{SettingsEvent, SettingsProps};
 use crate::setup::{Setup, SetupEvent, SetupProps};
 use crate::songs::SongsEvent;
 use crate::{ui, window as app_window};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Tab {
-    Separate,
-    Mmo,
-    Settings,
-}
-
-impl Tab {
-    const ALL: [Self; 3] = [Self::Separate, Self::Mmo, Self::Settings];
-
-    /// The job mode the tab shows.
-    fn mode(self) -> Option<JobMode> {
-        match self {
-            Self::Separate => Some(JobMode::Separate),
-            Self::Mmo => Some(JobMode::Mmo),
-            Self::Settings => None,
-        }
-    }
-}
-
-/// The screens of a running engine.
-#[derive(Clone, Copy)]
-struct Running {
-    columns: TwoColumns,
-    settings: SettingsScreen,
-    activity: Activity,
-    /// The model library, made when it is first opened.
-    models: Signal<Option<Models>>,
-}
 
 #[derive(Clone, Copy)]
 enum Screen {
@@ -73,7 +47,8 @@ enum Screen {
     Blank,
     FirstRun(FirstRun),
     Setup(Setup),
-    Job(Running),
+    /// In a `Stored` because it is large to pass around.
+    Job(Stored<Pages>),
 }
 
 #[derive(Clone, Copy)]
@@ -92,8 +67,8 @@ struct Shell {
     engine: Stored<Option<Arc<Engine>>>,
     /// The engine process ended while the app was running.
     engine_stopped: Signal<bool>,
-    tab: Signal<Tab>,
-    showing_models: Signal<bool>,
+    /// Counts while the engine runs.
+    page: Signal<Page>,
     update: Signal<Option<ReleaseUpdate>>,
     save: work::Debounce,
     /// The folder whose settings wait for `save`.
@@ -154,8 +129,7 @@ impl Shell {
             data_root: stored(launch.data_root.clone()),
             engine: stored(None),
             engine_stopped: signal(false),
-            tab: signal(Tab::Separate),
-            showing_models: signal(false),
+            page: signal(Page::Stems),
             update: signal(None),
             // Settings change in bursts (sliders); write once things settle.
             save: work::Debounce::new(Duration::from_millis(400)),
@@ -189,7 +163,7 @@ impl Shell {
         shell
     }
 
-    /// `--demo`: the job screen with a pretend engine, no setup and no network. `--gallery`: no
+    /// `--demo`: the pages with a pretend engine, no setup and no network. `--gallery`: no
     /// screen at all.
     #[cfg(debug_assertions)]
     fn start_demo(self, launch: &'static Launch) -> bool {
@@ -325,12 +299,12 @@ impl Shell {
     fn show_job(self, engine: Arc<Engine>, events: flume::Receiver<Event>) {
         self.engine.replace(Some(engine.clone()));
         self.engine_stopped.set(false);
-        self.tab.set(Tab::Separate);
+        self.page.set(Page::Stems);
         self.show(
             |emit| {
                 let settings = self.settings.get_untracked();
                 let activity = Activity::new();
-                let columns = TwoColumns::new(
+                let pages = Pages::new(
                     JobProps {
                         engine: engine.clone(),
                         options: settings.job,
@@ -338,46 +312,47 @@ impl Shell {
                         gpu_limit_pct: settings.gpu_limit_pct,
                         activity,
                     },
-                    emit,
-                    self.emitter(self.turn.get(), Self::on_songs_event),
-                );
-                let settings = SettingsScreen::new(
-                    SettingsProps {
+                    |job| SettingsProps {
                         engine,
                         activity,
+                        job,
                         settings: self.settings.read_only(),
                         update: self.update.read_only(),
                     },
+                    emit,
+                    self.emitter(self.turn.get(), Self::on_songs_event),
                     self.emitter(self.turn.get(), Self::on_settings_event),
                 );
                 self.pump_events(events);
-                Screen::Job(Running {
-                    columns,
-                    settings,
-                    activity,
-                    models: signal_with(None, SignalEquals::Never),
-                })
+                Screen::Job(stored(pages))
             },
             Self::on_job_event,
         );
     }
 
-    /// The screens of the running engine, if it is there. Tracked.
-    fn running(self) -> Option<Running> {
+    /// The pages of the running engine, if it is there. Tracked.
+    fn pages(self) -> Option<Pages> {
         match self.screen.get() {
-            Screen::Job(running) => Some(running),
+            Screen::Job(pages) => Some(pages.get()),
             _ => None,
         }
     }
 
-    /// The model library while it covers the tabs. Tracked.
-    fn models_shown(self) -> Option<Models> {
-        let running = self.running()?;
-        if self.showing_models.get() {
-            running.models.get()
-        } else {
-            None
-        }
+    /// Show another page. Any of them can be opened at any time, but [`Page::Song`] only after
+    /// `Songs::open`.
+    fn go(self, page: Page) {
+        self.root.run(|| {
+            untracked(|| {
+                let from = self.page.get();
+                let Some(pages) = self.pages().filter(|_| from != page) else {
+                    return;
+                };
+                batch(|| {
+                    pages.switch(from, page);
+                    self.page.set(page);
+                });
+            });
+        });
     }
 
     fn on_job_event(self, event: JobEvent) {
@@ -395,12 +370,26 @@ impl Shell {
     }
 
     fn on_songs_event(self, event: SongsEvent) {
+        let Some(pages) = self.pages() else {
+            return;
+        };
         match event {
             SongsEvent::Deleted => {
-                if let Some(running) = self.running() {
-                    running.settings.scan_cache_size();
-                }
+                pages.settings.scan_cache_size();
+                self.leave_song();
             }
+            SongsEvent::Gone => self.leave_song(),
+            SongsEvent::Open(name) => batch(|| {
+                pages.songs.open(name);
+                self.go(Page::Song);
+            }),
+        }
+    }
+
+    /// The song whose page shows, if one does, is gone.
+    fn leave_song(self) {
+        if self.page.get_untracked() == Page::Song {
+            self.go(Page::Songs);
         }
     }
 
@@ -415,71 +404,34 @@ impl Shell {
     }
 
     fn on_settings_event(self, event: SettingsEvent) {
-        let Some(running) = self.running() else {
+        let Some(pages) = self.pages() else {
             return;
         };
         match event {
             SettingsEvent::SetLanguage(language) => self.set_language(language),
             SettingsEvent::ToggleTheme => self.toggle_theme(),
             SettingsEvent::SetSound(sound) => {
-                running.columns.job().set_sound(sound);
+                pages.job.set_sound(sound);
                 self.change_settings(|s| s.job.sound = sound);
             }
             SettingsEvent::SetUiScale(pct) => {
                 self.change_settings(|s| s.ui_scale_pct = pct);
                 apply_ui_scale(pct);
             }
-            SettingsEvent::SetGpuLimit(pct) => {
-                running.columns.job().set_gpu_limit(pct);
-                self.change_settings(|s| s.gpu_limit_pct = pct);
-            }
             SettingsEvent::SetCacheLimit(mb) => self.change_settings(|s| s.cache_limit_mb = mb),
             SettingsEvent::SetDefaultOutputDir(dir) => {
-                running.columns.job().set_default_output_dir(dir.clone());
+                pages.job.set_default_output_dir(dir.clone());
                 self.change_settings(|s| s.job.output_dir = dir);
             }
-            SettingsEvent::OpenModelsLibrary => self.open_models(None),
+            SettingsEvent::OpenModelsLibrary => self.go(Page::Models),
             SettingsEvent::ChangeDataFolder => self.change_data_folder(),
-            SettingsEvent::CacheCleared => running.columns.songs().load_songs(),
+            SettingsEvent::CacheCleared => pages.songs.load_songs(),
         }
-    }
-
-    /// Show the model library, optionally filtered to a step.
-    fn open_models(self, step: Option<SepStep>) {
-        let (Some(running), Some(engine), Some(scope)) =
-            (self.running(), self.engine.get(), self.screen_scope.get())
-        else {
-            return;
-        };
-        let models = running.models.get_untracked().unwrap_or_else(|| {
-            let emit = self.emitter(self.turn.get(), |shell, event| match event {
-                ModelsEvent::Back => shell.close_models(),
-            });
-            let activity = running.activity;
-            // Under the engine's scope: the library outlives the button that opened it.
-            let models = scope.run(|| Models::new(ModelsProps { engine, activity }, emit));
-            running.models.set(Some(models));
-            models
-        });
-        models.show(step);
-        self.showing_models.set(true);
-    }
-
-    fn close_models(self) {
-        let Some(running) = self.running() else {
-            return;
-        };
-        if let Some(models) = running.models.get_untracked() {
-            models.hide();
-        }
-        self.showing_models.set(false);
-        running.columns.focus();
     }
 
     /// The process goes at once; the engine's screens, with their downloads and lookups, go when
     /// the next screen shows.
     fn stop_engine(self) {
-        self.showing_models.set(false);
         if let Some(engine) = self.engine.replace(None) {
             engine.sidecar.kill();
         }
@@ -499,18 +451,18 @@ impl Shell {
     }
 
     fn on_engine_events(self, batch: Vec<Event>) {
-        let Some(running) = self.running() else {
+        let Some(pages) = self.pages() else {
             return;
         };
         for event in batch {
             match event {
                 Event::Notification(Notification::JobProgress(progress)) => {
-                    running.columns.job().on_progress(&progress);
+                    pages.job.on_progress(&progress);
                 }
                 Event::Exited { code } => {
                     log::warn!("sidecar exited (code {code:?})");
                     self.engine_stopped.set(true);
-                    running.columns.job().on_engine_exited();
+                    pages.job.on_engine_exited();
                 }
                 Event::Notification(Notification::Other { .. }) | Event::Log(_) => {}
             }
@@ -560,43 +512,6 @@ impl Shell {
             }
         });
         self.settings.with_untracked(apply_theme);
-    }
-
-    // -- title bar and tabs -------------------------------------------------------------
-
-    /// The Settings tab has the one-click update; before the job screen exists, open the release
-    /// page instead.
-    fn show_update(self) {
-        if self.running().is_some() {
-            self.showing_models.set(false);
-            self.select_tab(Tab::Settings);
-        } else if let Some(update) = self.update.get_untracked() {
-            open::url(&update.url);
-        }
-    }
-
-    /// While a job runs, the tab of the other mode can't be opened. Tracked.
-    fn is_tab_blocked(self, tab: Tab) -> bool {
-        match (self.running(), tab.mode()) {
-            (Some(running), Some(mode)) => {
-                running.columns.job().is_busy() && running.columns.job().mode() != mode
-            }
-            _ => false,
-        }
-    }
-
-    fn select_tab(self, tab: Tab) {
-        let Some(running) = self.running() else {
-            return;
-        };
-        if self.is_tab_blocked(tab) {
-            return;
-        }
-        self.tab.set(tab);
-        match tab.mode() {
-            Some(mode) => running.columns.job().set_mode(mode),
-            None => running.settings.scan_cache_size(),
-        }
     }
 }
 

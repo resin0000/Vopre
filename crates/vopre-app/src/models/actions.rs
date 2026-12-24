@@ -11,14 +11,14 @@ use vopre_core::units;
 use vopre_env::CancelToken;
 use vopre_protocol::SepStep;
 
-use super::{Models, ModelsEvent, ModelsProps, Notice, Running};
+use super::{Models, ModelsProps, Notice, Running};
 use crate::services::work;
 use crate::shared::preset_label;
 use crate::t;
 use crate::ui::{Confirm, confirm};
 
 impl Models {
-    pub fn new(props: ModelsProps, on_event: impl Fn(ModelsEvent) + 'static) -> Self {
+    pub fn new(props: ModelsProps) -> Self {
         let ModelsProps { engine, activity } = props;
         let running = Rc::<RefCell<Running>>::default();
         cleanup({
@@ -42,9 +42,9 @@ impl Models {
             notice: signal(None),
             list: element_ref(),
             scrolled: stored(px(0.0)),
+            stems_fit: signal(true),
             size_lookup: stored(None),
             running: stored(running),
-            emit: stored(Box::new(on_event)),
         };
         let seen = stored(untracked(|| activity.models_revision()));
         effect(move || {
@@ -56,13 +56,9 @@ impl Models {
         this
     }
 
-    pub(super) fn emit(self, event: ModelsEvent) {
-        self.emit.with(|emit| emit(event));
-    }
-
     // -- showing and hiding -------------------------------------------------------------
 
-    /// The library is about to show: read what is installed, look up sizes, focus the search box.
+    /// The page is about to show: read what is installed, look up sizes, focus the search box.
     /// `step` first filters the list to the models of that step.
     pub fn show(self, step: Option<SepStep>) {
         if let Some(step) = step {
@@ -78,7 +74,7 @@ impl Models {
         // The search box takes the focus as the view is made.
     }
 
-    /// The library was closed: stop looking up sizes. A download keeps going.
+    /// Another page shows: stop looking up sizes. A download keeps going.
     pub fn hide(self) {
         if let Some(cancel) = self.running.with(|r| r.borrow_mut().sizes.take()) {
             cancel.cancel();
@@ -86,6 +82,12 @@ impl Models {
         if let Some(lookup) = self.size_lookup.replace(None) {
             lookup.cancel();
         }
+    }
+
+    /// How many models are installed, of how many. Tracked.
+    pub fn count_text(self) -> String {
+        let (installed, total) = self.read(|l| (l.installed.len(), l.rows.len()));
+        t!("models.count", installed = installed, total = total)
     }
 
     /// What closing the app would cut short. Tracked.

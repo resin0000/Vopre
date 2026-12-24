@@ -1,7 +1,8 @@
-//! The Settings tab: appearance, storage, installed models, about and updates.
+//! The Settings page: appearance, compute device, storage, installed models, about and updates.
 
 mod about;
 mod appearance;
+mod compute;
 mod modules;
 mod parts;
 mod storage;
@@ -21,11 +22,14 @@ use vopre_protocol::Language;
 
 use self::watched::Watched;
 use crate::activity::Activity;
-use crate::ui::{col, page};
+use crate::job::JobHandle;
+use crate::ui::{col, rem, scroll_from};
 
 pub struct SettingsProps {
     pub engine: Arc<Engine>,
     pub activity: Activity,
+    /// Has the compute device.
+    pub job: JobHandle,
     /// The app's settings as they are now, whoever changed them. Read-only: ask for a change with
     /// an event, and the new value comes back here.
     pub settings: ReadSignal<Settings>,
@@ -39,9 +43,9 @@ pub enum SettingsEvent {
     SetSound(bool),
     /// Applied at once: send it at the end of a drag, or the slider moves under the pointer.
     SetUiScale(u32),
-    SetGpuLimit(u32),
     SetCacheLimit(u32),
     SetDefaultOutputDir(Option<PathBuf>),
+    /// Show the Models page.
     OpenModelsLibrary,
     /// Stops the engine and goes to choosing the data folder. Ask first if a job runs.
     ChangeDataFolder,
@@ -49,7 +53,7 @@ pub enum SettingsEvent {
     CacheCleared,
 }
 
-/// Lives as long as the engine; its view comes and goes with the tabs. This screen also cleans up
+/// Lives as long as the engine; its view comes and goes with the pages. This screen also cleans up
 /// the cache when a job ends (`storage::auto_clean`, seen through `activity.is_job_busy()`),
 /// calls `activity.models_changed()` after deleting a model, and follows
 /// `activity.models_revision()`.
@@ -58,6 +62,7 @@ pub struct SettingsScreen {
     scope: Owner,
     engine: Stored<Arc<Engine>>,
     activity: Activity,
+    job: JobHandle,
     settings: ReadSignal<Settings>,
     emit: Stored<Box<dyn Fn(SettingsEvent)>>,
     /// `None` until first measured.
@@ -71,6 +76,7 @@ pub struct SettingsScreen {
     update: Watched<UpdateState>,
     /// Why installing the update failed, in the language it failed in.
     update_error: Signal<String>,
+    scrolled: Stored<Points>,
 }
 
 impl SettingsScreen {
@@ -78,6 +84,7 @@ impl SettingsScreen {
         let SettingsProps {
             engine,
             activity,
+            job,
             settings,
             update,
         } = props;
@@ -85,6 +92,7 @@ impl SettingsScreen {
             scope: Owner::current(),
             engine: stored(engine),
             activity,
+            job,
             settings,
             emit: stored(Box::new(on_event)),
             cache_bytes: signal(None),
@@ -96,6 +104,7 @@ impl SettingsScreen {
             modules_open: signal(false),
             update: Watched::new(UpdateState::new(update.get_untracked())),
             update_error: signal(String::new()),
+            scrolled: stored(px(0.0)),
         };
         // No job is running yet, so leftovers in tmp are from an interrupted run.
         this.run_auto_clean(settings.with_untracked(|s| s.cache_limit_mb), true);
@@ -128,17 +137,29 @@ impl SettingsScreen {
         self.emit.with(|emit| emit(event));
     }
 
-    pub fn view(self) -> AnyElement {
-        page(
-            58.0,
-            col()
-                .gap_4()
-                .child(self.appearance_card())
-                .child(self.storage_card())
-                .child(self.modules_card())
-                .child(self.about_card())
-                .child(self.modules_dialog()),
-        )
-        .into_element()
+    /// `width` rems wide at most.
+    pub fn view(self, width: f32) -> AnyElement {
+        let content = col()
+            .w_full()
+            .max_w(rem(width))
+            .gap(rem(1.0))
+            .child(self.appearance_card())
+            .child(self.compute_card())
+            .child(self.storage_card())
+            .child(self.modules_card())
+            .child(self.about_card())
+            .child(self.modules_dialog());
+        scroll_from(self.scrolled)
+            .flex_1()
+            .min_h_0()
+            .child(
+                view()
+                    .w_full()
+                    .items_center()
+                    .px(rem(1.5))
+                    .pb(rem(1.5))
+                    .child(content),
+            )
+            .into_element()
     }
 }

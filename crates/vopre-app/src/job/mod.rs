@@ -131,37 +131,25 @@ impl JobHandle {
         }
     }
 
-    /// Downloading models or processing. Tracked: the shell blocks the other mode's tab with it.
-    pub fn is_busy(self) -> bool {
-        self.busy.get()
-    }
-
     /// What closing the app would cut short. Tracked.
     pub fn unfinished(self) -> Option<Work> {
         self.read_run(JobModel::unfinished)
     }
 
-    /// Which of the two tabs is shown. Tracked.
+    /// Which Create page the form is for. A running job keeps its own mode. Tracked.
     pub fn mode(self) -> JobMode {
         self.read(|model| model.mode)
     }
 
-    /// The other tab was picked. The shell doesn't call it while a job runs.
+    /// Another Create page is about to show, also during a job.
     pub fn set_mode(self, mode: JobMode) {
-        self.change(|model| {
-            model.set_mode(mode);
-            true
-        });
+        self.change(|model| model.set_mode(mode));
     }
 
-    /// Settings changed one of these: take it over without emitting `OptionsChanged` or
-    /// `ComputeChanged`, the shell saves it.
+    /// Settings changed one of these: take it over without emitting `OptionsChanged`, the shell
+    /// saves it.
     pub fn set_sound(self, sound: bool) {
         self.change(|model| model.edit_options(|o| o.sound = sound));
-    }
-
-    pub fn set_gpu_limit(self, pct: u32) {
-        self.change(|model| model.set_compute(model.use_gpu, pct));
     }
 
     pub fn set_default_output_dir(self, dir: Option<PathBuf>) {
@@ -177,7 +165,7 @@ impl JobHandle {
         }
     }
 
-    /// The engine process ended by itself. The shell shows the banner; a running job failed.
+    /// The engine process ended by itself. The shell says so; a running job failed.
     pub fn on_engine_exited(self) {
         if self.model.with(JobModel::engine_exited) {
             self.stop_ticker();

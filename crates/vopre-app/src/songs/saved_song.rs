@@ -17,7 +17,8 @@ const SONG_HEIGHT: f32 = 22.0;
 const TEMPO_REDO_HEIGHT: f32 = 2.5;
 
 impl Songs {
-    pub fn saved_song(self, saved: Saved, form: FormReader) -> View {
+    /// `titled`: with the song's name on top.
+    pub fn saved_song(self, saved: Saved, form: FormReader, titled: bool) -> View {
         let (name, content) = match saved {
             Saved::None => return view(),
             Saved::Loading(name) => (name, self.loading_song()),
@@ -29,12 +30,12 @@ impl Songs {
         };
         view()
             .gap_5()
-            .child(
+            .children(titled.then(|| {
                 col()
                     .gap_1()
                     .child(label(|| t!("job.source.song")).text_color(|| theme().muted_foreground))
-                    .child(heading(name)),
-            )
+                    .child(heading(name))
+            }))
             .child(content)
     }
 

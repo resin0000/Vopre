@@ -1,19 +1,20 @@
-//! The main window and the material behind it: Acrylic on Windows, one layer of Liquid Glass
-//! (macOS 26) or the system's blur (older) on macOS, plain colors on Linux.
+//! The main window and the material behind it: Acrylic on Windows 11, one layer of Liquid Glass
+//! (macOS 26) or the system's blur (older) on macOS, plain colors on Linux and older Windows.
 
-use nsh_base::theme;
 use nsh_core::GlassEffect;
 use nsh_core::desktop::{TitleBarOptions, TitleBarStyle, WindowAttributes};
 use nsh_core::element::desktop::displays;
 use nsh_core::geometry::{Size, size};
 use nsh_core::prelude::*;
 
-/// Height of our own title bar.
-pub const TITLE_BAR: f32 = 40.0;
+/// Height of our own title bar, which has the page's title in it. The system centers its window
+/// buttons on it, so it doesn't follow the UI scale.
+pub const TITLE_BAR: f32 = 52.0;
 
 const MIN: (f32, f32) = (920.0, 640.0);
 
-/// What is behind the window's colors.
+/// What is behind the window's colors. `ui::sidebar_layer`, `ui::content_layer` and
+/// `ui::card_fill` go by it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[allow(dead_code, reason = "each system has its own")]
 pub enum Material {
@@ -22,7 +23,7 @@ pub enum Material {
     Glass,
     /// macOS before 26: the material of a window's background, which lets the desktop through.
     Blur,
-    /// Windows 11 (22H2+); older ones show the plain colors.
+    /// Windows 11 22H2 and later.
     Acrylic,
     Solid,
 }
@@ -39,7 +40,9 @@ impl Material {
         }
         #[cfg(target_os = "windows")]
         {
-            Self::Acrylic
+            static MATERIAL: std::sync::LazyLock<Material> =
+                std::sync::LazyLock::new(|| Material::on_windows(windows_build()));
+            *MATERIAL
         }
         #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         {
@@ -47,50 +50,68 @@ impl Material {
         }
     }
 
-    /// How much of the title bar's color covers the material.
-    fn bar(self) -> f32 {
+    /// The first build with a system backdrop is Windows 11 22H2. nsh asks for none before it, so
+    /// translucent colors would lie on nothing there.
+    #[cfg(any(target_os = "windows", test))]
+    fn on_windows(build: u32) -> Self {
+        if build >= 22621 {
+            Self::Acrylic
+        } else {
+            Self::Solid
+        }
+    }
+
+    /// How much of the sidebar's color covers the material. (Acrylic has a color of its own in
+    /// the theme.)
+    pub fn sidebar_cover(self) -> f32 {
         match self {
             Self::Glass => 0.25,
-            Self::Blur => 0.75,
             Self::Acrylic => 0.35,
-            Self::Solid => 1.0,
-        }
-    }
-
-    fn sidebar(self) -> f32 {
-        match self {
-            Self::Glass => 0.25,
             Self::Blur => 0.8,
-            Self::Acrylic => 0.55,
             Self::Solid => 1.0,
         }
     }
+}
 
-    /// The work area stays (close to) opaque, so results are easy to read.
-    fn work_area(self) -> f32 {
-        match self {
-            Self::Glass | Self::Solid => 1.0,
-            Self::Blur | Self::Acrylic => 0.88,
-        }
+/// The build number of Windows; 0 if it can't be read. `os_version()` of nsh leaves it out, and
+/// it is all that tells Windows 11 from 10.
+#[cfg(target_os = "windows")]
+fn windows_build() -> u32 {
+    // `VOPRE_PREVIEW_BUILD=19045`: look at the window as that build shows it.
+    #[cfg(debug_assertions)]
+    if let Some(build) = std::env::var("VOPRE_PREVIEW_BUILD")
+        .ok()
+        .and_then(|build| build.parse().ok())
+    {
+        return build;
     }
-}
 
-/// The background of the title bar and the tab row.
-pub fn bar_color() -> impl Fn() -> AdaptiveColor + Copy + 'static {
-    let cover = Material::current().bar();
-    move || theme().sidebar.opacity(cover)
-}
-
-/// The background of a column of options beside the work area.
-pub fn sidebar_color() -> impl Fn() -> AdaptiveColor + Copy + 'static {
-    let cover = Material::current().sidebar();
-    move || theme().sidebar.opacity(cover)
-}
-
-/// The background of everything else; the shell puts it behind whole-window screens.
-pub fn work_area_color() -> impl Fn() -> AdaptiveColor + Copy + 'static {
-    let cover = Material::current().work_area();
-    move || theme().background.opacity(cover)
+    /// `OSVERSIONINFOW`.
+    #[repr(C)]
+    struct VersionInfo {
+        size: u32,
+        major: u32,
+        minor: u32,
+        build: u32,
+        platform: u32,
+        service_pack: [u16; 128],
+    }
+    #[link(name = "ntdll", kind = "raw-dylib")]
+    unsafe extern "system" {
+        // Unlike `GetVersionExW`, it says which Windows it is whatever the app's manifest says.
+        fn RtlGetVersion(info: *mut VersionInfo) -> i32;
+    }
+    let mut info = VersionInfo {
+        size: size_of::<VersionInfo>() as u32,
+        major: 0,
+        minor: 0,
+        build: 0,
+        platform: 0,
+        service_pack: [0; 128],
+    };
+    // SAFETY: `info` is a whole `OSVERSIONINFOW` with its size filled in, and outlives the call.
+    let status = unsafe { RtlGetVersion(&raw mut info) };
+    if status == 0 { info.build } else { 0 }
 }
 
 /// The view everything in the window goes into, with the material under it.
@@ -134,8 +155,8 @@ pub fn attributes() -> WindowAttributes {
     attributes
 }
 
-/// 1280×900 leaves room for the whole sidebar without scrolling; on a small screen (or one at
-/// a high DPI scale) it shrinks to 90% of the display, never below the minimum.
+/// 1280×900 leaves room for the sidebar and the widest page; on a small screen (or one at a high
+/// DPI scale) it shrinks to 90% of the display, never below the minimum.
 pub fn initial_size() -> Size<Points> {
     let (mut width, mut height) = (1280.0_f32, 900.0_f32);
     if let Some(display) = displays().into_iter().find(|display| display.primary) {
@@ -144,4 +165,31 @@ pub fn initial_size() -> Size<Points> {
         height = height.min(screen.height.0 * 0.9).max(MIN.1);
     }
     size(px(width), px(height))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_has_acrylic_from_11_22h2_on() {
+        for (build, material) in [
+            // 10 22H2, 11 21H2, the build before 11 22H2, 11 22H2, 11 23H2; and not known.
+            (19045, Material::Solid),
+            (22000, Material::Solid),
+            (22620, Material::Solid),
+            (22621, Material::Acrylic),
+            (22631, Material::Acrylic),
+            (0, Material::Solid),
+        ] {
+            assert_eq!(Material::on_windows(build), material, "{build}");
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn the_build_of_this_windows_can_be_read() {
+        // The first Windows 10. nsh needs one.
+        assert!(windows_build() >= 10240);
+    }
 }

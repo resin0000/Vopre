@@ -3,7 +3,6 @@
 //! The options are in the job's model; this has what the user typed or picked besides them.
 
 mod actions;
-mod compute_card;
 mod export_panel;
 mod file_drop;
 mod lyric_panel;
@@ -35,7 +34,7 @@ pub struct CreateProps {
     pub picked_song: ReadSignal<Option<String>>,
 }
 
-/// Lives as long as the engine; its views come and go with the tabs. It also owns the dialogs of
+/// Lives as long as the engine; its views come and go with the pages. It also owns the dialogs of
 /// the model picker and the presets.
 #[derive(Clone, Copy)]
 pub struct Create {

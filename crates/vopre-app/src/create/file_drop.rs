@@ -1,4 +1,6 @@
-//! Dropping an audio file on the job screen picks it as the source.
+//! Dropping an audio file anywhere in the window picks it as the source.
+
+use std::path::PathBuf;
 
 use nsh_base::theme;
 use nsh_core::PointerEvents;
@@ -8,9 +10,10 @@ use vopre_core::job::{JobModel, local_paths};
 use super::Create;
 
 impl Create {
-    /// Make `root`, the whole screen, take dropped files, with a frame while they are over it.
+    /// Make `root`, the whole window, take dropped files, with a frame while they are over it.
+    /// `show_form` runs before one is picked: a page without the form may be open.
     /// nsh doesn't look past an open dialog for a place to drop, so none gets here from there.
-    pub(crate) fn accept_files(self, root: View) -> View {
+    pub(crate) fn accept_files(self, root: View, show_form: impl Fn() + 'static) -> View {
         // Belongs to the view: if that goes during a drag, nobody hears the drag leave.
         let over = signal(false);
         let framed = computed(move || over.get() && self.job.read_run(JobModel::takes_files));
@@ -22,7 +25,11 @@ impl Create {
         .on_file_drag_leave(move || over.set(false))
         .on_file_drop(move |event: &FileDropEvent| {
             over.set(false);
-            self.drop_files(&event.uris);
+            let paths = local_paths(&event.uris);
+            if !paths.is_empty() && self.job.model.with(|model| model.takes_files()) {
+                show_form();
+                self.drop_files(paths);
+            }
         })
         .child(when(framed, || {
             view()
@@ -34,10 +41,10 @@ impl Create {
         }))
     }
 
-    fn drop_files(self, uris: &[String]) {
+    fn drop_files(self, paths: Vec<PathBuf>) {
         let mut dropped = None;
         self.job.change(|model| {
-            dropped = model.drop_files(local_paths(uris));
+            dropped = model.drop_files(paths);
             dropped.is_some()
         });
         if let Some(result) = dropped {

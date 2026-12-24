@@ -9,8 +9,8 @@ All screens have the same form:
 
 - `Screen::new(props, on_event)` runs once, under an owner made for the screen. The screen is a
   `Copy` struct of signals; keep `scope: Owner::current()` in it.
-- `view(self)` is called each time the screen is shown. Tabs drop the view and call it again later,
-  so state belongs in `new`, not in `view`.
+- `view(self)` is called each time the screen is shown. Going to another page drops the view, so
+  state belongs in `new`, not in `view`: also how far it is scrolled (`ui::scroll_from`).
 - Requests to the shell are events. Don't write settings: send the event. The shell saves
   `settings.toml`, 400 ms after the last change.
 - When the shell replaces the screen it disposes the scope: signals, tasks and timers end, and
@@ -20,18 +20,35 @@ All screens have the same form:
 |---|---|---|---|
 | `FirstRun` | until a folder is chosen | `view` | `Language`, `Chosen` |
 | `Setup` | until the engine is ready | `unfinished stop_installer view` | `TierChosen`, `Ready` (last), `ChangeFolder` |
-| `TwoColumns` (goes with the new shell) | as long as the engine | `job songs focus view` | those of the next two |
-| ├ `JobHandle` | as long as the engine | `is_busy unfinished mode set_mode set_sound set_gpu_limit set_default_output_dir on_progress on_engine_exited` | `OptionsChanged`, `ComputeChanged`, `Ended` |
-| ├ `Songs` | as long as the engine | `load_songs` | `Deleted` |
-| └ `Create` | as long as the engine | – | – |
-| `Models` | from first opening, as long as the engine | `show hide unfinished view` | `Back` |
-| `SettingsScreen` | as long as the engine | `scan_cache_size unfinished view` | see `SettingsEvent` |
+| `Pages` (`shell/pages.rs`) | as long as the engine | `switch title caption action view unfinished` | those of the next ones |
+| ├ `JobHandle` | as long as the engine | `unfinished mode set_mode set_sound set_default_output_dir on_progress on_engine_exited` | `OptionsChanged`, `ComputeChanged`, `Ended` |
+| ├ `Songs` | as long as the engine | `open close show_player load_songs list_page` | `Open`, `Gone`, `Deleted` |
+| ├ `Create` | as long as the engine | `accept_files` | – |
+| ├ `Models` | from first opening, as long as the engine | `show hide count_text unfinished view` | – |
+| └ `SettingsScreen` | as long as the engine | `scan_cache_size unfinished view` | see `SettingsEvent` |
+
+Pages:
+
+- `Page` (`shell/page.rs`) says what the content shows, which page a subpage goes back to and how
+  wide it is. `Shell::go` is the only way to another one: `Pages::switch` tells the screens that one
+  page was left and another is about to show. A new page needs a variant, a title, a view and, if it
+  is not a subpage, a row in `shell/sidebar.rs`.
+- The sidebar has icons only while the width of the window / UI scale is below 1008.
+- The title of the page is in the title bar of the window (`Shell::title_line`): what can be pressed
+  there needs `.window_drag(false)` around it. The banner of a stopped engine is over every page.
+- First run and setup have no sidebar but a plain title bar (`Shell::plain`).
+- `Material` (`window.rs`) says what is behind the window. Windows before 11 22H2 has nothing there,
+  so `ui::content_layer`, `sidebar_layer` and `card_fill` are solid. See it on a newer Windows with
+  `VOPRE_PREVIEW_BUILD=22000` (debug builds).
+- An open song still goes through the source `SourceKind::Song` of the form: `Songs::open` remembers
+  what was picked there and `close` puts it back, or `restore_form` once a job or deletion ended.
+- The player exists only while a page shows it (`Page::has_player`), so leaving one stops it.
 
 Between screens:
 
 - **`job`, `create`, `songs`**: `job` has the engine, the model and the run, and knows neither of the
   others. `Create` (the form) and `Songs` (the list, the picked song, the player) each hold a copy of
-  the `JobHandle` and don't import each other; `TwoColumns` puts them together. `Songs` hears of the
+  the `JobHandle` and don't import each other; `Pages` puts them together. `Songs` hears of the
   run through `JobHandle::follow`, in the same update as the views: with an effect, the result page
   would be built before its player. Never call `on_run_changed` while `model` is borrowed.
 - **Songs → Player**: `scope.run(|| Player::open(&tracks, volume, on_volume))`, then `view`, `toggle`,
@@ -39,7 +56,7 @@ Between screens:
   the player's signals: take its view away first (set the signal holding it to `None`), then close.
 - **Create → ModelPicker**: made inside the content of a `ui::dialog` that the form owns; the
   example is in `models/picker.rs`. It reports `Chosen` or `Cancelled` and the form closes the dialog.
-- **The right column** shows the run or a song processed earlier, as `JobModel::saved_in_view`
+- **The Song page and the right column of the Create pages** show the run or a song processed earlier, as `JobModel::saved_in_view`
   says. Call `on_run_changed` after a transition of the model: the player follows the song in view.
   Start and the tempo buttons (`songs/tempo_redo.rs`) both go through `run_with_models`, which
   downloads missing models first.
@@ -98,7 +115,7 @@ open::path(&folder); open::url(&link); sound::play(sound::Cue::Done);
 ```
 
 **Always pass the screen's scope.** nsh's own `spawn`, `set_timeout` and `set_interval` belong to
-the current owner, and in a button's handler that is the button: the task ends when the tab
+the current owner, and in a button's handler that is the button: the task ends when the page
 changes. Cancelling a task stops its callbacks, not blocking work, which needs a `CancelToken`.
 
 ## Controls (`crate::ui`)
@@ -137,7 +154,8 @@ goes anywhere in your view and disappears with it.
 - A second question opens above the first, which is there again afterwards.
 
 Sizes: use `ui::rem(..)` for widths, heights and icons, or they ignore the UI scale. The shortcuts
-`.p_4()`, `.gap_3()` don't scale (known limit of nsh).
+`.p_4()`, `.gap_3()` don't scale (known limit of nsh). A value given as a closure wins over a
+fixed one: `.p(rem(1.5)).pt(px(0.0))` still has room at the top.
 
 ## Keys
 
@@ -146,6 +164,7 @@ Bind in `view()`, so that the key lives as long as the view: `on_key("escape", m
 - The newest binding wins, and nsh also fires a window's keys under an open dialog or drop-down.
   `ui::dialog` and `ui::confirm` take Escape themselves; bind other keys only while
   `!confirming() && !select_open()` and none of the screen's own dialogs is open.
+- The keys of the pages are in `shell/keys.rs`, bound by the page that shows.
 - Plain keys and Escape don't fire while a text field has the focus. For that use `on_key_with` and
   `KeyOptions { when: When::Always, .. }`.
 - Return and Space belong to the focused control. `over_focused: OverFocused::Pointer` takes them

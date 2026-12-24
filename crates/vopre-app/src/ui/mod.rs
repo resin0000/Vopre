@@ -22,10 +22,13 @@ mod tooltip;
 pub use self::{
     basics::{
         MONO, body_text, card, card_title, code, col, divider, field_box, heading, label, muted,
-        page, rem, row, secondary, set_scale, small_title, surface, view_of_width,
+        page, rem, row, scale, scroll_from, secondary, set_scale, small_title, surface,
+        view_of_width,
     },
     button::{Button, button, icon_button},
-    choice::{Choice, checkbox, radio_group, segments, select, select_open, slider, switch},
+    choice::{
+        Choice, checkbox, focus_ring, radio_group, segments, select, select_open, slider, switch,
+    },
     dialog::{
         Confirm, QuestionId, confirm, confirm_host, confirm_while, confirming, dialog,
         dialog_actions, is_asking,

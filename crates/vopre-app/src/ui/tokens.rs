@@ -30,10 +30,6 @@ colors! {
     secondary_color => "secondary-text",
     /// Text: placeholders and what is off. Too faint for something to read.
     tertiary_color => "tertiary-text",
-    /// The page over the window's Acrylic.
-    content_layer => "content",
-    /// The sidebar over the window's Acrylic.
-    sidebar_layer => "sidebar-layer",
     card_line => "card-line",
     /// Between the rows of a card.
     divider_color => "border",
@@ -60,6 +56,22 @@ colors! {
 fn named(name: &str) -> AdaptiveColor {
     let theme = theme();
     theme.color(name).unwrap_or(theme.foreground)
+}
+
+/// The page. Only Acrylic shows through it: elsewhere it is solid.
+pub fn content_layer() -> AdaptiveColor {
+    match Material::current() {
+        Material::Acrylic => named("content"),
+        _ => theme().background,
+    }
+}
+
+/// The sidebar, over whatever material the system has.
+pub fn sidebar_layer() -> AdaptiveColor {
+    match Material::current() {
+        Material::Acrylic => named("sidebar-layer"),
+        material => theme().sidebar.opacity(material.sidebar_cover()),
+    }
 }
 
 /// The fill of a card. Only Acrylic shows through it: elsewhere it is the same color, solid.
@@ -332,7 +344,10 @@ mod tests {
         let theme = nsh_base::Theme::from_json_lenient(include_str!("../../theme.json"));
         let (theme, ignored) = theme.expect("theme.json is valid");
         assert!(ignored.is_empty(), "{ignored:?}");
-        for name in COLORS.iter().chain(&["accent-default", "card"]) {
+        for name in COLORS
+            .iter()
+            .chain(&["accent-default", "card", "content", "sidebar-layer"])
+        {
             let color = theme.color(name).unwrap_or_else(|| panic!("no {name}"));
             assert_ne!(color.light, color.dark, "{name} is in one appearance only");
         }

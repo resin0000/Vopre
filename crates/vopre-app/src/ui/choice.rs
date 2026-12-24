@@ -159,7 +159,8 @@ fn signal_like_bool(value: impl IntoReactive<bool>) -> Memo<bool> {
     computed(move || value.get())
 }
 
-pub(super) fn focus_ring(s: StyleRefinement) -> StyleRefinement {
+/// The ring around what the keyboard is on, for `.focus_visible(..)` of a control made elsewhere.
+pub fn focus_ring(s: StyleRefinement) -> StyleRefinement {
     s.outline(px(2.0))
         .outline_color(text_color)
         .outline_offset(px(1.0))

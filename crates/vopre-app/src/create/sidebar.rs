@@ -1,4 +1,5 @@
-//! The left side: the source, the panels of the active tab, the models, and Start.
+//! The form, on the left of both Create pages: the source, the panels of the page's mode, the
+//! models, and Start.
 
 use nsh_base::theme;
 use nsh_core::prelude::*;
@@ -8,28 +9,38 @@ use vopre_protocol::JobMode;
 use super::Create;
 use crate::job::texts;
 use crate::t;
-use crate::ui::{Icon, button, col, icon, kbd, muted, rem, row};
-use crate::window::sidebar_color;
+use crate::ui::{Icon, button, col, divider_color, icon, kbd, muted, rem, row, scale, scroll_from};
+
+/// Below this height (at 100% UI scale) the options over the Start button scroll with the form,
+/// which would have no room left.
+const LOW: f32 = 560.0;
 
 impl Create {
-    /// `song_list` makes the choice of a processed song.
-    pub(crate) fn sidebar(self, song_list: impl Fn() -> View + 'static) -> View {
+    /// `song_list` makes the choice of a processed song; `scrolled` is where the form was.
+    pub(crate) fn sidebar(
+        self,
+        song_list: impl Fn() -> View + 'static,
+        scrolled: Stored<Points>,
+    ) -> View {
         let mmo = computed(move || self.job.mode() == JobMode::Mmo);
         let from_song = computed(move || self.source_is_song());
+        let low = computed(|| nsh_core::element::window().height.0 / scale() < LOW);
         view()
             .element_ref(&self.options_area)
-            .w(rem(27.0))
+            .w(rem(27.5))
             // Leaves the player some room at a large UI scale in a small window.
             .max_w(relative(0.6))
             .flex_none()
             .min_h_0()
-            .bg(sidebar_color())
             .border_r_1()
-            .border_color(|| theme().sidebar_border.opacity(0.7))
+            .border_color(divider_color)
             .child(
-                scroll().flex_1().min_h_0().child(
+                scroll_from(scrolled).flex_1().min_h_0().child(
                     view()
-                        .p_4()
+                        // The page's margin, then that to the other column.
+                        .pl(rem(1.5))
+                        .pr(rem(1.0))
+                        .pb(rem(1.0))
                         .gap_4()
                         .child(self.source_panel(song_list))
                         // A processed song reuses its stems, so there is nothing to separate.
@@ -44,10 +55,11 @@ impl Create {
                                 .child(self.bpm_card())
                                 .child(self.midi_card())
                                 .child(self.lyric_card())
-                        })),
+                        }))
+                        .child(when(low, move || self.output_options(mmo, from_song))),
                 ),
             )
-            .child(self.start_area(mmo, from_song))
+            .child(self.start_area(mmo, from_song, low))
     }
 
     /// The source is a processed song. Tracked.
@@ -62,7 +74,15 @@ impl Create {
             .option(|o| o.is_manual() && o.effective_main_midi())
     }
 
-    fn start_area(self, mmo: Memo<bool>, from_song: Memo<bool>) -> View {
+    fn output_options(self, mmo: Memo<bool>, from_song: Memo<bool>) -> View {
+        col()
+            // Project files also work without MIDI (just the three stems), so the box stays.
+            .child(when(move || !mmo.get(), move || self.export_box()))
+            .child(when(move || !from_song.get(), move || self.output_box()))
+            .child(self.job_models())
+    }
+
+    fn start_area(self, mmo: Memo<bool>, from_song: Memo<bool>, low: Memo<bool>) -> View {
         let blocker = computed(move || {
             if self.job.busy.get() {
                 None
@@ -73,13 +93,15 @@ impl Create {
         let blocked = computed(move || blocker.with(Option::is_some));
         col()
             .flex_none()
-            .p_4()
+            .pl(rem(1.5))
+            .pr(rem(1.0))
+            .py(rem(1.0))
             .border_t_1()
             .border_color(|| theme().border)
-            // Project files also work without MIDI (just the three stems), so the box stays.
-            .child(when(move || !mmo.get(), move || self.export_box()))
-            .child(when(move || !from_song.get(), move || self.output_box()))
-            .child(self.job_models())
+            .child(when(
+                move || !low.get(),
+                move || self.output_options(mmo, from_song),
+            ))
             .child(when(blocked, move || {
                 row()
                     .gap_1()

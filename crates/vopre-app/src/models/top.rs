@@ -1,53 +1,22 @@
-//! Above the list: the title with the way back, and the filters.
+//! Above the list: the filters.
 
-use nsh_base::theme;
 use nsh_core::prelude::*;
 use vopre_core::model_query::StepFilter;
 
+use super::Models;
 use super::controls::{radio_row, search_box};
-use super::{Models, ModelsEvent};
 use crate::t;
-use crate::ui::{Icon, button, checkbox, heading, label, row, view_of_width};
+use crate::ui::{checkbox, rem, row, view_of_width};
 
 impl Models {
-    pub(super) fn top(self) -> View {
-        view()
-            .flex_none()
-            .gap_4()
-            .px_6()
-            .pt_4()
-            .pb_3()
-            .child(self.title())
-            .child(self.filters())
-    }
-
-    fn title(self) -> View {
-        let count = computed(move || self.read(|l| (l.installed.len(), l.rows.len())));
-        row()
-            .gap_3()
-            .child(
-                button(|| t!("models.back"))
-                    .ghost()
-                    .small()
-                    .icon(Icon::ArrowLeft)
-                    .tooltip("Esc")
-                    .on_press(move || self.emit(ModelsEvent::Back)),
-            )
-            .child(heading(|| t!("models.title")))
-            .child(
-                label(move || {
-                    let (installed, total) = count.get();
-                    t!("models.count", installed = installed, total = total)
-                })
-                .text_color(|| theme().muted_foreground),
-            )
-    }
-
-    fn filters(self) -> View {
+    pub(super) fn filters(self) -> View {
         let installed_only = computed(move || self.read(|l| l.filter.installed_only));
         row()
+            .flex_none()
             .flex_wrap()
-            .gap_4()
+            .gap(rem(1.0))
+            .px(rem(1.5))
+            .pb(rem(0.75))
             .child(view_of_width(20.0).child(search_box(
                 || t!("models.search_label"),
                 || t!("models.search"),

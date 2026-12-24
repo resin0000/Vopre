@@ -1,179 +1,56 @@
-//! The old layout, until the new shell replaces it and this file goes: the form on the left, the
-//! run or a song processed earlier on the right. It puts `job`, `create` and `songs` together,
-//! which don't know each other.
-
-use std::rc::Rc;
-use std::time::Duration;
+//! The two columns of a Create page as they always were, until the bottom bar and the new form
+//! replace them and this file goes: the form on the left, the run or a song processed earlier on
+//! the right.
 
 use nsh_base::theme;
-use nsh_core::element::{KeyOptions, on_key_with};
-use nsh_core::keymap::{OverFocused, When};
 use nsh_core::prelude::*;
 use vopre_core::job::Saved;
 use vopre_protocol::JobMode;
 
-use crate::create::{Create, CreateProps};
-use crate::job::{JobEvent, JobHandle, JobProps, Phase};
-use crate::services::work;
-use crate::songs::{FormReader, Songs, SongsEvent};
+use super::page::Page;
+use super::pages::Pages;
 use crate::t;
 use crate::ui::{
-    Icon, Tone, body_text, card, confirming, icon, muted, rem, row, select_open, small_title, tag,
+    Icon, Tone, body_text, card, icon, muted, rem, row, scroll_from, small_title, tag,
 };
-use crate::window::work_area_color;
 
-/// Lives as long as the engine; its view comes and goes with the tabs.
-#[derive(Clone, Copy)]
-pub struct TwoColumns(Stored<Columns>);
-
-/// Apart from [`TwoColumns`] because it is large to pass around.
-#[derive(Clone, Copy)]
-struct Columns {
-    job: JobHandle,
-    create: Create,
-    songs: Songs,
-    root: ElementRef,
-}
-
-impl TwoColumns {
-    pub fn new(
-        props: JobProps,
-        on_job: impl Fn(JobEvent) + 'static,
-        on_songs: impl Fn(SongsEvent) + 'static,
-    ) -> Self {
-        let root = element_ref();
-        let job = JobHandle::new(props, on_job);
-        let songs = Songs::new(job, root, on_songs);
-        let props = CreateProps {
-            job,
-            root,
-            picked_song: songs.picked(),
-        };
-        let create = Create::new(props, move |kind| songs.set_source_kind(kind));
-        Self(stored(Columns {
-            job,
-            create,
-            songs,
-            root,
-        }))
-    }
-
-    pub fn job(self) -> JobHandle {
-        self.0.get().job
-    }
-
-    pub fn songs(self) -> Songs {
-        self.0.get().songs
-    }
-
-    /// The columns show again after the model library was closed over them: take the keyboard
-    /// focus back so the player's keys work.
-    pub fn focus(self) {
-        self.0.get().focus();
-    }
-
-    pub fn view(self) -> AnyElement {
-        self.0.get().view()
-    }
-}
-
-impl Columns {
-    fn focus(self) {
-        // Later: the view may only be made in this update.
-        work::after(self.job.scope, Duration::ZERO, move || self.root.focus());
-    }
-
-    fn view(self) -> AnyElement {
-        self.bind_keys();
-        self.focus();
+impl Pages {
+    /// Both pages show the job, whichever of them started it.
+    pub(super) fn two_columns(self, page: Page) -> AnyElement {
+        let [form, side] = self.scrolled[usize::from(page == Page::Mmo)];
         let song_list = move || {
             self.songs
                 .song_choice(move || self.create.clear_source_error())
         };
-        let root = view()
-            .element_ref(&self.root)
-            .focusable(true)
+        view()
             .flex_1()
             .min_h_0()
             .flex_row()
-            .child(self.create.sidebar(song_list))
-            .child(self.right_side())
+            .child(self.create.sidebar(song_list, form))
+            .child(self.right_side(side))
             .child(self.create.picker_dialog())
-            .child(self.create.preset_name_dialog());
-        self.create.accept_files(root).into_element()
+            .child(self.create.preset_name_dialog())
+            .into_element()
     }
 
-    /// The screen's shortcuts, which live as long as the view that calls this. nsh fires a
-    /// window's shortcuts under an open dialog or drop-down too, so they are only bound while none
-    /// is open.
-    fn bind_keys(self) {
-        // A closed question gives the focus back to the delete button, which Space would press
-        // again: take it from there.
-        let asked = stored(false);
-        effect(move || {
-            if confirming() {
-                asked.replace(true);
-            }
-        });
-        self.root.on_focus_in(move || {
-            if !untracked(confirming) && asked.replace(false) {
-                self.focus();
-            }
-        });
-        let free = computed(move || !self.create.has_dialog() && !confirming() && !select_open());
-        // Also from a text box, as in the lyrics, and with a button focused.
-        let anywhere = KeyOptions {
-            when: When::Always,
-            over_focused: OverFocused::Always,
-            ..KeyOptions::default()
-        };
-        effect(move || {
-            if free.get() {
-                on_key_with("ctrl+enter", anywhere, move |_| self.create.start());
-            }
-        });
-        effect(move || {
-            if free.get() && self.job.busy.get() {
-                on_key_with("escape", anywhere, move |_| self.job.request_cancel());
-            }
-        });
-
-        let in_options = signal(false);
-        self.create
-            .options_area
-            .on_focus_in(move || in_options.set(true));
-        self.create
-            .options_area
-            .on_focus_out(move || in_options.set(false));
-        self.songs.bind_player_keys(free, in_options);
-    }
-
-    fn right_side(self) -> View {
-        // A memo, so that reading the same song again leaves its page alone.
-        let saved = computed(move || self.job.read_run(|model| model.saved_in_view().clone()));
-        let form: FormReader = Rc::new(move || self.create.form());
+    fn right_side(self, scrolled: Stored<Points>) -> View {
+        let saved = self.saved();
+        let form = self.form_reader();
         let content = dynamic(move || match saved.get() {
-            Saved::None => match self.job.phase.get() {
-                Phase::Idle => self.idle(),
-                Phase::Downloading => self.job.downloading(),
-                Phase::Running => self.job.running(),
-                Phase::Done => self.songs.done(form.clone()),
-                Phase::Cancelled => self.job.cancelled(),
-                Phase::Failed => self.job.failed(),
-            },
-            saved => {
-                let song = self.songs.saved_song(saved, form.clone());
-                song.child(self.create.compute_card())
-            }
+            Saved::None => self
+                .run(self.job.phase.get(), &form, true)
+                .unwrap_or_else(|| self.idle()),
+            saved => self.songs.saved_song(saved, form.clone(), true),
         });
-        view().flex_1().min_w_0().bg(work_area_color()).child(
-            scroll().flex_1().min_h_0().child(
+        view().flex_1().min_w_0().child(
+            scroll_from(scrolled).flex_1().min_h_0().child(
                 view().w_full().flex_grow(1.0).items_center().child(
                     view()
                         .w_full()
                         .max_w(rem(52.0))
                         .flex_grow(1.0)
-                        .p_6()
+                        .px(rem(1.5))
+                        .pb(rem(1.5))
                         .child(content),
                 ),
             ),
@@ -216,8 +93,7 @@ impl Columns {
                     .max_w(rem(28.0))
                     .pt_2()
                     .gap_3()
-                    .child(when(mmo, flow_mmo).otherwise(move || self.flow_separate()))
-                    .child(self.create.compute_card()),
+                    .child(when(mmo, flow_mmo).otherwise(move || self.flow_separate())),
             )
     }
 

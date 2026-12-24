@@ -1,27 +1,29 @@
-//! The compute device, under the idle screen: what is used, GPU or CPU (NVIDIA or Apple Silicon),
-//! and the GPU load limit (it throttles CUDA work, so only with an NVIDIA GPU).
+//! The compute device: what is used, GPU or CPU (NVIDIA or Apple Silicon), and the GPU load limit
+//! (it throttles CUDA work, so only with an NVIDIA GPU).
 
 use nsh_base::theme;
 use nsh_core::prelude::*;
 use vopre_core::settings::{MAX_GPU_LIMIT_PCT, MIN_GPU_LIMIT_PCT};
-use vopre_protocol::DeviceStatus;
+use vopre_protocol::{DeviceInfo, DeviceStatus};
 
-use super::{Create, texts};
+use super::SettingsScreen;
 use crate::t;
 use crate::ui::{
     Choice, MONO, card, muted, row, secondary, segments, slider, slider_row, small_title,
-    success_color, view_of_width,
+    success_color, view_of_width, with_hint,
 };
 
-impl Create {
-    pub(crate) fn compute_card(self) -> View {
+impl SettingsScreen {
+    pub(super) fn compute_card(self) -> View {
         let status = self.job.engine().info.device.status;
         let has_gpu = status.has_gpu();
         let on_gpu = computed(move || has_gpu && self.job.read(|model| model.use_gpu));
         let limit = move || self.job.read(|model| model.gpu_limit_pct);
         let limit_row = matches!(status, DeviceStatus::Cuda).then(|| {
             slider_row(
-                text(|| t!("job.compute.limit")).text_xs(),
+                with_hint(text(|| t!("job.compute.limit")).text_xs(), || {
+                    t!("settings_tab.storage.gpu_hint")
+                }),
                 slider(
                     || t!("job.compute.limit"),
                     move || f64::from(limit()),
@@ -65,7 +67,7 @@ impl Create {
                             }))
                             .child(secondary(move || {
                                 if on_gpu.get() {
-                                    texts::device(&self.job.engine().info.device)
+                                    device_text(&self.job.engine().info.device)
                                 } else {
                                     t!("job.compute.cpu_active")
                                 }
@@ -92,5 +94,17 @@ impl Create {
                     ))),
             )
             .children(limit_row)
+    }
+}
+
+/// One line about the compute device.
+fn device_text(device: &DeviceInfo) -> String {
+    let name = |fallback: &str| device.gpu_name.clone().unwrap_or(fallback.to_owned());
+    match device.status {
+        DeviceStatus::Cuda => t!("device.cuda", name = name("NVIDIA")),
+        DeviceStatus::Mps => t!("device.mps", name = name("Apple GPU")),
+        DeviceStatus::CpuBuild => t!("device.cpu_build"),
+        DeviceStatus::NoGpu => t!("device.no_gpu"),
+        DeviceStatus::Unknown => t!("device.unknown"),
     }
 }

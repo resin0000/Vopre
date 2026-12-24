@@ -1,26 +1,19 @@
-//! The data and output folders, the song cache, and the GPU limit.
+//! The data and output folders, and the song cache.
 
 use nsh_core::prelude::*;
 use vopre_core::cache_prune::{CACHE_LIMIT_CHOICES_MB, limit_label};
-use vopre_core::settings::{MAX_GPU_LIMIT_PCT, MIN_GPU_LIMIT_PCT};
 use vopre_core::{storage, units};
-use vopre_protocol::DeviceStatus;
 
 use super::parts::{name_with_hint, name_with_state, path_box, setting};
 use super::{SettingsEvent, SettingsScreen};
 use crate::services::{files, open, work};
 use crate::t;
 use crate::ui::{
-    Choice, Confirm, Icon, button, card, card_title, code, col, confirm, divider, rem, row,
-    segments, slider,
+    Choice, Confirm, Icon, button, card, card_title, col, confirm, divider, row, segments,
 };
 
 impl SettingsScreen {
     pub(super) fn storage_card(self) -> View {
-        // The limit only throttles CUDA work; without an NVIDIA GPU it would do nothing.
-        let has_cuda = self
-            .engine
-            .with(|engine| matches!(engine.info.device.status, DeviceStatus::Cuda));
         card()
             .child(card_title(|| t!("settings_tab.storage.title")))
             .child(self.data_folder())
@@ -29,8 +22,6 @@ impl SettingsScreen {
             .child(divider())
             .child(self.cache_size())
             .child(self.cache_limit())
-            .children(has_cuda.then(divider))
-            .children(has_cuda.then(|| self.gpu_limit()))
     }
 
     fn data_folder(self) -> View {
@@ -162,45 +153,7 @@ impl SettingsScreen {
             ))
     }
 
-    fn gpu_limit(self) -> View {
-        let pct = computed(move || {
-            self.settings
-                .with(|s| s.gpu_limit_pct.clamp(MIN_GPU_LIMIT_PCT, MAX_GPU_LIMIT_PCT))
-        });
-        setting(
-            name_with_hint(
-                || t!("job.compute.limit"),
-                || t!("settings_tab.storage.gpu_hint"),
-            ),
-            row()
-                .flex_none()
-                .gap_3()
-                .child(row().w(rem(9.0)).child(slider(
-                    || t!("job.compute.limit"),
-                    move || f64::from(pct.get()),
-                    (
-                        f64::from(MIN_GPU_LIMIT_PCT),
-                        f64::from(MAX_GPU_LIMIT_PCT),
-                        5.0,
-                    ),
-                    false,
-                    move |value| {
-                        let next =
-                            (value.round() as u32).clamp(MIN_GPU_LIMIT_PCT, MAX_GPU_LIMIT_PCT);
-                        if next != pct.get_untracked() {
-                            self.emit(SettingsEvent::SetGpuLimit(next));
-                        }
-                    },
-                )))
-                .child(
-                    code(move || format!("{}%", pct.get()))
-                        .w(rem(2.75))
-                        .text_color(|| nsh_base::theme().muted_foreground),
-                ),
-        )
-    }
-
-    /// Measure the song cache again. The shell calls it when the tab opens and after a song was
+    /// Measure the song cache again. The shell calls it when the page opens and after a song was
     /// deleted.
     pub fn scan_cache_size(self) {
         // A cleanup measures when it is done.

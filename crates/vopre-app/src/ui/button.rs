@@ -72,7 +72,6 @@ pub struct Button {
     grow: bool,
     disabled: Reactive<bool>,
     loading: Reactive<bool>,
-    spinning: Reactive<bool>,
     selected: Option<Reactive<bool>>,
     tooltip: Option<Reactive<SharedString>>,
     on_press: Option<Box<dyn Fn()>>,
@@ -89,7 +88,6 @@ pub fn button(text: impl IntoReactive<SharedString>) -> Button {
         grow: false,
         disabled: Reactive::Static(false),
         loading: Reactive::Static(false),
-        spinning: Reactive::Static(false),
         selected: None,
         tooltip: None,
         on_press: None,
@@ -184,12 +182,6 @@ impl Button {
         self
     }
 
-    /// What it leads to is busy: a spinner in place of the icon, but it can be pressed.
-    pub fn spinning(mut self, spinning: impl IntoReactive<bool>) -> Self {
-        self.spinning = spinning.into_reactive();
-        self
-    }
-
     /// One of several (a tab, a filter): while `selected` it has the face of a picked segment, else
     /// it is flat, or quiet if [`Button::ghost`] came before.
     pub fn selected(mut self, selected: impl IntoReactive<bool>) -> Self {
@@ -228,14 +220,12 @@ impl IntoElement for Button {
             grow,
             disabled,
             loading,
-            spinning,
             selected,
             tooltip: hint,
             on_press,
         } = self;
         let look = computed(move || look.get());
         let loading = computed(move || loading.get());
-        let spins = computed(move || loading.get() || spinning.get());
         let disabled = computed(move || disabled.get());
         let off = move || disabled.get() || loading.get();
         let ink = move || match (loading.get(), disabled.get()) {
@@ -265,7 +255,7 @@ impl IntoElement for Button {
                 }
             })
             .disabled(off)
-            .busy(spins)
+            .busy(loading)
             .accessibility_label(move || Some(label.get()))
             .h(rem(tall))
             .gap(rem(if height == Height::XSmall { 0.375 } else { 0.5 }))
@@ -298,14 +288,14 @@ impl IntoElement for Button {
         el.children(glyph.map(|glyph| {
             let glyph = computed(move || glyph.get());
             dynamic(move || {
-                if spins.get() {
+                if loading.get() {
                     spinner(glyph_size).text_color(ink)
                 } else {
                     icon(glyph.get(), glyph_size).text_color(ink)
                 }
             })
         }))
-        .children((!has_glyph).then(|| when(spins, move || spinner(glyph_size).text_color(ink))))
+        .children((!has_glyph).then(|| when(loading, move || spinner(glyph_size).text_color(ink))))
         .children((!icon_only).then(|| {
             let content = text(name)
                 .text_color(ink)

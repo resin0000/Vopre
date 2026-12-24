@@ -18,7 +18,8 @@ use crate::ui::{
 };
 
 impl Songs {
-    pub fn done(self, form: FormReader) -> View {
+    /// `titled`: with the song's name on top.
+    pub fn done(self, form: FormReader, titled: bool) -> View {
         let finished = self.job.model.with(|model| match model.run() {
             Run::Done { result, elapsed } => Some((JobResult::clone(result), *elapsed)),
             _ => None,
@@ -47,7 +48,7 @@ impl Songs {
                                     .then(|| tag(Tone::Neutral, || t!("job.done.reused"))),
                             ),
                     )
-                    .child(heading(result.song.clone())),
+                    .children(titled.then(|| heading(result.song.clone()))),
             )
             .children(has_facts.then(|| {
                 col().gap_3().child(facts(&result)).child(self.tempo_redo(

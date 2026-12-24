@@ -6,6 +6,7 @@ mod done;
 mod follow;
 mod keys;
 mod list;
+mod page;
 mod saved_song;
 mod tempo_redo;
 
@@ -17,6 +18,7 @@ use vopre_core::job::JobForm;
 use vopre_protocol::PreviewTrack;
 
 use self::list::List;
+use self::page::Before;
 use crate::job::{JobHandle, RunChange};
 use crate::player::Player;
 use crate::services::work;
@@ -24,12 +26,16 @@ use crate::services::work;
 pub enum SongsEvent {
     /// A song's files are gone: the shell has Settings measure the cache again.
     Deleted,
+    /// A song was picked on the Songs page: call [`Songs::open`] and show its page.
+    Open(String),
+    /// The open song isn't in the list any more: leave its page.
+    Gone,
 }
 
 /// Reads what the user typed, tracked: another tempo takes the lyrics from there.
 pub type FormReader = Rc<dyn Fn() -> JobForm>;
 
-/// Lives as long as the engine; its views come and go with the tabs. It follows the run: the
+/// Lives as long as the engine; its views come and go with the pages. It follows the run: the
 /// player has the song in view, and the list is read again when a job ended.
 #[derive(Clone, Copy)]
 pub struct Songs {
@@ -47,6 +53,13 @@ pub struct Songs {
     player: Signal<Option<Player>>,
     /// What `player` was opened with; empty without one.
     player_tracks: Stored<Vec<PreviewTrack>>,
+    /// The page that shows has the player on it.
+    player_shown: Stored<bool>,
+    /// The page of one song shows.
+    is_open: Stored<bool>,
+    before: Stored<Option<Before>>,
+    list_scrolled: Stored<Points>,
+    pub song_scrolled: Stored<Points>,
 }
 
 impl Songs {
@@ -62,10 +75,18 @@ impl Songs {
             songs_task: stored(None),
             player: signal_with(None, SignalEquals::Never),
             player_tracks: stored(Vec::new()),
+            player_shown: stored(true),
+            is_open: stored(false),
+            before: stored(None),
+            list_scrolled: stored(px(0.0)),
+            song_scrolled: stored(px(0.0)),
         };
         job.follow(move |change| match change {
             RunChange::State => this.update_player(),
-            RunChange::Ended => this.reload_songs(),
+            RunChange::Ended => {
+                this.restore_form();
+                this.reload_songs();
+            }
         });
         this.request_songs();
         this

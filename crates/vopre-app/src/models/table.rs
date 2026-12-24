@@ -26,6 +26,8 @@ const COL_ACTION: f32 = 5.0;
 const ROW_HEIGHT: f32 = 2.75;
 /// What is left of a name in a narrow window, where other columns shrink instead.
 const NAME_MIN: f32 = 8.0;
+/// In a table narrower than this, less than one stem would be left of that column.
+const STEMS_FROM: f32 = 49.0;
 /// More don't fit; the rest is in the tooltip.
 const STEMS_SHOWN: usize = 2;
 
@@ -72,6 +74,9 @@ impl Models {
         view()
             .flex_1()
             .min_h_0()
+            .on_layout(move |frame: &Bounds<Points>| {
+                self.stems_fit.set(frame.size.width >= rem(STEMS_FROM)());
+            })
             .child(self.heads())
             .child(when(any, move || self.list()).otherwise(move || self.no_models()))
             .into_element()
@@ -98,10 +103,12 @@ impl Models {
                 gives_way(head(COL_ARCH, SortBy::Arch, || t!("models.col.arch")), 1.0)
                     .justify_center(),
             )
-            .child(gives_way(
-                head(COL_STEMS, SortBy::Stems, || t!("models.col.stems")),
-                FIRST,
-            ))
+            .child(when(self.stems_fit, move || {
+                gives_way(
+                    head(COL_STEMS, SortBy::Stems, || t!("models.col.stems")),
+                    FIRST,
+                )
+            }))
             .child(gives_way(
                 head(COL_SDR, SortBy::Sdr, || t!("models.col.sdr")),
                 1.0,
@@ -212,7 +219,7 @@ impl Models {
                         text_of(item, |r| r.arch.clone())
                     })),
             )
-            .child(stems_cell(item))
+            .child(when(self.stems_fit, move || stems_cell(item)))
             .child(gives_way(view_of_width(COL_SDR), 1.0).child(sdr_text(item)))
             .child(view_of_width(COL_SIZE).child(self.size_cell(item)))
             .child(status_cell(status))

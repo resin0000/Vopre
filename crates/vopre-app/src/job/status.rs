@@ -38,7 +38,8 @@ impl Phase {
 }
 
 impl JobHandle {
-    pub fn downloading(self) -> View {
+    /// `escape`: that key cancels here.
+    pub fn downloading(self, escape: bool) -> View {
         let body = move || {
             let engine = self.engine();
             self.read_run(|model| {
@@ -75,10 +76,10 @@ impl JobHandle {
             .child(heading(|| t!("job.downloading.title")))
             .child(label(body).text_color(|| theme().muted_foreground))
             .child(download_progress(what, amount))
-            .child(self.cancel_row())
+            .child(self.cancel_row(escape))
     }
 
-    pub(super) fn cancel_row(self) -> View {
+    pub(super) fn cancel_row(self, escape: bool) -> View {
         let cancelling = computed(move || {
             self.read_run(|model| match model.run() {
                 Run::Downloading { cancel, .. } => cancel.is_cancelled(),
@@ -103,7 +104,7 @@ impl JobHandle {
                 when(cancelling, || {
                     label(|| t!("job.cancelling_note")).text_color(|| theme().muted_foreground)
                 })
-                .otherwise(|| kbd("escape")),
+                .otherwise(move || escape.then(|| kbd("escape"))),
             )
     }
 

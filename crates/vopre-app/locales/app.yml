@@ -95,6 +95,62 @@ app:
       ja: "終了しない"
       ko: "계속 열어 두기"
 
+nav:
+  create:
+    en: "Create"
+    zh-TW: "製作"
+    zh-CN: "制作"
+    ja: "作成"
+    ko: "만들기"
+  stems:
+    en: "Separate stems"
+    zh-TW: "分離音軌"
+    zh-CN: "分离音轨"
+    ja: "トラック分離"
+    ko: "트랙 분리"
+  mmo:
+    en: "Backing track (MMO)"
+    zh-TW: "伴奏音檔 (MMO)"
+    zh-CN: "伴奏音频 (MMO)"
+    ja: "伴奏トラック (MMO)"
+    ko: "반주 트랙 (MMO)"
+  library:
+    en: "Library"
+    zh-TW: "媒體庫"
+    zh-CN: "媒体库"
+    ja: "ライブラリ"
+    ko: "라이브러리"
+  songs:
+    en: "Songs"
+    zh-TW: "歌曲"
+    zh-CN: "歌曲"
+    ja: "曲"
+    ko: "곡"
+  models:
+    en: "Models"
+    zh-TW: "模型"
+    zh-CN: "模型"
+    ja: "モデル"
+    ko: "모델"
+  settings:
+    en: "Settings"
+    zh-TW: "設定"
+    zh-CN: "设置"
+    ja: "設定"
+    ko: "설정"
+  back:
+    en: "Back"
+    zh-TW: "返回"
+    zh-CN: "返回"
+    ja: "戻る"
+    ko: "뒤로"
+  songs_locked:
+    en: "Songs can't be opened while a song is being processed or deleted."
+    zh-TW: "處理或刪除歌曲時，無法開啟歌曲。"
+    zh-CN: "处理或删除歌曲时，无法打开歌曲。"
+    ja: "曲の処理中や削除中は、曲を開けません。"
+    ko: "곡을 처리하거나 삭제하는 동안에는 곡을 열 수 없습니다."
+
 common:
   cancel:
     en: "Cancel"
@@ -2323,11 +2379,11 @@ job:
       ja: "最初の小節の前の無音の長さが変わることがあります。その場合、すでにプロジェクトに配置したステムの位置がずれます。"
       ko: "첫 마디 앞의 무음 길이가 달라질 수 있습니다. 그러면 이미 프로젝트에 넣은 스템의 위치가 어긋납니다."
     settings:
-      en: "The settings and lyrics on the left are used. Files you haven't ticked there stay at the old tempo."
-      zh-TW: "會使用左側的設定與歌詞；左側沒有勾選的檔案會維持原本的速度。"
-      zh-CN: "会使用左侧的设置与歌词；左侧没有勾选的文件会保持原来的速度。"
-      ja: "左側の設定と歌詞を使います。左側で選んでいないファイルは、元のテンポのまま残ります。"
-      ko: "왼쪽의 설정과 가사를 사용합니다. 왼쪽에서 선택하지 않은 파일은 이전 템포 그대로 남습니다."
+      en: "The settings and lyrics on the Separate stems page are used. Files you haven't ticked there stay at the old tempo."
+      zh-TW: "會使用「分離音軌」頁面的設定與歌詞；那裡沒有勾選的檔案會維持原本的速度。"
+      zh-CN: "会使用“分离音轨”页面的设置与歌词；那里没有勾选的文件会保持原来的速度。"
+      ja: "「トラック分離」ページの設定と歌詞を使います。そこで選んでいないファイルは、元のテンポのまま残ります。"
+      ko: "트랙 분리 페이지의 설정과 가사를 사용합니다. 거기에서 선택하지 않은 파일은 이전 템포 그대로 남습니다."
     video:
       en: "The video may be downloaded and made again. If that fails, it is removed."
       zh-TW: "影片可能會重新下載並製作；如果失敗，影片會被移除。"

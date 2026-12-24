@@ -1,14 +1,14 @@
 //! Vopre on nsh: pick a data folder, set up the Python engine there, then process songs.
 //!
 //! ```text
-//! shell::App (one window)  ── title bar, tabs, engine banner; owns settings, engine, language
+//! shell::App (one window)  ── sidebar, pages, title bar; owns settings, engine, language
 //!   ├─ first_run       no saved data folder yet
 //!   ├─ setup           uv / FFmpeg / Python env → start the sidecar → default models
 //!   ├─ create          the form: source, options, models, Start
 //!   ├─ job             the run: models to download → job.run → its progress and end
-//!   ├─ songs           the processed songs, a finished or saved one with the player
-//!   ├─ settings_view   the Settings tab
-//!   └─ models          model library: search, download, delete
+//!   ├─ songs           the Songs page, a finished or saved song with the player
+//!   ├─ settings_view   the Settings page
+//!   └─ models          the Models page: search, download, delete
 //! ui/        styled controls      shared/    pieces several screens show
 //! services/  work, files, sounds  window.rs  the window and its material
 //! ```

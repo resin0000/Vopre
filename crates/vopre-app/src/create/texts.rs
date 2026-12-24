@@ -2,7 +2,6 @@
 
 use vopre_core::job::SourceError;
 use vopre_core::settings::Tier;
-use vopre_protocol::{DeviceInfo, DeviceStatus};
 
 use crate::t;
 
@@ -24,17 +23,5 @@ pub(super) fn tier_hint(tier: Tier) -> String {
         Tier::Fast => t!("job.tier.fast_hint"),
         Tier::Balanced => t!("job.tier.balanced_hint"),
         Tier::Quality => t!("job.tier.quality_hint"),
-    }
-}
-
-/// One line about the compute device.
-pub(super) fn device(device: &DeviceInfo) -> String {
-    let name = |fallback: &str| device.gpu_name.clone().unwrap_or(fallback.to_owned());
-    match device.status {
-        DeviceStatus::Cuda => t!("device.cuda", name = name("NVIDIA")),
-        DeviceStatus::Mps => t!("device.mps", name = name("Apple GPU")),
-        DeviceStatus::CpuBuild => t!("device.cpu_build"),
-        DeviceStatus::NoGpu => t!("device.no_gpu"),
-        DeviceStatus::Unknown => t!("device.unknown"),
     }
 }

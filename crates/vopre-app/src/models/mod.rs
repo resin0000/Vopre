@@ -1,6 +1,5 @@
 //! The model library: every separation model audio-separator can load, searchable and filterable,
-//! with sizes, what is installed, download of several with progress, and delete. Opened over the
-//! job screen.
+//! with sizes, what is installed, download of several with progress, and delete. The Models page.
 
 mod actions;
 mod controls;
@@ -14,7 +13,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use nsh_base::theme;
-use nsh_core::keymap::When;
 use nsh_core::prelude::*;
 use vopre_core::engine::Engine;
 use vopre_core::library::Library;
@@ -28,13 +26,8 @@ pub struct ModelsProps {
     pub activity: Activity,
 }
 
-pub enum ModelsEvent {
-    /// Back to the job screen (the button or Escape).
-    Back,
-}
-
 /// Made the first time it is opened and kept while the engine runs, so a download goes on after
-/// going back. This screen also: keeps `activity.set_library_busy` true while it downloads or
+/// the page was left. This screen also: keeps `activity.set_library_busy` true while it downloads or
 /// deletes, calls `activity.models_changed()` after installing or deleting, follows
 /// `activity.models_revision()`, and cancels its work in a `cleanup`.
 #[derive(Clone, Copy)]
@@ -50,9 +43,10 @@ pub struct Models {
     /// The list, while it shows, and how far it is scrolled, for when it shows again.
     list: ElementRef,
     scrolled: Stored<Points>,
+    /// The table is wide enough for the column of stems.
+    stems_fit: Signal<bool>,
     size_lookup: Stored<Option<Spawned<()>>>,
     running: Stored<Rc<RefCell<Running>>>,
-    emit: Stored<Box<dyn Fn(ModelsEvent)>>,
 }
 
 /// What to stop when the screen goes. Not in a `Stored` of its own: those are gone by the time
@@ -80,26 +74,21 @@ enum Notice {
 }
 
 impl Models {
-    pub fn view(self) -> AnyElement {
-        // The search box has the focus from the start: `Always` is for that.
-        let options = KeyOptions {
-            when: When::Always,
-            ..KeyOptions::default()
-        };
-        on_key_with("escape", options, move |_| self.emit(ModelsEvent::Back));
+    /// `width` rems wide at most.
+    pub fn view(self, width: f32) -> AnyElement {
         let screen = view().flex_1().min_h_0().items_center().child(
             view()
                 .w_full()
-                .max_w(rem(88.0))
+                .max_w(rem(width))
                 .flex_1()
                 .min_h_0()
-                .child(self.top())
+                .child(self.filters())
                 .child(
                     view()
                         .flex_1()
                         .min_h_0()
-                        .mx_6()
-                        .mb_4()
+                        .mx(rem(1.5))
+                        .mb(rem(1.0))
                         .border_1()
                         .border_color(|| theme().border)
                         .rounded(|| theme().radius)

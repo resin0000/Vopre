@@ -59,6 +59,7 @@ impl Songs {
 
     fn on_song_deleted(self, name: &str, result: Result<SongsDeleteResult, vopre_sidecar::Error>) {
         let result = self.job.model.with(|model| model.finish_delete(result));
+        self.restore_form();
         // After a failure the player opens again.
         self.job.on_run_changed();
         self.reload_songs();

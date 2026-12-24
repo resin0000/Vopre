@@ -10,7 +10,7 @@ use super::{Models, Notice};
 use crate::shared::download_progress;
 use crate::t;
 use crate::ui::{
-    Icon, Tone, alert, button, card_title, col, icon, label, muted, progress_bar, row,
+    Icon, Tone, alert, button, card_title, col, icon, label, muted, progress_bar, rem, row,
 };
 
 /// The running download as the footer shows it.
@@ -70,8 +70,8 @@ impl Models {
         view()
             .flex_none()
             .gap_3()
-            .px_6()
-            .py_4()
+            .px(rem(1.5))
+            .py(rem(1.0))
             .border_t_1()
             .border_color(|| theme().border)
             .child(dynamic(move || self.notice.get().map(notice)))

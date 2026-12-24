@@ -24,7 +24,8 @@ enum Shown {
 }
 
 impl JobHandle {
-    pub fn running(self) -> View {
+    /// `escape`: that key cancels here.
+    pub fn running(self, escape: bool) -> View {
         let count = self.model.with(|model| match model.run() {
             Run::Running { steps, .. } => steps.iter().count(),
             _ => 0,
@@ -55,7 +56,7 @@ impl JobHandle {
                     .child(label(elapsed).text_color(|| theme().muted_foreground)),
             )
             .child(view().children((0..count).map(|ix| self.step(ix, ix + 1 == count))))
-            .child(self.cancel_row())
+            .child(self.cancel_row(escape))
     }
 
     /// The step's stage and state. Tracked.
