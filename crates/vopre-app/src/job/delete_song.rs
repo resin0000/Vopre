@@ -35,7 +35,7 @@ impl Screen {
     }
 
     fn delete_song(self, song: SongsDeleteParams) {
-        if !self.model.with(|model| model.begin_delete()) {
+        if !self.model.with(|model| model.begin_delete(&song.name)) {
             return;
         }
         self.touch_run();

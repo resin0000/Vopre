@@ -56,6 +56,7 @@ request!(Initialize, "initialize", InitializeParams, InitializeResult);
 request!(SetLanguage, "set_language", LanguageParams, Option<Value>);
 request!(ModelsCatalog, "models.catalog", Empty, ModelCatalog);
 request!(SongsList, "songs.list", Empty, SongsListResult);
+request!(SongsInfo, "songs.info", SongsInfoParams, SongsInfoResult);
 request!(
     SongsDelete,
     "songs.delete",
@@ -483,8 +484,26 @@ pub struct Song {
     pub dir: PathBuf,
 }
 
+/// Describe a processed song without running anything.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SongsInfoParams {
+    /// [`Song::name`]
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SongsInfoResult {
+    pub dir: PathBuf,
+    /// The tempo of the song's MIDI files, written as in [`JobResult::bpm`]; empty without any.
+    pub bpm: String,
+    /// Whether `songs.delete` would accept the song.
+    pub can_delete: bool,
+    /// As [`JobResult::preview`], from the files that are still there.
+    pub preview: Vec<PreviewTrack>,
+}
+
 /// Delete what Vopre made for a song: its outputs in `dir` and its cache.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SongsDeleteParams {
     /// [`JobResult::song`]
     pub name: String,
@@ -651,8 +670,10 @@ pub struct MidiSettings {
     pub game_model_size: GameSize,
     pub auto_backing_voices: bool,
     pub backing_voices: u32,
-    /// 0 = detect the BPM.
+    /// 0 = the song's remembered tempo, else detect the BPM.
     pub manual_bpm: f64,
+    /// Remember `manual_bpm` for the song once the job is done.
+    pub remember_bpm: bool,
     /// 0 = no quantizing.
     pub quantize_strength: f64,
     pub quantize_mode: QuantizeMode,
@@ -668,6 +689,7 @@ impl Default for MidiSettings {
             auto_backing_voices: true,
             backing_voices: 2,
             manual_bpm: 0.0,
+            remember_bpm: false,
             quantize_strength: 0.5,
             quantize_mode: QuantizeMode::Smart,
             quantize_grid: QuantizeGrid::Sixteenth,
@@ -950,6 +972,7 @@ mod tests {
         // Off is sent as null: a missing key means the sidecar's default.
         assert_eq!(v.get("dereverb"), Some(&Value::Null));
         assert_eq!(v["midi"]["game_model_size"], "small");
+        assert_eq!(v["midi"]["remember_bpm"], false);
 
         let custom = JobRunParams {
             sep_mode: SepMode::Custom,
@@ -965,6 +988,18 @@ mod tests {
             v["custom_sep"],
             json!({"vocals": "v.onnx", "karaoke": "k.ckpt"})
         );
+    }
+
+    #[test]
+    fn songs_info_reads_what_the_sidecar_sends() {
+        let info: SongsInfoResult = serde_json::from_value(json!({
+            "dir": "songs/Demo", "bpm": "140", "can_delete": true,
+            "preview": [{"kind": "original", "path": "a.wav", "lead_in_sec": 0.71}]
+        }))
+        .unwrap();
+        assert_eq!((info.bpm.as_str(), info.can_delete), ("140", true));
+        assert_eq!(info.preview[0].kind, PreviewKind::Original);
+        assert_eq!(info.preview[0].lead_in_sec, 0.71);
     }
 
     #[test]

@@ -35,9 +35,11 @@ impl Screen {
                 }
             };
             self.refresh_models();
-            let missing = self
-                .model
-                .with(|model| model.required_missing(&engine.catalog, &form).ids);
+            let missing = self.model.with(|model| {
+                model
+                    .required_missing(&engine.catalog, &form, &params.source)
+                    .ids
+            });
             if missing.is_empty() {
                 self.run_job(params, false);
             } else {

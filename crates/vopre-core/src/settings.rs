@@ -292,6 +292,8 @@ impl Default for JobOptions {
 }
 
 pub const MAX_HARMONY_VOICES: u32 = 4;
+/// The slowest tempo a song can be set to: the sidecar ignores less, as if it were 0.
+pub const MIN_BPM: f64 = 20.0;
 pub const MAX_BPM: f64 = 400.0;
 pub const MAX_QUANTIZE: f64 = 0.8;
 pub const MIN_MMO_GAIN_DB: f64 = -6.0;
