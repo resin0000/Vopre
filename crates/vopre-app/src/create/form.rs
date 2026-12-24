@@ -18,18 +18,16 @@ impl Create {
                 .child(self.separation_group())
                 .child(group(
                     || t!("create.extras"),
-                    [self.midi_rows(), self.lyric_rows(page)],
+                    [self.midi_rows(page), self.lyric_rows(page)],
                 ))
+                .child(self.job_models(page))
                 .child(self.files_group(true)),
             JobMode::Mmo => form
                 .child(group(
                     || t!("create.mix.title"),
-                    [
-                        self.level_row(),
-                        self.quality_row(page),
-                        self.models_row(page),
-                    ],
+                    [self.level_row(), self.separation_models()],
                 ))
+                .child(self.job_models(page))
                 .child(group(
                     || t!("create.file.title"),
                     [self.format_row(), self.save_to_row()],

@@ -1,67 +1,21 @@
-//! The page "Choose models": a model for every step by hand, or a look at those of the quality. It
-//! belongs to a [`StartPage`], whose job decides which steps there are.
+//! The models chosen by hand: a row for each step, beside the options the step belongs to, and the
+//! picker they open.
 
 use nsh_core::prelude::*;
 use vopre_core::job::StartPage;
-use vopre_core::settings::{GameChoice, SepMethod};
+use vopre_core::settings::GameChoice;
 use vopre_protocol::{GameSize, JobMode, SepStep};
 
 use super::Create;
-use super::parts::{more_rows, words};
+use super::parts::words;
 use crate::models::picker::{self, ModelPicker, PickerEvent, PickerProps};
-use crate::shared::{ModelState, model_notes, model_status, step_label, tier_label};
+use crate::shared::{ModelState, model_notes, model_status, step_label};
 use crate::t;
 use crate::ui::{
-    Choice, Tone, button, col, custom_row, dialog, divider, group, label, rem, row, secondary,
-    secondary_color, segments, switch, tag,
+    Choice, Tone, button, custom_row, dialog, label, rem, row, secondary, segments, switch, tag,
 };
 
 impl Create {
-    /// `width` rems wide at most.
-    pub fn models_page(self, page: StartPage, width: f32) -> View {
-        let manual = computed(move || self.job.option(|o| o.is_manual()));
-        let has_steps = computed(move || !self.manual_steps(page).is_empty());
-        let form = col()
-            .gap(rem(1.5))
-            .child(group(
-                || t!("create.separation"),
-                [view()
-                    .child(self.manual_row(manual))
-                    .child(more_rows(manual, move || vec![self.preset_row()]))],
-            ))
-            .child(when(has_steps, move || {
-                group(|| t!("create.models.steps"), [self.steps(page, manual)])
-            }))
-            .child(self.job_models(page));
-        self.scrolling(form, width, self.models_scrolled)
-    }
-
-    fn manual_row(self, manual: Memo<bool>) -> View {
-        let caption = move || {
-            if manual.get() {
-                t!("create.models.by_step")
-            } else {
-                let quality = tier_label(self.job.option(|o| o.tier));
-                t!("create.models.by_quality", quality = quality)
-            }
-        };
-        custom_row(
-            words(label(|| t!("create.models.yourself")), secondary(caption)),
-            switch(manual, "", false, move |on| {
-                let method = if on {
-                    SepMethod::Manual
-                } else {
-                    SepMethod::Auto
-                };
-                self.job.update_options(|o| o.method = method);
-            })
-            .accessibility_label(|| Some(t!("create.models.yourself").into()))
-            .element_ref(&self.manual_switch),
-        )
-    }
-
-    // -- the steps ----------------------------------------------------------------------
-
     /// Whether a job of `page` makes MIDI of the main vocal, which takes the de-reverb and
     /// transcription models. Tracked.
     pub(super) fn transcribes(self, page: StartPage) -> bool {
@@ -79,25 +33,8 @@ impl Create {
         }
     }
 
-    fn steps(self, page: StartPage, manual: Memo<bool>) -> View {
-        let steps = each(
-            move || self.manual_steps(page).to_vec(),
-            |step| *step,
-            move |step, at| {
-                let step = self.step_row(step.get_untracked(), manual);
-                view()
-                    .child(when(move || at.get() > 0, || divider().mx(rem(1.0))))
-                    .child(step)
-            },
-        );
-        view().child(steps).child(more_rows(
-            move || self.transcribes(page),
-            move || vec![self.transcription_row(manual)],
-        ))
-    }
-
     /// One step: its name, the model with its architecture, state and note, and "Change…".
-    fn step_row(self, step: SepStep, manual: Memo<bool>) -> View {
+    pub(super) fn step_row(self, step: SepStep) -> View {
         // The job of this page makes MIDI if de-reverb is among its steps.
         let enabled =
             computed(move || step != SepStep::Dereverb || self.job.option(|o| o.dereverb_on()));
@@ -144,12 +81,7 @@ impl Create {
                 )
                 .child(secondary(note))
         };
-        let off = move || {
-            view().child(
-                when(manual, || secondary(|| t!("job.sep.dereverb_off_hint")))
-                    .otherwise(|| secondary(|| t!("job.dereverb.off"))),
-            )
-        };
+        let off = || secondary(|| t!("job.sep.dereverb_off_hint"));
         let change = move || {
             button(|| t!("job.sep.change"))
                 .element_ref(self.step_button(step))
@@ -168,35 +100,27 @@ impl Create {
             ),
             row()
                 .gap(rem(0.75))
-                .child(when(move || manual.get() && enabled.get(), change))
-                .child(when(
-                    move || manual.get() && step == SepStep::Dereverb,
-                    toggle,
-                )),
+                .child(when(enabled, change))
+                .children((step == SepStep::Dereverb).then(toggle)),
         )
     }
 
-    fn transcription_row(self, manual: Memo<bool>) -> View {
+    pub(super) fn transcription_row(self) -> View {
         let state = move || {
             let engine = self.job.engine();
             let size: GameSize = self.job.option(|o| o.game()).into();
             let ids = engine.catalog.game_sizes.get(size.as_str());
             self.job.models_state(ids.into_iter().flatten())
         };
-        let sizes = move || {
-            segments(
-                || t!("job.game.title"),
-                move || self.job.option(|o| o.manual.game),
-                GameChoice::ALL.map(|size| {
-                    Choice::new(size, move || game_label(size)).tooltip(move || game_hint(size))
-                }),
-                false,
-                move |size| self.job.update_options(|o| o.manual.game = size),
-            )
-        };
-        let size = move || {
-            label(move || game_label(self.job.option(|o| o.game()))).text_color(secondary_color)
-        };
+        let sizes = segments(
+            || t!("job.game.title"),
+            move || self.job.option(|o| o.manual.game),
+            GameChoice::ALL.map(|size| {
+                Choice::new(size, move || game_label(size)).tooltip(move || game_hint(size))
+            }),
+            false,
+            move |size| self.job.update_options(|o| o.manual.game = size),
+        );
         custom_row(
             words(
                 secondary(|| t!("job.game.title")),
@@ -205,7 +129,7 @@ impl Create {
                     .child(tag(Tone::Neutral, "GAME"))
                     .child(model_status(state)),
             ),
-            when(manual, sizes).otherwise(size),
+            sizes,
         )
     }
 

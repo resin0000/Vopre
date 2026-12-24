@@ -20,12 +20,13 @@ pub(super) fn source_error(err: SourceError) -> String {
     }
 }
 
-/// What a speed/quality tier trades off.
-pub(super) fn tier_hint(tier: Tier) -> String {
-    match tier {
-        Tier::Fast => t!("job.tier.fast_hint"),
-        Tier::Balanced => t!("job.tier.balanced_hint"),
-        Tier::Quality => t!("job.tier.quality_hint"),
+/// What a speed/quality tier trades off; `None`: the models are chosen by hand.
+pub(super) fn level_hint(level: Option<Tier>) -> String {
+    match level {
+        Some(Tier::Fast) => t!("job.tier.fast_hint"),
+        Some(Tier::Balanced) => t!("job.tier.balanced_hint"),
+        Some(Tier::Quality) => t!("job.tier.quality_hint"),
+        None => t!("create.models.custom_hint"),
     }
 }
 

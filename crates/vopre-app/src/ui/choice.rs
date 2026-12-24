@@ -22,6 +22,7 @@ pub struct Choice<T> {
     value: T,
     text: Reactive<SharedString>,
     tooltip: Option<Reactive<SharedString>>,
+    element: Option<ElementRef>,
 }
 
 impl<T> Choice<T> {
@@ -30,11 +31,18 @@ impl<T> Choice<T> {
             value,
             text: text.into_reactive(),
             tooltip: None,
+            element: None,
         }
     }
 
     pub fn tooltip(mut self, text: impl IntoReactive<SharedString>) -> Self {
         self.tooltip = Some(text.into_reactive());
+        self
+    }
+
+    /// To give it the focus; only in [`segments`].
+    pub fn element_ref(mut self, element: ElementRef) -> Self {
+        self.element = Some(element);
         self
     }
 }
@@ -83,6 +91,7 @@ pub fn segments<T: Clone + PartialEq + 'static>(
                 value,
                 text: title,
                 tooltip: hint,
+                element,
             } = choice;
             let own = value.clone();
             let on = computed(move || current.with(|current| current.as_ref() == Some(&own)));
@@ -130,6 +139,10 @@ pub fn segments<T: Clone + PartialEq + 'static>(
                         .group_hover(move |s| s.text_color(ink(disabled))),
                 )
                 .child(side());
+            let segment = match element {
+                Some(element) => segment.element_ref(&element),
+                None => segment,
+            };
             match hint {
                 Some(hint) => segment.tooltip(tooltip(hint)),
                 None => segment,

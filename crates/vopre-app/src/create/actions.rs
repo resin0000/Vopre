@@ -89,8 +89,7 @@ impl Create {
         work::after(self.job.scope, Duration::ZERO, move || control.focus());
     }
 
-    /// On the page "Choose models" of `page`, which may only be made in this update: go to the
-    /// first step without a model, or to the switch that lets one be chosen.
+    /// Go to the first step of `page` without a model, or to "Custom", which lets one be chosen.
     pub fn show_missing_model(self, page: StartPage) {
         let engine = self.job.engine();
         let missing = untracked(|| {
@@ -103,9 +102,8 @@ impl Create {
                     .filter(|_| o.is_manual())
             })
         });
-        let control = missing.map_or(self.manual_switch, |step| self.step_button(step));
-        // Not `work::after`: its timers run before the page is there, the bar's among them, which gives
-        // the focus of its link to the window.
+        let control = missing.map_or(self.custom_choice, |step| self.step_button(step));
+        // Later: the bar gives the focus of its link to the window first.
         let scope = self.job.scope;
         scope.run(|| after_answer(move || control.focus()));
     }

@@ -1,9 +1,10 @@
-//! "Vocals to MIDI" in the extras: what to transcribe, and "MIDI details" with de-reverb, harmony
-//! and quantize.
+//! "Vocals to MIDI" in the extras: what to transcribe, the models for it if they are chosen by hand,
+//! and "MIDI details" with de-reverb, harmony and quantize.
 
 use nsh_core::prelude::*;
+use vopre_core::job::StartPage;
 use vopre_core::settings::{DereverbLevel, MAX_HARMONY_VOICES, MAX_QUANTIZE};
-use vopre_protocol::{QuantizeGrid, QuantizeMode};
+use vopre_protocol::{QuantizeGrid, QuantizeMode, SepStep};
 
 use super::Create;
 use super::parts::{SUB, SUB_SUB, below, more_rows, words};
@@ -17,7 +18,7 @@ use crate::ui::{
 pub(super) const SLIDER: f32 = 12.5;
 
 impl Create {
-    pub(super) fn midi_rows(self) -> View {
+    pub(super) fn midi_rows(self, page: StartPage) -> View {
         let on = computed(move || self.job.option(|o| o.midi_enabled));
         let any = computed(move || self.job.option(|o| o.any_midi()));
         let master = custom_row(
@@ -42,7 +43,8 @@ impl Create {
         view()
             .child(master)
             .child(more_rows(on, move || {
-                vec![self.lead_row(), self.backing_row()]
+                let lead = view().child(self.lead_row()).child(self.lead_models(page));
+                vec![lead, self.backing_row()]
             }))
             .child(when(any, move || {
                 below(expander(|| t!("create.midi.details"), self.show_midi, SUB))
@@ -64,6 +66,23 @@ impl Create {
         )
     }
 
+    /// The models that only the MIDI of the lead vocal takes, chosen by hand. A redo has no
+    /// separation to choose the level at, so it is here.
+    fn lead_models(self, page: StartPage) -> View {
+        let on = computed(move || self.transcribes(page));
+        let level = move || on.get() && matches!(page, StartPage::Redo(_));
+        let custom = move || on.get() && self.job.option(|o| o.is_manual());
+        let sub = |row: View| row.pl(rem(SUB_SUB));
+        view()
+            .child(more_rows(level, move || vec![sub(self.level_choice_row())]))
+            .child(more_rows(custom, move || {
+                vec![
+                    sub(self.step_row(SepStep::Dereverb)),
+                    sub(self.transcription_row()),
+                ]
+            }))
+    }
+
     fn backing_row(self) -> View {
         sub_row(
             || t!("create.midi.backing"),
@@ -79,7 +98,7 @@ impl Create {
     }
 
     fn midi_details(self) -> View {
-        // By hand, de-reverb is one of the steps.
+        // By hand, de-reverb is one of the models under the lead vocal.
         let dereverb = move || {
             self.job
                 .option(|o| !o.is_manual() && o.effective_main_midi())

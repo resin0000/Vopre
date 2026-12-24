@@ -35,8 +35,8 @@ pub use self::{
     input::{number_input, text_area, text_input},
     list::virtual_list,
     rows::{
-        custom_row, expander, group, link_row, name_with_path, option_row, sub_row, value_text,
-        with_placeholder,
+        custom_row, expander, group, link_row, name_with_path, option_row, sub_row, titled_group,
+        value_text, with_placeholder,
     },
     toast::{ToastKind, toast, toast_host},
     tokens::{

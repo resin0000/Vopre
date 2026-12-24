@@ -1266,11 +1266,11 @@ job:
       ko: "이 곡을 불러오지 못했습니다: %{error}"
   sep:
     manual:
-      en: "Manual"
-      zh-TW: "手動"
-      zh-CN: "手动"
-      ja: "手動"
-      ko: "수동"
+      en: "Custom"
+      zh-TW: "自訂"
+      zh-CN: "自定义"
+      ja: "カスタム"
+      ko: "사용자 지정"
     change:
       en: "Change…"
       zh-TW: "更換…"
@@ -1365,11 +1365,11 @@ job:
       ko: "잔향을 최대한 제거하지만 숨소리도 함께 줄어들 수 있습니다"
   preset:
     unsaved:
-      en: "Unsaved manual setup"
-      zh-TW: "未儲存的手動設定"
-      zh-CN: "未保存的手动设置"
-      ja: "未保存の手動設定"
-      ko: "저장되지 않은 수동 설정"
+      en: "Not saved"
+      zh-TW: "尚未儲存"
+      zh-CN: "尚未保存"
+      ja: "未保存"
+      ko: "저장되지 않음"
     label:
       en: "Preset"
       zh-TW: "預設集"
@@ -1499,11 +1499,11 @@ job:
     ko: "모든 단계의 모델을 선택하세요"
   models:
     title:
-      en: "Models for this job (%{count})"
-      zh-TW: "這次會用到的模型（%{count}）"
-      zh-CN: "本次会用到的模型（%{count}）"
-      ja: "この処理で使うモデル（%{count}）"
-      ko: "이번 작업에 필요한 모델 (%{count})"
+      en: "Models for this job"
+      zh-TW: "這次會用到的模型"
+      zh-CN: "本次会用到的模型"
+      ja: "この処理で使うモデル"
+      ko: "이번 작업에 필요한 모델"
     all_installed:
       en: "All downloaded"
       zh-TW: "皆已下載"
@@ -2167,25 +2167,6 @@ create:
     zh-CN: "分离"
     ja: "分離"
     ko: "분리"
-  quality:
-    title:
-      en: "Quality"
-      zh-TW: "品質"
-      zh-CN: "品质"
-      ja: "品質"
-      ko: "품질"
-    models:
-      en: "Uses %{count} models"
-      zh-TW: "使用 %{count} 個模型"
-      zh-CN: "使用 %{count} 个模型"
-      ja: "モデルを %{count} 個使用"
-      ko: "모델 %{count}개 사용"
-    by_you:
-      en: "Models chosen by you"
-      zh-TW: "使用你選的模型"
-      zh-CN: "使用你选的模型"
-      ja: "自分で選んだモデル"
-      ko: "직접 선택한 모델"
   tempo:
     title:
       en: "Tempo"
@@ -2350,35 +2331,23 @@ create:
       ko: "형식"
   models:
     title:
-      en: "Choose models"
-      zh-TW: "選擇模型"
-      zh-CN: "选择模型"
-      ja: "モデルを選択"
-      ko: "모델 선택"
-    yourself:
-      en: "Choose models yourself"
-      zh-TW: "自己選擇模型"
-      zh-CN: "自己选择模型"
-      ja: "モデルを自分で選ぶ"
-      ko: "모델 직접 선택"
-    by_quality:
-      en: "The models of the “%{quality}” quality are used."
-      zh-TW: "使用「%{quality}」品質的模型。"
-      zh-CN: "使用“%{quality}”品质的模型。"
-      ja: "品質「%{quality}」のモデルを使います。"
-      ko: "‘%{quality}’ 품질의 모델을 사용합니다."
-    by_step:
-      en: "Every step uses the model you choose for it."
-      zh-TW: "每個步驟使用你選的模型。"
-      zh-CN: "每个步骤使用你选的模型。"
-      ja: "各ステップで、選んだモデルを使います。"
-      ko: "각 단계에서 선택한 모델을 사용합니다."
-    steps:
-      en: "Steps"
-      zh-TW: "步驟"
-      zh-CN: "步骤"
-      ja: "ステップ"
-      ko: "단계"
+      en: "Models"
+      zh-TW: "模型"
+      zh-CN: "模型"
+      ja: "モデル"
+      ko: "모델"
+    custom:
+      en: "Custom"
+      zh-TW: "自訂"
+      zh-CN: "自定义"
+      ja: "カスタム"
+      ko: "사용자 지정"
+    custom_hint:
+      en: "You choose the model for each step"
+      zh-TW: "自行選擇每個步驟的模型"
+      zh-CN: "自行选择每个步骤的模型"
+      ja: "各ステップのモデルを自分で選ぶ"
+      ko: "단계마다 모델을 직접 선택"
     none:
       en: "No model chosen"
       zh-TW: "尚未選擇模型"

@@ -7,13 +7,13 @@
 //! [`StartPage`]: vopre_core::job::StartPage
 
 mod actions;
-mod choose_models;
 mod export_panel;
 mod file_drop;
 mod form;
 mod lyric_panel;
 mod midi_panel;
 mod mmo_panel;
+mod model_steps;
 mod models_panel;
 mod parts;
 mod presets;
@@ -25,17 +25,12 @@ mod texts;
 use std::time::Duration;
 
 use nsh_core::prelude::*;
-use vopre_core::job::{SourceError, StartPage};
+use vopre_core::job::SourceError;
 use vopre_protocol::SepStep;
 
 use self::presets::PresetDialog;
 use crate::job::JobHandle;
 use crate::services::work;
-
-pub enum CreateEvent {
-    /// Show the page where the models for this one are chosen.
-    ChooseModels(StartPage),
-}
 
 /// What a [`SourceError`] is shown under.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,7 +46,6 @@ pub struct Create {
     job: JobHandle,
     /// Takes the keyboard focus when a control that had it goes.
     root: ElementRef,
-    emit: Stored<Box<dyn Fn(CreateEvent)>>,
 
     // What the user typed or picked; the options are in the job's model.
     url: Signal<String>,
@@ -69,9 +63,6 @@ pub struct Create {
     picking: Signal<Option<SepStep>>,
     preset_dialog: Signal<Option<PresetDialog>>,
 
-    /// How far the page "Choose models" is scrolled.
-    models_scrolled: Stored<Points>,
-
     /// The scroll view of the form.
     form: ElementRef,
     /// What a problem with the source is about gets the focus.
@@ -79,18 +70,17 @@ pub struct Create {
     url_box: ElementRef,
     inst_url_box: ElementRef,
     inst_button: ElementRef,
-    /// "Choose models yourself".
-    manual_switch: ElementRef,
+    /// "Custom", which lets every model be chosen.
+    custom_choice: ElementRef,
     /// "Change…" of every step, in the order of `SepStep::ALL`.
     step_buttons: [ElementRef; 3],
 }
 
 impl Create {
-    pub fn new(job: JobHandle, root: ElementRef, on_event: impl Fn(CreateEvent) + 'static) -> Self {
+    pub fn new(job: JobHandle, root: ElementRef) -> Self {
         Self {
             job,
             root,
-            emit: stored(Box::new(on_event)),
             url: signal(String::new()),
             inst_url: signal(String::new()),
             lyrics: signal(String::new()),
@@ -100,13 +90,12 @@ impl Create {
             show_lyrics: signal(true),
             picking: signal(None),
             preset_dialog: signal(None),
-            models_scrolled: stored(px(0.0)),
             form: element_ref(),
             file_button: element_ref(),
             url_box: element_ref(),
             inst_url_box: element_ref(),
             inst_button: element_ref(),
-            manual_switch: element_ref(),
+            custom_choice: element_ref(),
             step_buttons: [element_ref(), element_ref(), element_ref()],
         }
     }
@@ -114,11 +103,6 @@ impl Create {
     /// One of the form's dialogs is open. Tracked.
     pub fn has_dialog(self) -> bool {
         self.picking.with(Option::is_some) || self.preset_dialog.with(Option::is_some)
-    }
-
-    fn open_models(self, page: StartPage) {
-        self.models_scrolled.replace(px(0.0));
-        self.emit.with(|emit| emit(CreateEvent::ChooseModels(page)));
     }
 
     fn focus(self) {

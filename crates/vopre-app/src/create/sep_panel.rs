@@ -1,60 +1,61 @@
-//! "Separation": the quality, the tempo and the way to the page where models are chosen by hand.
-//! The backing track has the quality and the models in "Mix".
+//! "Separation": whose models run, those chosen by hand, and the tempo. The backing track has the
+//! models in "Mix".
 
 use nsh_core::prelude::*;
 use vopre_core::job::StartPage;
 use vopre_core::settings::{MAX_BPM, MIN_BPM, Tier};
-use vopre_protocol::JobMode;
+use vopre_protocol::{JobMode, SepStep};
 
-use super::parts::words;
+use super::parts::{SUB, more_rows};
 use super::{Create, texts};
 use crate::shared::tier_label;
 use crate::t;
-use crate::ui::{
-    Choice, custom_row, group, label, link_row, number_input, option_row, secondary, segments,
-};
+use crate::ui::{Choice, group, number_input, option_row, rem, segments};
 
 impl Create {
     pub(super) fn separation_group(self) -> View {
         let page = StartPage::Create(JobMode::Separate);
         group(
             || t!("create.separation"),
-            [
-                self.quality_row(page),
-                self.tempo_row(page),
-                self.models_row(page),
-            ],
+            [self.separation_models(), self.tempo_row(page)],
         )
     }
 
-    /// Models chosen by hand take the place of a quality.
-    pub(super) fn quality_row(self, page: StartPage) -> View {
-        let manual = computed(move || self.job.option(|o| o.is_manual()));
-        let models = self.models_of(page);
-        let caption = move || {
-            let used = if manual.get() {
-                t!("create.quality.by_you")
-            } else {
-                t!("create.quality.models", count = models.with(Vec::len))
-            };
-            format!("{used} · {}", texts::to_download(&models.get()))
-        };
-        custom_row(
-            words(label(|| t!("create.quality.title")), secondary(caption)),
-            when(
-                move || !manual.get(),
-                move || {
-                    segments(
-                        || t!("create.quality.title"),
-                        move || self.job.option(|o| o.tier),
-                        Tier::ALL.map(|tier| {
-                            Choice::new(tier, move || tier_label(tier))
-                                .tooltip(move || texts::tier_hint(tier))
-                        }),
-                        false,
-                        move |tier| self.job.update_options(|o| o.tier = tier),
-                    )
-                },
+    /// Whose models separate the song, with a row for each that is chosen by hand.
+    pub(super) fn separation_models(self) -> View {
+        let custom = move || self.job.option(|o| o.is_manual());
+        view()
+            .child(self.level_choice_row())
+            .child(more_rows(custom, move || {
+                [
+                    self.preset_row(),
+                    self.step_row(SepStep::Vocals),
+                    self.step_row(SepStep::Karaoke),
+                ]
+                .map(|row| row.pl(rem(SUB)))
+                .into()
+            }))
+    }
+
+    /// The three levels and "Custom", which shows a row for each model.
+    pub(super) fn level_choice_row(self) -> View {
+        let level = move || self.job.option(|o| o.level());
+        let tiers = Tier::ALL.map(|tier| {
+            Choice::new(Some(tier), move || tier_label(tier))
+                .tooltip(move || texts::level_hint(Some(tier)))
+        });
+        let custom = Choice::new(None, || t!("create.models.custom"))
+            .tooltip(|| texts::level_hint(None))
+            .element_ref(self.custom_choice);
+        option_row(
+            || t!("create.models.title"),
+            Some((move || texts::level_hint(level())).into_reactive()),
+            segments(
+                || t!("create.models.title"),
+                level,
+                tiers.into_iter().chain([custom]),
+                false,
+                move |level| self.job.update_options(|o| o.set_level(level)),
             ),
         )
     }
@@ -79,15 +80,6 @@ impl Create {
                 move |bpm| self.set_bpm(page, bpm),
             )
             .placeholder(|| Some(t!("create.tempo.auto").into())),
-        )
-    }
-
-    pub(super) fn models_row(self, page: StartPage) -> View {
-        link_row(
-            || t!("create.models.title"),
-            None,
-            false,
-            move || self.open_models(page),
         )
     }
 }

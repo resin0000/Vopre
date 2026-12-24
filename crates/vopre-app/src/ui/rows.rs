@@ -13,7 +13,12 @@ use super::{
 /// Options that belong together: their title above one card, whose rows ([`option_row`],
 /// [`sub_row`]) are parted by lines.
 pub fn group(title: impl IntoReactive<SharedString>, rows: impl IntoIterator<Item = View>) -> View {
-    col().child(card_title(title)).child(
+    titled_group(card_title(title), rows)
+}
+
+/// A [`group`] with more than a text above it.
+pub fn titled_group(title: impl IntoElement, rows: impl IntoIterator<Item = View>) -> View {
+    col().child(title).child(
         view()
             .rounded(card_radius())
             .border_1()

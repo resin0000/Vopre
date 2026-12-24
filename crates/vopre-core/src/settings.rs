@@ -407,6 +407,20 @@ impl JobOptions {
         self.method == SepMethod::Manual
     }
 
+    /// Whose models run: a tier's, or `None` for those chosen by hand.
+    pub fn level(&self) -> Option<Tier> {
+        (!self.is_manual()).then_some(self.tier)
+    }
+
+    /// The models chosen by hand are kept while a tier's run. A step that has none uses the last
+    /// tier's.
+    pub fn set_level(&mut self, level: Option<Tier>) {
+        match level {
+            Some(tier) => (self.method, self.tier) = (SepMethod::Auto, tier),
+            None => self.method = SepMethod::Manual,
+        }
+    }
+
     /// The model a step runs (de-reverb: whether or not it is on). Auto: the tier's model,
     /// de-reverb at the chosen strength (balanced while off). Manual: the chosen model, else the
     /// tier's. `None` only when the catalog lacks the tier.
@@ -909,6 +923,31 @@ mod tests {
         assert_eq!(job.dereverb_request(&catalog), Some(None));
         job.manual.game = GameChoice::Small;
         assert_eq!(job.game(), GameChoice::Small);
+    }
+
+    #[test]
+    fn a_level_keeps_the_models_chosen_by_hand() {
+        let catalog = catalog();
+        let mut job = JobOptions {
+            method: SepMethod::Manual,
+            ..with_midi()
+        };
+        job.manual.vocals = Some("mine.ckpt".into());
+        job.save_preset("Mine");
+        let chosen = job.manual.clone();
+        // The tier that is stored already, and another one.
+        for tier in [job.tier, Tier::Quality] {
+            job.set_level(None);
+            assert_eq!(job.level(), None);
+            job.set_level(Some(tier));
+            assert_eq!(job.level(), Some(tier));
+            assert_eq!(job.sep_request(&catalog), Some((tier.into(), None)));
+        }
+        job.set_level(None);
+        assert_eq!(job.manual, chosen);
+        assert_eq!(job.preset.as_deref(), Some("Mine"));
+        let vocals = job.sep_model(&catalog, SepStep::Vocals);
+        assert_eq!(vocals, Some("mine.ckpt"));
     }
 
     #[test]

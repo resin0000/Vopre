@@ -1,4 +1,5 @@
-//! "Models for this job": every model the page and its options need.
+//! "Models for this job": every model the page and its options need, and whether it is there. The
+//! card comes after all that changes it, so that it doesn't move what is being pressed.
 
 use nsh_core::prelude::*;
 use vopre_core::job::StartPage;
@@ -6,7 +7,7 @@ use vopre_core::job::StartPage;
 use super::{Create, texts};
 use crate::shared::{ModelRow, model_list, role_label};
 use crate::t;
-use crate::ui::{group, rem, secondary};
+use crate::ui::{Tone, card_title, rem, row, secondary, tag, titled_group};
 
 impl Create {
     /// In download order.
@@ -29,14 +30,19 @@ impl Create {
 
     pub(super) fn job_models(self, page: StartPage) -> View {
         let models = self.models_of(page);
-        group(
-            move || t!("job.models.title", count = models.with(Vec::len)),
+        let title = row()
+            .child(card_title(|| t!("job.models.title")))
+            .child(tag(Tone::Neutral, move || {
+                models.with(Vec::len).to_string()
+            }))
+            .child(view().flex_1())
+            .child(secondary(move || texts::to_download(&models.get())));
+        titled_group(
+            title,
             [view()
                 .px(rem(1.0))
                 .py(rem(0.75))
-                .gap(rem(0.625))
-                .child(model_list(move || models.get()))
-                .child(secondary(move || texts::to_download(&models.get())))],
+                .child(model_list(move || models.get()))],
         )
     }
 }
