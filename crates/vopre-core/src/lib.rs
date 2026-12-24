@@ -16,6 +16,7 @@ pub mod library;
 pub mod model_query;
 pub mod settings;
 pub mod setup;
+pub mod songs;
 pub mod stages;
 pub mod storage;
 pub mod units;
