@@ -4,7 +4,7 @@ use vopre_core::job::{JobError, SourceError, StartBlocker};
 use vopre_core::settings::Tier;
 use vopre_protocol::{DeviceInfo, DeviceStatus};
 
-use crate::t;
+use crate::{i18n, t};
 
 pub(super) fn source_error(err: SourceError) -> String {
     match err {
@@ -24,6 +24,7 @@ pub(super) fn job_error(err: &JobError) -> String {
         JobError::ModelsMissing => t!("job.models_missing"),
         JobError::Busy => t!("job.busy"),
         JobError::EngineExited => t!("job.engine_exited"),
+        JobError::Explained { messages, .. } => messages.get(i18n::language()).to_owned(),
         JobError::Engine { message, .. } => message.clone(),
     }
 }

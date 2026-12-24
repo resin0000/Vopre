@@ -430,7 +430,7 @@ def run_midi_only_pipeline(song_name, settings, temp_dir, progress, cancel_event
     paths = cached_song_paths(song_name, output_dir)
     migrate_legacy_layout(paths)
     if not paths.has_raw_stems():
-        raise UserError(tr("error.song_stems_missing"))
+        raise UserError("error.song_stems_missing")
     touch_last_used(paths)
 
     use_gpu, _ = _effective_gpu_choice(use_gpu_pref)
@@ -458,7 +458,7 @@ def run_mmo_pipeline(url, source_file, song_name, sep_mode, temp_dir, progress, 
             paths = cached_song_paths(song_name, output_dir)
             migrate_legacy_layout(paths)
             if not paths.has_raw_stems():
-                raise UserError(tr("error.song_stems_missing"))
+                raise UserError("error.song_stems_missing")
             touch_last_used(paths)
             reused = True
         else:

@@ -43,6 +43,7 @@ def test_known_failure_is_readable_and_keeps_the_raw_error(run_job, capfd):
     assert error["code"] == rpc.INTERNAL_ERROR
     assert error["message"] == tr("error.download.private")
     assert error["data"]["type"] == "DownloadError"
+    assert error["data"]["messages"] == i18n.in_each_language(lambda: tr("error.download.private"))
     assert "ERROR: [youtube] a: Private video." in error["data"]["traceback"]
     assert capfd.readouterr().err.count("Traceback (most recent call last)") == 1, "logged once"
 
@@ -50,6 +51,7 @@ def test_known_failure_is_readable_and_keeps_the_raw_error(run_job, capfd):
 def test_unknown_failure_is_reported_as_before(run_job, capfd):
     error = run_job(RuntimeError("boom"))
     assert (error["code"], error["message"]) == (rpc.INTERNAL_ERROR, "RuntimeError: boom")
+    assert "messages" not in error["data"]
     assert error["data"]["type"] == "RuntimeError" and "boom" in error["data"]["traceback"]
     assert capfd.readouterr().err.count("Traceback (most recent call last)") == 1, "logged once"
 

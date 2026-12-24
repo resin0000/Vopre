@@ -8,9 +8,9 @@ use std::time::{Duration, Instant};
 
 use vopre_env::{CancelToken, DataDir, Progress};
 use vopre_protocol::{
-    GameSize, JobMode, JobProgress, JobResult, JobRunParams, LyricLanguage, LyricSettings,
-    MidiSettings, ModelCatalog, SepMode, SepStep, SongsDeleteParams, SongsDeleteResult, Source,
-    Stage,
+    GameSize, JobMode, JobProgress, JobResult, JobRunParams, Localized, LyricLanguage,
+    LyricSettings, MidiSettings, ModelCatalog, SepMode, SepStep, SongsDeleteParams,
+    SongsDeleteResult, Source, Stage,
 };
 use vopre_sidecar::RequestId;
 
@@ -94,6 +94,11 @@ pub enum JobError {
     /// The sidecar is running another job.
     Busy,
     EngineExited,
+    /// A failure the sidecar explains to the user, in every language.
+    Explained {
+        messages: Localized,
+        traceback: Option<String>,
+    },
     /// Anything else the sidecar reported, in its own words.
     Engine {
         message: String,
@@ -106,7 +111,9 @@ impl JobError {
     pub fn detail(&self) -> Option<&str> {
         match self {
             Self::Download { detail } => Some(detail),
-            Self::Engine { traceback, .. } => traceback.as_deref(),
+            Self::Explained { traceback, .. } | Self::Engine { traceback, .. } => {
+                traceback.as_deref()
+            }
             _ => None,
         }
     }
@@ -117,10 +124,19 @@ impl From<vopre_sidecar::Error> for JobError {
         match err {
             vopre_sidecar::Error::Busy => Self::Busy,
             vopre_sidecar::Error::Exited => Self::EngineExited,
-            err => Self::Engine {
-                traceback: err.traceback().map(str::to_string),
-                message: engine_message(&err),
-            },
+            err => {
+                let traceback = err.traceback().map(str::to_string);
+                match err.messages() {
+                    Some(messages) => Self::Explained {
+                        messages,
+                        traceback,
+                    },
+                    None => Self::Engine {
+                        message: engine_message(&err),
+                        traceback,
+                    },
+                }
+            }
         }
     }
 }
@@ -759,7 +775,7 @@ impl JobModel {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-    use vopre_protocol::error_code;
+    use vopre_protocol::{Language, error_code};
 
     use super::*;
     use crate::settings::{SepMethod, Tier};
@@ -1250,6 +1266,16 @@ mod tests {
         assert_eq!(JobError::from(Error::Exited), JobError::EngineExited);
         let err = JobError::from(rpc(-32000, json!({"traceback": "File x"})));
         assert_eq!(err.detail(), Some("File x"));
+        let err = JobError::from(rpc(
+            error_code::INTERNAL_ERROR,
+            json!({"traceback": "File y", "messages": {"en": "Disk full", "ja": "空き容量なし"}}),
+        ));
+        assert_eq!(err.detail(), Some("File y"));
+        let JobError::Explained { messages, .. } = err else {
+            panic!("expected an explained failure");
+        };
+        assert_eq!(messages.get(Language::En), "Disk full");
+        assert_eq!(messages.get(Language::Ja), "空き容量なし");
 
         let t0 = Instant::now();
         let mut job = model();

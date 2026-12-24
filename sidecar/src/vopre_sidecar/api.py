@@ -18,9 +18,9 @@ import time
 import traceback
 from dataclasses import fields
 
-from .i18n import LANGUAGES, set_language
+from .i18n import LANGUAGES, in_each_language, set_language
 from .rpc import INTERNAL_ERROR, MODELS_MISSING, REQUEST_CANCELLED, InvalidParams, Request, RpcError, Server
-from .user_errors import friendly_message, require_free_space
+from .user_errors import as_user_error, require_free_space
 
 PROTOCOL_VERSION = 5
 
@@ -244,12 +244,17 @@ def register(server: Server) -> None:
         except pipeline.PipelineCancelled as exc:
             raise RpcError(REQUEST_CANCELLED, "cancelled", {"after_stage": exc.stage}) from None
         except Exception as exc:
-            message = friendly_message(exc)
-            if message is None:
+            error = as_user_error(exc)
+            if error is None:
                 raise
             detail = traceback.format_exc()
             print(f"[sidecar] job.run failed:\n{detail}", file=sys.stderr, flush=True)
-            raise RpcError(INTERNAL_ERROR, message, {"type": type(exc).__name__, "traceback": detail}) from exc
+            data = {
+                "type": type(exc).__name__,
+                "traceback": detail,
+                "messages": in_each_language(lambda: str(error)),
+            }
+            raise RpcError(INTERNAL_ERROR, str(error), data) from exc
         finally:
             shutil.rmtree(temp_dir, ignore_errors=True)
 

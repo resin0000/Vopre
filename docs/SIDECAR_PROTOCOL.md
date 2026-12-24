@@ -258,7 +258,7 @@ step is cached, so the next run continues from there.
 | Code | Meaning |
 |---|---|
 | -32700 / -32600 / -32601 / -32602 | parse error / invalid request / unknown method / bad params |
-| -32603 | the request failed; `data` = `{type, traceback}` when there is one. For causes `job.run` and `songs.delete` know (download, disk space, missing stems, a file in use) `message` is text for the user in the session language, otherwise `Type: text` |
+| -32603 | the request failed; `data` = `{type, traceback}` when there is one. For causes `job.run` and `songs.delete` know (download, disk space, missing stems, a file in use) `message` is text for the user in the session language, otherwise `Type: text`. For those causes `job.run` also sends the text in every language as `data.messages` (`{"zhtw": …, "zhcn": …, "en": …, "ja": …, "ko": …}`), so a failed job follows a later language switch |
 | -32001 | `BUSY`: another exclusive job is running |
 | -32002 | `NOT_INITIALIZED` |
 | -32003 | `MODELS_MISSING`: `job.run` needs models that aren't installed; `data` = `{missing: [id]}` |

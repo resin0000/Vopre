@@ -19,10 +19,11 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use serde::Deserialize as _;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use vopre_protocol::{
-    CANCEL_METHOD, Empty, ModelsMissing, Notification, Request, Shutdown, error_code,
+    CANCEL_METHOD, Empty, Localized, ModelsMissing, Notification, Request, Shutdown, error_code,
 };
 
 #[cfg(windows)]
@@ -84,6 +85,16 @@ impl Error {
             Self::Rpc {
                 data: Some(data), ..
             } => data.get("traceback").and_then(Value::as_str),
+            _ => None,
+        }
+    }
+
+    /// The message in every language, for the failures the sidecar explains to the user.
+    pub fn messages(&self) -> Option<Localized> {
+        match self {
+            Self::Rpc {
+                data: Some(data), ..
+            } => Localized::deserialize(data.get("messages")?).ok(),
             _ => None,
         }
     }

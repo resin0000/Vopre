@@ -3,8 +3,8 @@ import errno
 import pytest
 
 from vopre_sidecar import user_errors
-from vopre_sidecar.i18n import tr
-from vopre_sidecar.user_errors import UserError, friendly_message, require_free_space
+from vopre_sidecar.i18n import LANGUAGES, in_each_language, tr
+from vopre_sidecar.user_errors import UserError, as_user_error, require_free_space
 
 
 class DownloadError(Exception):
@@ -44,14 +44,21 @@ class DownloadError(Exception):
     ],
 )
 def test_download_errors_are_translated(text, key):
-    assert friendly_message(DownloadError(text)) == tr(key)
+    assert str(as_user_error(DownloadError(text))) == tr(key)
     assert tr(key) != key
 
 
 def test_other_errors():
-    assert friendly_message(UserError("abc")) == "abc"
-    assert friendly_message(OSError(errno.ENOSPC, "No space left")) == tr("error.disk_full")
-    assert friendly_message(RuntimeError("boom")) is None
+    known = UserError("error.no_source")
+    assert as_user_error(known) is known
+    assert str(as_user_error(OSError(errno.ENOSPC, "No space left"))) == tr("error.disk_full")
+    assert as_user_error(RuntimeError("boom")) is None
+
+
+def test_text_follows_the_language():
+    texts = in_each_language(lambda: str(UserError("error.disk_low", drive="C:", free="0.5")))
+    assert len(set(texts.values())) == len(LANGUAGES)
+    assert all("C:" in text and "0.5" in text for text in texts.values())
 
 
 def test_low_disk_space_stops_before_the_job(monkeypatch, tmp_path):

@@ -13,7 +13,15 @@ MIN_FREE_BYTES = 1024**3
 
 
 class UserError(ValueError):
-    """訊息本身就是寫給使用者看的錯誤。"""
+    """寫給使用者看的錯誤。只記訊息鍵與參數，str() 才依當時的語言產生文字，所以每種語言都拿得到。"""
+
+    def __init__(self, key, **values):
+        super().__init__(key)
+        self.key = key
+        self.values = values
+
+    def __str__(self):
+        return tr(self.key, **self.values)
 
 
 # (yt-dlp 訊息裡的片段, 我們的訊息鍵)；由上往下比對
@@ -36,19 +44,19 @@ _DOWNLOAD_HINTS = (
 )
 
 
-def friendly_message(exc):
-    """看得懂的錯誤訊息；認不出來的回傳 None，照原樣回報。"""
+def as_user_error(exc):
+    """換成看得懂的 UserError；認不出來的回傳 None，照原樣回報。"""
     if isinstance(exc, UserError):
-        return str(exc)
+        return exc
     if isinstance(exc, OSError) and exc.errno == errno.ENOSPC:
-        return tr("error.disk_full")
+        return UserError("error.disk_full")
     # 用類別名稱判斷，不必為此載入 yt-dlp
     if type(exc).__name__ in ("DownloadError", "ExtractorError"):
         text = str(exc).lower()
         for needles, key in _DOWNLOAD_HINTS:
             if any(needle in text for needle in needles):
-                return tr(key)
-        return tr("error.download.other")
+                return UserError(key)
+        return UserError("error.download.other")
     return None
 
 
@@ -69,5 +77,5 @@ def require_free_space(*folders):
         except OSError:
             continue  # 查不到就讓工作照常進行
         if free < MIN_FREE_BYTES:
-            raise UserError(tr("error.disk_low", drive=os.path.splitdrive(os.path.abspath(folder))[0] or folder,
-                               free=f"{free / 1024**3:.1f}"))
+            raise UserError("error.disk_low", drive=os.path.splitdrive(os.path.abspath(folder))[0] or folder,
+                            free=f"{free / 1024**3:.1f}")

@@ -817,8 +817,8 @@ pub enum PreviewKind {
 }
 
 /// Text the sidecar writes once per language (`{"zhtw": ..., "en": ..., "ja": ...}`), so a
-/// finished job follows a later language switch.
-#[derive(Debug, Clone, Default, Deserialize)]
+/// finished or failed job follows a later language switch.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct Localized(std::collections::HashMap<Language, String>);
 
 impl Localized {
