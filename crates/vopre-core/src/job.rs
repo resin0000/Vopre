@@ -2,6 +2,9 @@
 //! becomes, and the state of the run. The job screen reads its widgets into a [`JobForm`], does
 //! the blocking work on its own threads, and reports back through the transitions here.
 
+mod saved;
+mod tempo;
+
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -20,6 +23,9 @@ use crate::job_steps::{JobSteps, PlanSpec};
 use crate::settings::{JobOptions, MAX_BPM, MAX_GPU_LIMIT_PCT, MIN_GPU_LIMIT_PCT};
 use crate::stages::MessageRotator;
 
+pub use self::saved::{InfoRequest, Saved, SavedSong};
+pub use self::tempo::{TempoChoice, TempoFactor, tempo_choices};
+
 /// Seconds a rotating message stays before the next one.
 const MESSAGE_SECONDS: u64 = 4;
 const AUDIO_EXTENSIONS: [&str; 3] = ["wav", "flac", "mp3"];
@@ -33,6 +39,16 @@ pub enum SourceKind {
 
 impl SourceKind {
     pub const ALL: [Self; 3] = [Self::File, Self::Url, Self::Song];
+}
+
+impl From<&Source> for SourceKind {
+    fn from(source: &Source) -> Self {
+        match source {
+            Source::File(_) => Self::File,
+            Source::Url(_) => Self::Url,
+            Source::Song(_) => Self::Song,
+        }
+    }
 }
 
 /// What a job uses a model for, shown in "Models for this job" and "Models this uses".
@@ -240,7 +256,7 @@ pub struct JobModel {
     pub options: JobOptions,
     pub use_gpu: bool,
     pub gpu_limit_pct: u32,
-    pub source_kind: SourceKind,
+    source_kind: SourceKind,
     pub file: Option<PathBuf>,
     pub inst_file: Option<PathBuf>,
     /// One-off output base folder chosen for this job; overrides `options.output_dir`.
@@ -252,8 +268,14 @@ pub struct JobModel {
     pub rotator: MessageRotator,
     run: Run,
     ticks: u64,
-    /// The finished song is being deleted.
-    deleting: bool,
+    /// The song being deleted.
+    deleting: Option<String>,
+    /// The song picked under "Processed songs", whether or not it is in view.
+    saved: Saved,
+    /// It was picked after the last run ended, so it shows instead of how that ended.
+    saved_first: bool,
+    /// The newest [`InfoRequest`]; answers to others don't count.
+    info_id: u64,
 }
 
 impl JobModel {
@@ -272,7 +294,10 @@ impl JobModel {
             rotator: MessageRotator::default(),
             run: Run::Idle,
             ticks: 0,
-            deleting: false,
+            deleting: None,
+            saved: Saved::None,
+            saved_first: false,
+            info_id: 0,
         }
     }
 
@@ -342,13 +367,22 @@ impl JobModel {
 
     /// The models the current options use, in download order (as `ModelCatalog::required_for`).
     pub fn job_models(&self, catalog: &ModelCatalog, form: &JobForm) -> Vec<(String, ModelRole)> {
+        self.job_models_for(self.source_kind, catalog, form)
+    }
+
+    fn job_models_for(
+        &self,
+        source: SourceKind,
+        catalog: &ModelCatalog,
+        form: &JobForm,
+    ) -> Vec<(String, ModelRole)> {
         let mut out: Vec<(String, ModelRole)> = Vec::new();
         let mut push = |id: &str, role: ModelRole| {
             if !out.iter().any(|(x, _)| x == id) {
                 out.push((id.to_string(), role));
             }
         };
-        if self.source_kind != SourceKind::Song {
+        if source != SourceKind::Song {
             for step in [SepStep::Vocals, SepStep::Karaoke] {
                 if let Some(id) = self.options.sep_model(catalog, step) {
                     push(id, ModelRole::Step(step));
@@ -408,10 +442,15 @@ impl JobModel {
         out
     }
 
-    /// Models the current options need that aren't downloaded.
-    pub fn required_missing(&self, catalog: &ModelCatalog, form: &JobForm) -> MissingModels {
+    /// Models a job with the current options and this source needs that aren't downloaded.
+    pub fn required_missing(
+        &self,
+        catalog: &ModelCatalog,
+        form: &JobForm,
+        source: &Source,
+    ) -> MissingModels {
         let ids: Vec<String> = self
-            .job_models(catalog, form)
+            .job_models_for(source.into(), catalog, form)
             .into_iter()
             .map(|(id, _)| id)
             .collect();
@@ -419,6 +458,11 @@ impl JobModel {
     }
 
     // -- source -------------------------------------------------------------------------
+
+    /// Changed with [`Self::set_source_kind`] and by dropping a file.
+    pub fn source_kind(&self) -> SourceKind {
+        self.source_kind
+    }
 
     /// Use `path` as the song, if it is audio we can read.
     pub fn pick_file(&mut self, path: PathBuf) -> Result<(), SourceError> {
@@ -431,7 +475,7 @@ impl JobModel {
 
     /// Whether dropped files are taken: not while a job runs or a song is being deleted.
     pub fn takes_files(&self) -> bool {
-        !self.is_busy() && !self.deleting
+        self.is_free()
     }
 
     /// Files were dropped on the screen: use the first that is audio we can read as the song,
@@ -508,11 +552,19 @@ impl JobModel {
         catalog: &ModelCatalog,
         library_busy: bool,
     ) -> Option<StartBlocker> {
+        self.start_blocker_for(self.source_kind, catalog, library_busy)
+    }
+
+    fn start_blocker_for(
+        &self,
+        source: SourceKind,
+        catalog: &ModelCatalog,
+        library_busy: bool,
+    ) -> Option<StartBlocker> {
         if library_busy {
             return Some(StartBlocker::LibraryBusy);
         }
-        let sep_unset =
-            self.source_kind != SourceKind::Song && self.options.sep_request(catalog).is_none();
+        let sep_unset = source != SourceKind::Song && self.options.sep_request(catalog).is_none();
         let derev_unset = self.mode == JobMode::Separate
             && self.options.effective_main_midi()
             && self.options.dereverb_request(catalog).is_none();
@@ -525,16 +577,19 @@ impl JobModel {
         catalog: &ModelCatalog,
         form: &JobForm,
     ) -> Result<JobRunParams, SourceError> {
-        let source = self.source(form)?;
+        let mut params = self.params_for(catalog, form, self.source(form)?);
         // Redoing MIDI doesn't use the official instrumental, whatever its box holds.
-        let (inst_file, inst_url, output_dir) = match &source {
-            Source::Url(_) | Source::File(_) => (
-                self.inst_file.clone(),
-                self.inst_link(form)?,
-                self.effective_output_dir(),
-            ),
-            Source::Song(_) => (None, None, None),
-        };
+        if !matches!(params.source, Source::Song(_)) {
+            params.inst_file = self.inst_file.clone();
+            params.inst_url = self.inst_link(form)?;
+            params.output_dir = self.effective_output_dir();
+        }
+        Ok(params)
+    }
+
+    /// The parameters for `source`, without what only a new song takes: the official
+    /// instrumental and the output folder.
+    fn params_for(&self, catalog: &ModelCatalog, form: &JobForm, source: Source) -> JobRunParams {
         let o = &self.options;
         // Start is blocked while a Custom step has no model, except when redoing MIDI,
         // which doesn't separate at all.
@@ -549,7 +604,7 @@ impl JobModel {
             include_romanization: o.lyric_romanization,
             reference_lyrics: form.lyrics.clone(),
         });
-        Ok(JobRunParams {
+        JobRunParams {
             mode: self.mode,
             // Matching cached stems are always reused (the sidecar checks source and models).
             reuse_stem_cache: true,
@@ -569,22 +624,23 @@ impl JobModel {
             mmo_format: o.mmo_format,
             use_gpu: self.use_gpu,
             gpu_limit_pct: self.gpu_limit_pct,
-            inst_file,
-            inst_url,
-            output_dir,
+            inst_file: None,
+            inst_url: None,
+            output_dir: None,
             lyric,
             midi: MidiSettings {
                 game_model_size: o.game().into(),
                 auto_backing_voices: o.auto_harmony,
                 backing_voices: o.harmony_voices,
                 manual_bpm: o.bpm,
+                remember_bpm: false,
                 quantize_strength: o.quantize,
                 quantize_mode: o.quantize_mode,
                 quantize_grid: o.quantize_grid,
                 export_formats: o.export_formats(),
             },
             source,
-        })
+        }
     }
 
     // -- running ------------------------------------------------------------------------
@@ -597,8 +653,14 @@ impl JobModel {
         matches!(self.run, Run::Downloading { .. } | Run::Running { .. })
     }
 
+    /// No job and no deletion is running. Else the source and the song list are off.
+    pub fn is_free(&self) -> bool {
+        !self.is_busy() && !self.is_deleting()
+    }
+
     /// The job's missing models are being downloaded; the token stops it.
     pub fn begin_download(&mut self, ids: Vec<String>) -> CancelToken {
+        self.forget_saved();
         let cancel = CancelToken::new();
         self.run = Run::Downloading {
             ids,
@@ -645,6 +707,7 @@ impl JobModel {
 
     /// The sidecar accepted the job as request `id`.
     pub fn begin_run(&mut self, id: RequestId, params: &JobRunParams, now: Instant) {
+        self.forget_saved();
         self.run = Run::Running {
             id,
             stage: None,
@@ -665,6 +728,7 @@ impl JobModel {
 
     /// The job could not even be sent.
     pub fn request_failed(&mut self, err: &vopre_sidecar::Error) {
+        self.forget_saved();
         self.run = Run::Failed(JobError::Engine {
             message: engine_message(err),
             traceback: None,
@@ -784,40 +848,53 @@ impl JobModel {
         running
     }
 
-    // -- deleting the finished song -----------------------------------------------------
+    // -- deleting the song in view ------------------------------------------------------
 
     pub fn is_deleting(&self) -> bool {
-        self.deleting
+        self.deleting.is_some()
     }
 
-    /// The finished song, as `songs.delete` wants it; `None` when there is nothing to delete.
+    /// The song in view, saved or finished, as `songs.delete` wants it; `None` when there is none,
+    /// the sidecar would refuse it, or a song is being deleted already.
     pub fn song_to_delete(&self) -> Option<SongsDeleteParams> {
-        match &self.run {
-            Run::Done { result, .. } if !self.deleting => Some(SongsDeleteParams {
-                name: result.song.clone(),
-                dir: result.song_dir.clone(),
-            }),
-            _ => None,
+        if self.is_deleting() {
+            return None;
         }
+        let (name, dir) = match (self.saved_in_view(), &self.run) {
+            (Saved::Ready(song), _) if song.can_delete => (&song.name, &song.dir),
+            (Saved::None, Run::Done { result, .. }) => (&result.song, &result.song_dir),
+            _ => return None,
+        };
+        Some(SongsDeleteParams {
+            name: name.clone(),
+            dir: dir.clone(),
+        })
     }
 
-    /// Returns whether the deletion may go ahead: no job and no other deletion is running.
-    pub fn begin_delete(&mut self) -> bool {
-        let start = !self.deleting && !self.is_busy();
-        self.deleting |= start;
+    /// Returns whether the deletion of the song `name` may go ahead: no job and no other deletion
+    /// is running. The caller then closes the player before it sends `songs.delete`.
+    pub fn begin_delete(&mut self, name: &str) -> bool {
+        let start = self.is_free();
+        if start {
+            self.deleting = Some(name.to_string());
+            self.drop_info_request();
+        }
         start
     }
 
     /// The sidecar answered. Returns how many files it kept because Vopre didn't make them, or
-    /// why it deleted nothing (its own words); the result stays on screen then.
+    /// why it deleted nothing (its own words); all stays on screen then. Either way the caller
+    /// reads the song list again.
     pub fn finish_delete(
         &mut self,
         result: Result<SongsDeleteResult, vopre_sidecar::Error>,
     ) -> Result<usize, String> {
-        self.deleting = false;
+        let name = self.deleting.take();
         match result {
             Ok(SongsDeleteResult { kept }) => {
-                self.run = Run::Idle;
+                if let Some(name) = name {
+                    self.song_deleted(&name);
+                }
                 Ok(kept.len())
             }
             Err(vopre_sidecar::Error::Rpc { message, .. }) => Err(message),
@@ -834,7 +911,7 @@ mod tests {
     use super::*;
     use crate::settings::{SepMethod, Tier};
 
-    fn catalog() -> ModelCatalog {
+    pub(super) fn catalog() -> ModelCatalog {
         serde_json::from_value(json!({
             "sep_modes": {
                 "fast": ["kim.onnx", "kara2.onnx"],
@@ -850,18 +927,18 @@ mod tests {
         .unwrap()
     }
 
-    fn model() -> JobModel {
+    pub(super) fn model() -> JobModel {
         JobModel::new(JobOptions::default(), true, 80)
     }
 
-    fn with_midi(mut job: JobModel) -> JobModel {
+    pub(super) fn with_midi(mut job: JobModel) -> JobModel {
         job.options.midi_enabled = true;
         job.options.run_main_midi = true;
         job.options.run_backing_midi = true;
         job
     }
 
-    fn url_form() -> JobForm {
+    pub(super) fn url_form() -> JobForm {
         JobForm {
             url: "  https://youtu.be/abc ".into(),
             ..JobForm::default()
@@ -876,7 +953,7 @@ mod tests {
         })
     }
 
-    fn rpc(code: i64, data: serde_json::Value) -> vopre_sidecar::Error {
+    pub(super) fn rpc(code: i64, data: serde_json::Value) -> vopre_sidecar::Error {
         vopre_sidecar::Error::Rpc {
             code,
             message: "boom".into(),
@@ -891,7 +968,7 @@ mod tests {
         .unwrap()
     }
 
-    fn result() -> JobResult {
+    pub(super) fn result() -> JobResult {
         serde_json::from_value(json!({
             "song": "Demo", "song_dir": "songs/Demo", "reused_stems": false,
             "summary_md": {}, "key": {}, "stems": {}, "midi": {}
@@ -899,8 +976,13 @@ mod tests {
         .unwrap()
     }
 
-    fn running(job: &mut JobModel, now: Instant) {
-        let params = job.checked_params(&catalog(), &url_form()).unwrap();
+    pub(super) fn running(job: &mut JobModel, now: Instant) {
+        // Whichever of the two sources is chosen.
+        let form = JobForm {
+            song: Some("Demo".into()),
+            ..url_form()
+        };
+        let params = job.checked_params(&catalog(), &form).unwrap();
         job.begin_run(RequestId(7), &params, now);
     }
 
@@ -1028,7 +1110,7 @@ mod tests {
         running(&mut job, Instant::now());
         assert!(ignores(&mut job));
         job.finish_run(Ok(result()), false, Instant::now());
-        assert!(job.begin_delete());
+        assert!(job.begin_delete("Demo"));
         assert!(ignores(&mut job));
         job.finish_delete(Ok(SongsDeleteResult { kept: Vec::new() }))
             .unwrap();
@@ -1181,7 +1263,7 @@ mod tests {
 
         job.missing = HashSet::from(["mbr.ckpt".to_string(), "unrelated".to_string()]);
         job.known_sizes = BTreeMap::from([("mbr.ckpt".to_string(), 100)]);
-        let missing = job.required_missing(&catalog, &form);
+        let missing = job.required_missing(&catalog, &form, &Source::Song("Demo".into()));
         assert_eq!(missing.ids, ["mbr.ckpt"]);
         assert_eq!((missing.bytes, missing.unknown), (100, 0));
     }
@@ -1333,7 +1415,7 @@ mod tests {
         running(&mut job, t0);
         job.finish_run(Ok(result()), false, t0);
         assert_eq!(job.unfinished(), None);
-        assert!(job.begin_delete());
+        assert!(job.begin_delete("Demo"));
         assert_eq!(job.unfinished(), None, "deleting the song");
 
         running(&mut job, t0);
@@ -1373,16 +1455,16 @@ mod tests {
         assert!(job.song_to_delete().is_none());
         running(&mut job, t0);
         assert!(job.song_to_delete().is_none());
-        assert!(!job.begin_delete(), "not while a job runs");
+        assert!(!job.begin_delete("Demo"), "not while a job runs");
         assert!(!job.is_deleting());
         job.finish_run(Ok(result()), false, t0);
 
         let song = job.song_to_delete().unwrap();
         assert_eq!(song.name, "Demo");
         assert_eq!(song.dir, Path::new("songs/Demo"));
-        assert!(job.begin_delete());
+        assert!(job.begin_delete(&song.name));
         assert!(job.is_deleting());
-        assert!(!job.begin_delete(), "only once");
+        assert!(!job.begin_delete("Another"), "only once");
         assert!(job.song_to_delete().is_none());
 
         // Refused: the sidecar's words without the error code, and the result stays.
@@ -1393,7 +1475,7 @@ mod tests {
         assert!(!job.is_deleting());
         assert!(matches!(job.run(), Run::Done { .. }));
 
-        assert!(job.begin_delete());
+        assert!(job.begin_delete("Demo"));
         let kept = SongsDeleteResult {
             kept: vec!["take 1.wav".into(), "notes.txt".into()],
         };

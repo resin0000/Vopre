@@ -1,9 +1,9 @@
-//! The right side: what the run is doing, or how it ended. `running` and `done` have the two
-//! larger ones.
+//! The right side: what the run is doing, how it ended, or a song processed earlier. `running`,
+//! `done` and `saved_song` have the larger ones.
 
 use nsh_base::theme;
 use nsh_core::prelude::*;
-use vopre_core::job::Run;
+use vopre_core::job::{Run, Saved};
 use vopre_core::{engine, units};
 use vopre_protocol::JobMode;
 
@@ -43,13 +43,18 @@ impl Phase {
 
 impl Screen {
     pub(super) fn status(self) -> View {
-        let content = dynamic(move || match self.phase.get() {
-            Phase::Idle => self.idle(),
-            Phase::Downloading => self.downloading(),
-            Phase::Running => self.running(),
-            Phase::Done => self.done(),
-            Phase::Cancelled => self.cancelled(),
-            Phase::Failed => self.failed(),
+        // A memo, so that reading the same song again leaves its page alone.
+        let saved = computed(move || self.read_run(|model| model.saved_in_view().clone()));
+        let content = dynamic(move || match saved.get() {
+            Saved::None => match self.phase.get() {
+                Phase::Idle => self.idle(),
+                Phase::Downloading => self.downloading(),
+                Phase::Running => self.running(),
+                Phase::Done => self.done(),
+                Phase::Cancelled => self.cancelled(),
+                Phase::Failed => self.failed(),
+            },
+            saved => self.saved_song(saved),
         });
         view().flex_1().min_w_0().bg(work_area_color()).child(
             scroll().flex_1().min_h_0().child(

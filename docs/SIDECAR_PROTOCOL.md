@@ -40,6 +40,7 @@ at a time: a second call gets `BUSY` right away rather than waiting in a hidden 
 | `set_language` | ✓ | | `{language}` | `null` |
 | `models.catalog` | | | – | every model file and where it comes from, see [Models](#models) |
 | `songs.list` | | | – | `{songs: [{name, dir}]}` |
+| `songs.info` | | | `{name}` (from `songs.list`) | `{dir, bpm, can_delete, preview}`, see below |
 | `songs.delete` | | ✓ | `{name, dir}` (a job result's `song` and `song_dir`) | `{kept: [file name]}`, see below |
 | `job.run` | | ✓ | see below | see below |
 | `shutdown` | ✓ | | – | `null` |
@@ -79,7 +80,7 @@ finished job follows a later language switch. UI text belongs to the app.
  "mmo_backing_gain_db": 0.0,
  "mmo_format": "wav",
  "midi": {"game_model_size": "small", "auto_backing_voices": true, "backing_voices": 2,
-          "manual_bpm": 0, "quantize_strength": 0.5, "quantize_mode": "smart", "quantize_grid_div": 4,
+          "manual_bpm": 0, "remember_bpm": false, "quantize_strength": 0.5, "quantize_mode": "smart", "quantize_grid_div": 4,
           "export_formats": ["dawproject", "rpp", "musicxml"]}}
 ```
 
@@ -98,6 +99,13 @@ run. `lyric` optionally enables `08_Lyrics.txt` export (and lyric alignment to n
 for the same lead-in as the stems, and as long as they are. It goes into the `.rpp`, not the
 `.dawproject`. A video already in the song folder is remade whenever the lead-in changes. A video
 failure is reported in `summary_md` and doesn't fail the job.
+
+The tempo of a `separate` job is the first of: `manual_bpm` when it is 20 or more, the song's corrected
+tempo, the detected one, 120. The corrected tempo is `"bpm"` in the `.vopre.json` of the song's folder
+(20 to 400, anything else is ignored). `remember_bpm` (default `false`) saves `manual_bpm` there once the
+job has written everything; a cancelled or failed job leaves it as it was. Choosing the detected tempo
+removes the corrected one instead. The corrected tempo is kept when the cache is cleared, goes along
+when the song is written to another folder, and applies to any later job for the same source.
 
 `quantize_strength` 0 turns quantizing off (0.8 at most). `quantize_mode` is `smart` (re-notate each
 phrase as readable note values; strength sets how simple) or `soft` (pull note starts part of the
@@ -140,9 +148,23 @@ Audio never travels over the protocol, only paths in the data folder.
 the output files; `lead_in_sec` is the silence before a file starts on it (the original has no
 lead-in of its own). Songs cached before the original was kept have no `original` entry.
 
+`songs.info` describes a processed song from the files that are in its folder now, without running
+anything. A name that isn't in `songs.list` is `INVALID_PARAMS`.
+
+```json
+{"dir": "…", "bpm": "140", "can_delete": true,
+ "preview": [{"kind": "original", "path": "…", "lead_in_sec": 0.71}]}
+```
+
+`bpm` is the tempo in the newest MIDI file, `""` without one that can be read. `can_delete` says whether
+`songs.delete` would accept the song (songs from old versions have no `.vopre.json` until a job writes
+one). `preview` is as in a job result. With stems and an MMO file in the folder it lists the stems first,
+then the newest MMO file; it is empty when none of them is left.
+
 `songs.delete` removes the files Vopre writes for a song and its cache. Files it didn't write stay,
-along with the folder, and are returned in `kept`. It fails without deleting anything when `dir`
-has no `.vopre.json` of this song, or when another program holds one of the output files open.
+along with the folder, and are returned in `kept`; the song's corrected tempo is forgotten. It fails
+without deleting anything when `dir` has no `.vopre.json` of this song, or when another program holds
+one of the output files open.
 
 Before any work, `job.run` checks that the models it needs are in the models folder: the
 `sep_mode` pair or the two `custom_sep` ids (not for `{"song": …}`, which reuses cached stems),

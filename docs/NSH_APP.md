@@ -31,6 +31,10 @@ Between screens:
   the player's signals: take its view away first (set the signal holding it to `None`), then close.
 - **Job → ModelPicker**: made inside the content of a `ui::dialog` that the job screen owns; the
   example is in `models/picker.rs`. It reports `Chosen` or `Cancelled` and the job closes the dialog.
+- **The job's right side** shows the run or a song processed earlier, as `JobModel::saved_in_view`
+  says. Call `on_run_changed` after a transition of the model: the player follows the song in view.
+  Start and the tempo buttons (`job/tempo_redo.rs`) both go through `run_with_models`, which
+  downloads missing models first.
 - **`Activity`** (`Copy`): the job screen sets `job_busy`, the library sets `library_busy`. Whoever
   installs or deletes a model calls `models_changed()`; the others follow `models_revision()`.
 - **Engine**: an `Arc<Engine>` in the props. Await its requests in a `work::spawn_in` task; run what

@@ -12,9 +12,9 @@ from .musicxml_export import export_musicxml
 from .reaper_export import export_reaper_rpp
 
 
-def resolve_midi_tempo(detected_bpm, manual_bpm=0):
+def resolve_midi_tempo(detected_bpm, manual_bpm=0, corrected_bpm=None):
     """
-    手動輸入的 BPM（>= 20）優先，否則用偵測值。回傳 (BPM, 來源的訊息鍵)。
+    手動輸入的 BPM（>= 20）優先，再來是使用者為這首歌改過的速度，最後才用偵測值。回傳 (BPM, 來源的訊息鍵)。
     偵測值取最接近的整數（149.92 → 150）：歌曲幾乎都以整數 BPM 製作，小數多半是偵測誤差。
     """
     try:
@@ -23,6 +23,8 @@ def resolve_midi_tempo(detected_bpm, manual_bpm=0):
         manual = 0.0
     if manual >= 20.0:
         return round(manual, 2), "bpm.source.manual"
+    if corrected_bpm:
+        return round(float(corrected_bpm), 2), "bpm.source.corrected"
     if detected_bpm and float(detected_bpm) > 0:
         return float(max(1, round(float(detected_bpm)))), "bpm.source.detected"
     return 120.0, "bpm.source.default"

@@ -15,16 +15,19 @@ r"""
 
 舊版把快取放在輸出資料夾的 .cache\ 裡；碰到時會搬進資料夾的快取（migrate_output_cache）。
 
-輸出資料夾裡另有一個小標記檔 .vopre.json（來源識別）。清除快取後它還在，用來：
+輸出資料夾裡另有一個小標記檔 .vopre.json（來源識別，以及使用者改過的速度 bpm）。清除快取後它還在，用來：
 - 認出根目錄的分軌是補過空白的成品，不能當原始分軌（否則重做 MIDI 會再補一次空白）
 - 認出這個資料夾屬於哪首歌，不同來源的同名歌不會覆蓋它
+- 記住使用者為這首歌選的兩倍／一半速度，之後重做都沿用（沒有 bpm 就是用偵測值）
 
 流水編號：同一個歌名但來源不同（例如兩個都叫 audio.mp3 的不同檔案），
 第二個會存成「歌名_2」、第三個「歌名_3」……，靠 meta.json 裡的 source_id 分辨。
 """
 import json
+import math
 import os
 import shutil
+import sys
 from dataclasses import dataclass
 
 import soundfile as sf
@@ -35,6 +38,7 @@ STEM_FILENAMES = ("01_Instrumental.wav", "02_Main_Vocal.wav", "03_Backing_Vocal.
 SONG_MARKER = ".vopre.json"
 LAST_USED = ".last_used"  # 每次工作用到這首歌就更新時間；App 自動清理快取時依此刪最久沒用的
 MMO_FORMATS = ("wav", "flac", "mp3")
+_CORRECTED_BPM_RANGE = (20.0, 400.0)  # 標記檔裡超出範圍的速度不採用
 _STEM_BASES = ("01_Instrumental", "02_Main_Vocal", "03_Backing_Vocal")
 
 
@@ -243,26 +247,68 @@ def touch_last_used(paths):
 
 
 def remember_output_dir(paths, meta):
-    """記下這首歌輸出到哪裡，之後「只重做 MIDI」會輸出回同一個地方；也在輸出資料夾留下標記檔。"""
+    """
+    記下這首歌輸出到哪裡，之後「只重做 MIDI」會輸出回同一個地方；也在輸出資料夾留下標記檔。
+    換了輸出資料夾時，改過的速度以上次的資料夾為準（上次沒有改過，新資料夾也不留舊的）。
+    """
+    source_id, last_dir = meta.get("source_id"), meta.get("output_dir")
     meta["output_dir"] = os.path.dirname(os.path.abspath(paths.song_dir))
-    mark_song_dir(paths, meta.get("source_id"))
+    if last_dir and os.path.normcase(os.path.abspath(last_dir)) != os.path.normcase(meta["output_dir"]):
+        last = SongPaths(paths.song_name, base_dir=last_dir)
+        if _marker_is_from(load_marker(last), source_id):
+            _write_marker(paths, source_id, corrected_bpm(last, source_id))
+            return
+    mark_song_dir(paths, source_id)
 
 
 def mark_song_dir(paths, source_id):
-    """在輸出資料夾寫下標記檔（見模組說明）。寫不進去不影響輸出。"""
+    """在輸出資料夾寫下標記檔（見模組說明）；同一個來源改過的速度會留著。寫不進去不影響輸出。"""
+    _write_marker(paths, source_id, corrected_bpm(paths, source_id))
+
+
+def set_corrected_bpm(paths, source_id, bpm):
+    """記住使用者為這首歌選的速度；None = 不記，回到偵測值。寫不進去不影響輸出。"""
+    _write_marker(paths, source_id, _valid_bpm(bpm))
+
+
+def corrected_bpm(paths, source_id):
+    """使用者為這首歌選過的速度；沒有、數值不合理、或標記檔是別首歌的，都回傳 None。"""
+    marker = load_marker(paths)
+    return _valid_bpm(marker.get("bpm")) if _marker_is_from(marker, source_id) else None
+
+
+def _marker_is_from(marker, source_id):
+    """標記檔是不是這個來源的。沒有來源紀錄的舊歌之後才補上來源，也算同一首。"""
+    return marker is not None and "source_id" in marker and marker["source_id"] in (None, source_id)
+
+
+def _valid_bpm(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return None
+    low, high = _CORRECTED_BPM_RANGE
+    return float(value) if low <= value <= high else None
+
+
+def _write_marker(paths, source_id, bpm):
+    marker = {"source_id": source_id}
+    if bpm is not None:
+        marker["bpm"] = bpm
+    if load_marker(paths) == marker:
+        return
     try:
         os.makedirs(paths.song_dir, exist_ok=True)
         with open(paths.marker_path, "w", encoding="utf-8") as f:
-            json.dump({"source_id": source_id}, f, ensure_ascii=False)
-    except OSError:
-        pass
+            json.dump(marker, f, ensure_ascii=False)
+    except OSError as exc:
+        print(f"[sidecar] could not write {paths.marker_path}: {exc}", file=sys.stderr, flush=True)
 
 
 def load_marker(paths):
-    """標記檔內容；沒有標記檔時回傳 None。"""
+    """標記檔內容；沒有標記檔時回傳 None，讀不懂時是空的 dict。"""
     if not os.path.exists(paths.marker_path):
         return None
-    return _read_json(paths.marker_path)
+    marker = _read_json(paths.marker_path)
+    return marker if isinstance(marker, dict) else {}
 
 
 def _output_dir_free_for(paths, source_id):

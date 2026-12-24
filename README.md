@@ -63,7 +63,7 @@ Getting the instrumental, backing-vocal stems and MIDI of a song used to look li
 
 ### 🔁 Gets easier the more you use it
 
-- **Come back to any song**: change MIDI settings, export another format, or make an MMO track from a song you already separated, without separating it again; just choose **Processed song** as the source.
+- **Come back to any song**: listen to its tracks, change MIDI settings, export another format, or make an MMO track from a song you already separated, without separating it again; just choose **Processed song** as the source.
 - **Remembers how you work**: save your favourite settings as presets, and your last options are kept automatically.
 - **Looks after itself**: the cache cleans itself up and updates take one click, so there's no disk space to babysit and no new versions to hunt down.
 
@@ -86,14 +86,14 @@ Getting the instrumental, backing-vocal stems and MIDI of a song used to look li
 - **Three input sources**:
   - Local audio file (`WAV`, `FLAC`, `MP3`)
   - YouTube link (downloads audio and processes automatically)
-  - Processed song (reuses cached stems and regenerates MIDI/exports only)
+  - Processed song (plays its tracks right away; reuses cached stems and regenerates MIDI/exports only)
 - **Optional official instrumental**: provide a local file or YouTube link for the official instrumental to run phase-cancellation subtraction (time alignment + least-squares level matching), clean up remaining bleed with AI, and keep the original high-quality instrumental as output.
 - **On-demand AI Models Library & manual mode**:
   - First-run setup downloads only the separation models for your chosen tier; MIDI, de-reverb, beat, and lyrics models download automatically when first needed.
   - Open **Models** from the top right to search, filter by step or installed status, sort by any column (Name, Arch, Stems, Vocals SDR, Size, Status), and delete models cleanly (including unpacked folders).
   - Switch between **Automatic** tiers (**Efficient / Balanced / Quality**) and **Manual** per-step model selection (vocals/instrumental, lead/backing, optional MIDI-only de-reverb **Off / Light / Heavy**), with save/rename/delete preset support.
 - **BPM, Vocal MIDI & quantization**:
-  - **BPM**: auto-detected (rounded to the nearest integer) or manually entered (decimals supported).
+  - **BPM**: auto-detected (rounded to the nearest integer) or manually entered (decimals supported). If it came out at half or double the real tempo, redo the song at **×2** or **÷2**; Vopre remembers the corrected tempo for that song.
   - Lead vocal transcription via [GAME](https://github.com/openvpi/GAME) (`Small / Medium / Large`).
   - Backing vocal transcription (experimental) via [Dettato](https://github.com/kobimusic/dettato) with Basic Pitch gap fill-in and ranked credibility filtering (`VOPRE_BACKING_ENGINE=basic_pitch` falls back to Basic Pitch only), auto 1–4 voice estimation (or manual 0–4), and beam-search multi-voice splitting.
   - Key & modulation tracking, plus timing quantization (`Smart` / `Soft` / `Off`, `1/16` / `1/32` / `1/64` grid; **off by default**, `0.3` recommended when enabled; bypassed on lead vocal while lyric alignment is active).
@@ -139,7 +139,7 @@ The interface is simple on purpose; behind it is a fair amount of design aimed a
 ### 🎵 Song cache identity
 - **By source, not by title**: each song is identified by a source ID. Different songs with the same title become "Title_2", "Title_3"… and never overwrite each other.
 - **Cache separate from output**: the cache always lives in `cache/songs/` inside the data folder and is shared wherever you export, so changing the output folder, redoing only the MIDI or making an MMO track all reuse it.
-- **A marker in every output folder**: a tiny `.vopre.json` stays in each output folder. Even after the cache is cleared, Vopre knows the stems there are finished files that already have their lead-in, so redoing the MIDI never pads them twice, and folders Vopre didn't create are never overwritten.
+- **A marker in every output folder**: a tiny `.vopre.json` stays in each output folder. Even after the cache is cleared, Vopre knows the stems there are finished files that already have their lead-in, so redoing the MIDI never pads them twice, and folders Vopre didn't create are never overwritten. It also holds the tempo you corrected with ×2 or ÷2, which survives clearing the cache and is forgotten when you delete the song.
 - **Lossless and compact**: cached stems are 24-bit FLAC, about half the size of WAV; caches in older layouts are moved to the new location when they are next used.
 
 ### ⏱️ One timeline for every output

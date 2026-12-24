@@ -50,7 +50,7 @@ impl Screen {
 
     /// The source is a processed song. Tracked.
     fn source_is_song(self) -> bool {
-        self.read(|model| model.source_kind == SourceKind::Song)
+        self.read(|model| model.source_kind() == SourceKind::Song)
     }
 
     /// Redoing MIDI still runs the de-reverb and transcription models chosen by hand. Tracked.

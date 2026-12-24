@@ -1,5 +1,7 @@
 //! The finished job: facts, the song's folder, the player and the summary.
 
+use std::path::PathBuf;
+
 use nsh_base::{TextViewPart, TextViewParts, text_view, theme};
 use nsh_core::prelude::*;
 use vopre_core::job::Run;
@@ -47,44 +49,58 @@ impl Screen {
                     )
                     .child(heading(result.song.clone())),
             )
-            .children(has_facts.then(|| facts(&result)))
-            .child(
-                row()
-                    .flex_wrap()
-                    .justify_between()
-                    .child(
-                        button(|| t!("job.done.open_folder"))
-                            .primary()
-                            .icon(Icon::FolderOpen)
-                            .on_press(move || open::path(&dir)),
-                    )
-                    .child(
-                        button(|| t!("job.delete.button"))
-                            .danger_outline()
-                            .icon(Icon::Trash)
-                            .loading(move || self.read_run(|model| model.is_deleting()))
-                            .on_press(move || self.confirm_delete_song()),
-                    ),
-            )
-            .child(dynamic(move || {
-                self.player.get().map(|player| player.view())
+            .children(has_facts.then(|| {
+                col().gap_3().child(facts(&result)).child(self.tempo_redo(
+                    &result.song,
+                    &result.song_dir,
+                    &result.bpm,
+                ))
             }))
+            .child(self.song_actions(dir, true))
+            .child(self.player_card())
             .child(
                 col()
                     .child(card_title(|| t!("job.done.summary")))
                     .child(card().p_4().child(summary(result))),
             )
     }
+
+    /// Open the song's folder `dir`, and delete the song where the engine would do that.
+    pub(super) fn song_actions(self, dir: PathBuf, can_delete: bool) -> View {
+        row()
+            .flex_wrap()
+            .justify_between()
+            .child(
+                button(|| t!("job.done.open_folder"))
+                    .primary()
+                    .icon(Icon::FolderOpen)
+                    .on_press(move || open::path(&dir)),
+            )
+            .children(can_delete.then(|| {
+                button(|| t!("job.delete.button"))
+                    .danger_outline()
+                    .icon(Icon::Trash)
+                    .loading(move || self.read_run(|model| model.is_deleting()))
+                    .on_press(move || self.confirm_delete_song())
+            }))
+    }
+
+    /// The player of the song in view, if it has one.
+    pub(super) fn player_card(self) -> impl IntoElement {
+        dynamic(move || self.player.get().map(|player| player.view()))
+    }
+}
+
+/// A fact about the song, under its name.
+pub(super) fn fact(name: fn() -> String, value: Text) -> View {
+    col()
+        .gap(px(2.0))
+        .min_w(rem(7.0))
+        .child(muted(name))
+        .child(value.text_lg().font_weight(FontWeight::SEMIBOLD))
 }
 
 fn facts(result: &JobResult) -> View {
-    let fact = |name: fn() -> String, value: Text| {
-        col()
-            .gap(px(2.0))
-            .min_w(rem(7.0))
-            .child(muted(name))
-            .child(value.text_lg().font_weight(FontWeight::SEMIBOLD))
-    };
     let (key, voices) = (result.key.clone(), result.backing_voices);
     row()
         .items_start()

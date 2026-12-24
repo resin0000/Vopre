@@ -1079,6 +1079,25 @@ job:
       zh-CN: "刷新"
       ja: "更新"
       ko: "새로 고침"
+  saved:
+    loading:
+      en: "Loading the song…"
+      zh-TW: "正在載入歌曲…"
+      zh-CN: "正在加载歌曲…"
+      ja: "曲を読み込んでいます…"
+      ko: "곡 불러오는 중…"
+    no_audio:
+      en: "There are no audio files left to play in this song's folder."
+      zh-TW: "這首歌的資料夾裡已經沒有可以播放的音檔。"
+      zh-CN: "这首歌的文件夹里已经没有可以播放的音频文件。"
+      ja: "この曲のフォルダーに、再生できる音声ファイルは残っていません。"
+      ko: "이 곡의 폴더에 재생할 수 있는 오디오 파일이 남아 있지 않습니다."
+    failed:
+      en: "Couldn't load this song: %{error}"
+      zh-TW: "無法載入這首歌：%{error}"
+      zh-CN: "无法加载这首歌：%{error}"
+      ja: "この曲を読み込めませんでした：%{error}"
+      ko: "이 곡을 불러오지 못했습니다: %{error}"
   sep:
     title:
       en: "Separation and transcription"
@@ -1825,11 +1844,11 @@ job:
       ja: "0 = 自動"
       ko: "0 = 자동 감지"
     tooltip:
-      en: "The tempo of the project files (DAWproject / REAPER) and the MIDI. 0 detects it while making MIDI; without MIDI, 0 uses a tempo detected earlier for this song, or 120."
-      zh-TW: "專案檔（DAWproject／REAPER）與 MIDI 使用的速度。0 = 轉 MIDI 時自動偵測；沒有轉 MIDI 時，0 會沿用這首歌之前偵測過的速度，沒有則用 120。"
-      zh-CN: "工程文件（DAWproject／REAPER）与 MIDI 使用的速度。0 = 转 MIDI 时自动检测；没有转 MIDI 时，0 会沿用这首歌之前检测过的速度，没有则用 120。"
-      ja: "プロジェクトファイル（DAWproject／REAPER）と MIDI のテンポです。0 は MIDI 変換時に自動検出します。MIDI を作らない場合、0 はこの曲で以前検出したテンポ、なければ 120 を使います。"
-      ko: "프로젝트 파일(DAWproject／REAPER)과 MIDI에 쓰는 템포입니다. 0은 MIDI 변환 시 자동 감지하며, MIDI를 만들지 않을 때는 이 곡에서 이전에 감지한 템포, 없으면 120을 씁니다."
+      en: "The tempo of the project files (DAWproject / REAPER) and the MIDI. 0 uses the tempo you corrected with ×2 or ÷2 for this song. Without one, it is detected while making MIDI; without MIDI, a tempo detected earlier for this song is used, or 120."
+      zh-TW: "專案檔（DAWproject／REAPER）與 MIDI 使用的速度。0 = 使用你為這首歌以 ×2 或 ÷2 修正過的速度；沒有修正過時，轉 MIDI 會自動偵測，不轉 MIDI 則沿用這首歌之前偵測過的速度，沒有則用 120。"
+      zh-CN: "工程文件（DAWproject／REAPER）与 MIDI 使用的速度。0 = 使用你为这首歌以 ×2 或 ÷2 修正过的速度；没有修正过时，转 MIDI 会自动检测，不转 MIDI 则沿用这首歌之前检测过的速度，没有则用 120。"
+      ja: "プロジェクトファイル（DAWproject／REAPER）と MIDI のテンポです。0 は、この曲で ×2 か ÷2 を使って修正したテンポを使います。修正していなければ MIDI 変換時に自動検出し、MIDI を作らない場合は以前検出したテンポ、なければ 120 を使います。"
+      ko: "프로젝트 파일(DAWproject／REAPER)과 MIDI에 쓰는 템포입니다. 0은 이 곡에서 ×2 또는 ÷2로 수정한 템포를 씁니다. 수정한 적이 없으면 MIDI 변환 시 자동 감지하고, MIDI를 만들지 않을 때는 이전에 감지한 템포, 없으면 120을 씁니다."
   quantize:
     label:
       en: "Quantize"
@@ -2278,6 +2297,61 @@ job:
       zh-CN: "摘要"
       ja: "概要"
       ko: "요약"
+  tempo_redo:
+    hint:
+      en: "For when the tempo came out at half or double the real one. Vopre remembers the new tempo for this song."
+      zh-TW: "偵測到的速度只有實際的一半或變成兩倍時使用。Vopre 會記住這首歌的新速度。"
+      zh-CN: "检测到的速度只有实际的一半或变成两倍时使用。Vopre 会记住这首歌的新速度。"
+      ja: "検出されたテンポが実際の半分や倍になったときに使います。新しいテンポは、この曲用に記憶されます。"
+      ko: "감지된 템포가 실제의 절반이나 두 배일 때 사용하세요. Vopre가 이 곡의 새 템포를 기억합니다."
+    title:
+      en: "Redo “%{name}” at %{bpm} BPM?"
+      zh-TW: "要以 %{bpm} BPM 重做「%{name}」嗎？"
+      zh-CN: "要以 %{bpm} BPM 重做“%{name}”吗？"
+      ja: "「%{name}」を %{bpm} BPM で作り直しますか？"
+      ko: "“%{name}”을(를) %{bpm} BPM으로 다시 만들까요?"
+    files:
+      en: "The stems, MIDI and project files in the song's folder are written again. Changes you made to them are lost."
+      zh-TW: "歌曲資料夾裡的分軌、MIDI 與專案檔會重新產生，你對這些檔案做過的修改會消失。"
+      zh-CN: "歌曲文件夹里的分轨、MIDI 与工程文件会重新生成，你对这些文件做过的修改会丢失。"
+      ja: "曲のフォルダーにあるステム・MIDI・プロジェクトファイルを作り直します。これらのファイルに加えた変更は失われます。"
+      ko: "곡 폴더의 스템, MIDI, 프로젝트 파일을 다시 만듭니다. 이 파일들을 직접 수정한 내용은 사라집니다."
+    lead_in:
+      en: "The silence before the first bar may change. Stems you already placed in a project then no longer line up."
+      zh-TW: "第一小節前的空白長度可能會改變，這時已經放進專案的分軌會對不齊。"
+      zh-CN: "第一小节前的空白长度可能会改变，这时已经放进工程的分轨会对不齐。"
+      ja: "最初の小節の前の無音の長さが変わることがあります。その場合、すでにプロジェクトに配置したステムの位置がずれます。"
+      ko: "첫 마디 앞의 무음 길이가 달라질 수 있습니다. 그러면 이미 프로젝트에 넣은 스템의 위치가 어긋납니다."
+    settings:
+      en: "The settings and lyrics on the left are used. Files you haven't ticked there stay at the old tempo."
+      zh-TW: "會使用左側的設定與歌詞；左側沒有勾選的檔案會維持原本的速度。"
+      zh-CN: "会使用左侧的设置与歌词；左侧没有勾选的文件会保持原来的速度。"
+      ja: "左側の設定と歌詞を使います。左側で選んでいないファイルは、元のテンポのまま残ります。"
+      ko: "왼쪽의 설정과 가사를 사용합니다. 왼쪽에서 선택하지 않은 파일은 이전 템포 그대로 남습니다."
+    video:
+      en: "The video may be downloaded and made again. If that fails, it is removed."
+      zh-TW: "影片可能會重新下載並製作；如果失敗，影片會被移除。"
+      zh-CN: "视频可能会重新下载并制作；如果失败，视频会被移除。"
+      ja: "動画をダウンロードし直して作り直すことがあります。失敗した場合、動画は削除されます。"
+      ko: "영상을 다시 다운로드해 새로 만들 수 있습니다. 실패하면 영상은 삭제됩니다."
+    download:
+      en: "Missing models are downloaded first (%{size})."
+      zh-TW: "會先下載缺少的模型（%{size}）。"
+      zh-CN: "会先下载缺少的模型（%{size}）。"
+      ja: "先に、足りないモデル（%{size}）をダウンロードします。"
+      ko: "먼저 필요한 모델(%{size})을 다운로드합니다."
+    download_unknown:
+      en: "Missing models are downloaded first."
+      zh-TW: "會先下載缺少的模型。"
+      zh-CN: "会先下载缺少的模型。"
+      ja: "先に、足りないモデルをダウンロードします。"
+      ko: "먼저 필요한 모델을 다운로드합니다."
+    action:
+      en: "Redo"
+      zh-TW: "重做"
+      zh-CN: "重做"
+      ja: "作り直す"
+      ko: "다시 만들기"
   delete:
     button:
       en: "Delete this song"

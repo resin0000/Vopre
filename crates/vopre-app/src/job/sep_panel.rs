@@ -63,7 +63,7 @@ impl Screen {
     fn manual_steps(self) -> &'static [SepStep] {
         self.read(|model| -> &'static [SepStep] {
             let main_midi = model.options.effective_main_midi();
-            if model.source_kind == SourceKind::Song {
+            if model.source_kind() == SourceKind::Song {
                 if main_midi { &[SepStep::Dereverb] } else { &[] }
             } else if model.mode == JobMode::Separate && main_midi {
                 &SepStep::ALL
