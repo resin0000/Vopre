@@ -9,7 +9,7 @@ use nsh_core::keymap::When;
 use nsh_core::prelude::*;
 
 use super::toast::toasts_in_dialog;
-use super::{Icon, body_text, button, col, heading, icon_button, rem, row, surface};
+use super::{Icon, body_text, button, heading, icon_button, rem, row, surface};
 use crate::t;
 
 /// A dialog `width` rems wide that shows while `open`. Escape, its close button and a press
@@ -244,7 +244,8 @@ fn question_dialog(asked: Asked) -> AnyElement {
                 .child(
                     panel(28.0)
                         .child(heading(title))
-                        .child(col().child(body_text(body)))
+                        // Scrolls in a small window, so that the buttons stay in reach.
+                        .child(scroll().min_h_0().flex_shrink(1.0).child(body_text(body)))
                         .child(dialog_actions().child(button(keep).on_press(close)).child(
                             if danger {
                                 accept.danger()
