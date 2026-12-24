@@ -177,6 +177,11 @@ impl ByteTally {
         self.previous_models + self.previous_files + self.file_done
     }
 
+    /// Only the models finished or given up on.
+    pub fn finished(&self) -> u64 {
+        self.previous_models
+    }
+
     /// The current file's progress, for its own bar.
     pub fn file(&self) -> (u64, u64) {
         (self.file_done, self.file_total)
