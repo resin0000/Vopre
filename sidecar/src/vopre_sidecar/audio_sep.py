@@ -75,7 +75,8 @@ def _js_runtimes():
 
 
 def _youtube_options(work_dir=None):
-    opts = {"quiet": True, "no_warnings": True}
+    # noplaylist：連結同時帶影片和播放清單（watch?v=…&list=…）時只抓那一支影片
+    opts = {"quiet": True, "no_warnings": True, "noplaylist": True}
     runtimes = _js_runtimes()
     if runtimes:
         opts["js_runtimes"] = runtimes
@@ -102,8 +103,11 @@ def probe_source(url, uploaded_audio):
         return title, f"file:{_file_sha1(uploaded_audio)}"
 
     if url and url.strip():
-        with yt_dlp.YoutubeDL(_youtube_options()) as ydl:
+        # extract_flat：貼到整個播放清單時只讀清單本身，不必逐支解析就能馬上擋下
+        with yt_dlp.YoutubeDL({**_youtube_options(), "extract_flat": "in_playlist", "playlistend": 1}) as ydl:
             info = ydl.extract_info(url.strip(), download=False)
+        if info.get("_type") == "playlist":
+            raise ValueError(tr("error.playlist_link"))
         title = sanitize_filename(info.get("title", "Unknown_Song"))
         return title, f"youtube:{info.get('id') or url.strip()}"
 

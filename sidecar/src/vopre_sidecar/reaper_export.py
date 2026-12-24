@@ -7,6 +7,8 @@ import os
 import pretty_midi
 import soundfile as sf
 
+from .dawproject_export import midi_track_name
+
 
 def _hex_to_reaper_color(hex_color):
     """#RRGGBB → REAPER 色碼整數 (0x01BBGGRR)。"""
@@ -110,8 +112,7 @@ def export_reaper_rpp(song_title, out_rpp_path, audio_tracks, midi_files, bpm, v
         if not non_empty:
             continue
         for idx, inst in enumerate(non_empty):
-            inst_name = inst.name.strip() or f"{prefix}_{idx + 1}"
-            track_name = inst_name if prefix in inst_name else f"{prefix}_{inst_name}"
+            track_name = midi_track_name(prefix, idx, len(non_empty))
             length = max(song_len_sec, max(n.end for n in inst.notes), 1.0)
             lines += _midi_track_block(track_name, color, inst.notes, bpm, length, channel=idx)
     lines.append(">")

@@ -347,10 +347,12 @@ def _build_mandarin(text: str) -> ReferenceLyrics:
 
 
 def _build_japanese(text: str, kashi_model_dir: str | None) -> ReferenceLyrics:
-    from .lyric_vendor.ja_lyric_g2p import JaG2p
+    from .lyric_vendor.ja_lyric_g2p import JaG2p, is_numeric_like
 
     kana, romaji = JaG2p(model_dir=kashi_model_dir).analyze_lyric_text(text)
-    return ReferenceLyrics(tuple(kana), tuple(romaji))
+    # G2P 會把部分阿拉伯數字和「〇」原樣留下（「1人」→ "1", "hi", "to"）；對齊器沒有數字音素，整句會對不齊
+    pairs = [(k, r) for k, r in zip(kana, romaji) if not any(is_numeric_like(ch) for ch in r)]
+    return ReferenceLyrics(tuple(k for k, _ in pairs), tuple(r for _, r in pairs))
 
 
 def match_asr(asr: list[str], reference: ReferenceLyrics) -> ReferenceMatch | None:

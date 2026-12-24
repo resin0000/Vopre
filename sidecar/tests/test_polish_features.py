@@ -46,8 +46,8 @@ class PolishFeaturesTest(unittest.TestCase):
         )
         with open(rpp, encoding="utf-8") as f:
             content = f.read()
-        self.assertIn('NAME "05_Backing_Vocal_Backing_Voice_1"', content)
-        self.assertIn('NAME "05_Backing_Vocal_Backing_Voice_2"', content)
+        self.assertIn('NAME "05_Backing_Vocal_MIDI_1"', content)
+        self.assertIn('NAME "05_Backing_Vocal_MIDI_2"', content)
         self.assertEqual(content.count("HASDATA 1 480 QN"), 2)
         self.assertIn("E 0 90 40 5a", content)  # pitch 64 = 0x40, vel 90 = 0x5a
         self.assertIn("E 0 91 43 5a", content)  # channel 1, pitch 67 = 0x43
