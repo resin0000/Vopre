@@ -54,12 +54,14 @@ from .progress import StepProgress, report_stage
 from .song_cache import (
     MMO_FORMATS,
     cached_song_paths,
+    corrected_bpm,
     load_meta,
     migrate_legacy_layout,
     remember_output_dir,
     resolve_song_paths,
     save_cached_audio,
     save_meta,
+    set_corrected_bpm,
     touch_last_used,
 )
 from .source_video import sync_video, youtube_url
@@ -73,6 +75,7 @@ class MidiSettings:
     auto_backing_voices: bool = True
     backing_voices: int = 2
     manual_bpm: float = 0.0
+    remember_bpm: bool = False  # 工作完成後把 manual_bpm 記成這首歌的速度
     quantize_strength: float = 0.5
     quantize_mode: str = "smart"  # "smart" | "soft" | "off"
     quantize_grid_div: int = 4  # 4 = 1/16, 8 = 1/32, 16 = 1/64 拍格線
@@ -99,7 +102,10 @@ def _checkpoint(cancel_event, finished_stage):
 def _separate_new_stems(paths, source_id, url, source_file, use_gpu, device_label, temp_dir, progress, mode_info,
                         cancel_event, inst_file=None, inst_source_id=None):
     """下載／轉檔並重新分離三軌；舊的去混響與分析結果一併作廢。mode_info 見 config.resolve_sep_mode。"""
+    last_output_dir = load_meta(paths).get("output_dir")  # 留著才找得到上次的資料夾（remember_output_dir 要從那裡接續速度）
     meta = {"source_id": source_id, "sep_quality": None, "inst_source_id": inst_source_id}  # 分離到一半失敗時，下次會重新分離
+    if last_output_dir:
+        meta["output_dir"] = last_output_dir
     save_meta(paths, meta)
     for name in ("02_Main_Vocal_dry.flac", "02_Main_Vocal_dry.wav", "03_Backing_Vocal_dry.wav"):
         stale = os.path.join(paths.cache_dir, name)
@@ -151,6 +157,17 @@ def _make_video(paths, out_path, audio_path, pad_sec, wanted, use_gpu, temp_dir,
     return ((video, duration) if video else None), failed
 
 
+def _remember_bpm(paths, settings, meta):
+    """所有成品都寫好後才呼叫。選的速度和偵測值相同時改成不記，回到「自動偵測」。"""
+    bpm, source = resolve_midi_tempo(None, settings.manual_bpm)
+    if not settings.remember_bpm or source != "bpm.source.manual":
+        return
+    detected = meta.get("bpm_detected")
+    if detected is not None and bpm == resolve_midi_tempo(detected)[0]:
+        bpm = None
+    set_corrected_bpm(paths, meta.get("source_id"), bpm)
+
+
 def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems, cancel_event, badge=None,
                      dereverb=DEFAULT_DEREVERB, run_main_midi=True, run_backing_midi=True, keep_video=False):
     """
@@ -160,6 +177,7 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
     meta = load_meta(paths)
     remember_output_dir(paths, meta)
     save_meta(paths, meta)
+    corrected = corrected_bpm(paths, meta.get("source_id"))
     any_midi = bool(run_main_midi or run_backing_midi)
     if not any_midi:
         report_stage(progress, "pad_stems")
@@ -183,11 +201,12 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
             main_midi=False,
             backing_midi=False,
             lyric_options=settings.lyric_options,
-            project_bpm=resolve_midi_tempo(meta.get("bpm_detected"), settings.manual_bpm)[0],
+            project_bpm=resolve_midi_tempo(meta.get("bpm_detected"), settings.manual_bpm, corrected)[0],
             video=video,
             video_failed=video_failed,
         )
         _checkpoint(cancel_event, "export")
+        _remember_bpm(paths, settings, meta)
         return {
             "song": paths.song_name,
             "song_dir": paths.song_dir,
@@ -226,7 +245,7 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
             meta["inst_chroma"], meta["inst_chroma_blocks"] = chroma_job.result()
 
     # 2. 決定 BPM 與前置空白，輸出補好空白的分軌
-    bpm, bpm_source = resolve_midi_tempo(meta["bpm_detected"], settings.manual_bpm)
+    bpm, bpm_source = resolve_midi_tempo(meta["bpm_detected"], settings.manual_bpm, corrected)
     pad_sec = compute_bar_padding(meta["first_downbeat_sec"], bpm)
     meta["bar_padding_sec"] = pad_sec
     save_meta(paths, meta)
@@ -323,6 +342,7 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
     )
     if cancel_event.is_set():
         raise PipelineCancelled("export")
+    _remember_bpm(paths, settings, meta)
     midi_out = {}
     if run_main_midi and os.path.exists(paths.main_mid):
         midi_out["main_vocal"] = paths.main_mid

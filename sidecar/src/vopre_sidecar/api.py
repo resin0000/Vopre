@@ -72,6 +72,23 @@ def register(server: Server) -> None:
 
         return {"songs": [{"name": n, "dir": cached_song_paths(n).song_dir} for n in list_cached_songs()]}
 
+    @server.method("songs.info")
+    def songs_info(req: Request):
+        from .preview import saved_bpm, saved_tracks
+        from .song_cache import cached_song_paths, list_cached_songs
+        from .song_delete import can_delete
+
+        name = req.params.get("name")
+        if name not in list_cached_songs():  # only names from the list, so no path can lead elsewhere
+            raise InvalidParams(f"unknown song: {name!r}")
+        paths = cached_song_paths(name)
+        return {
+            "dir": paths.song_dir,
+            "bpm": saved_bpm(paths),
+            "can_delete": can_delete(paths),
+            "preview": saved_tracks(paths),
+        }
+
     @server.method("songs.delete", exclusive=True)
     def songs_delete(req: Request):
         from .song_delete import SongDeleteError, delete_song

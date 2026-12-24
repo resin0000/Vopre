@@ -1,5 +1,5 @@
 """
-完成畫面的試聽音軌：告訴 App 可以播哪些檔、各從時間軸的哪裡開始。
+完成畫面與已處理歌曲的試聽音軌：告訴 App 可以播哪些檔、各從時間軸的哪裡開始。
 
 所有音軌共用成品的時間軸（第一小節對齊格線），所以 App 切換音軌時可以停在同一秒。
 成品本身已補好前置空白；沒補空白的檔（原曲）用 lead_in_sec 說明要晚幾秒開始。
@@ -7,7 +7,11 @@
 import os
 import sys
 
+import mido
 import soundfile as sf
+
+from .beat_grid import fmt_bpm
+from .song_cache import MMO_FORMATS
 
 
 def save_original(source_wav, paths):
@@ -51,3 +55,46 @@ def mmo_tracks(paths, mmo_path):
         ("mmo", mmo_path, 0.0),
         ("backing_vocal", paths.raw_backing, 0.0),
     )
+
+
+# ---------------------------------------------------------------------------
+# 已處理的歌曲：只看資料夾裡還在的檔案
+# ---------------------------------------------------------------------------
+def saved_tracks(paths):
+    """以前處理過的歌還能播的音軌；成品都不在了就是空的（只剩原曲不算）。"""
+    mmo_path = _newest([paths.mmo(ext) for ext in MMO_FORMATS])
+    if any(os.path.exists(p) for p in (paths.out_inst, paths.out_main, paths.out_backing)):
+        lead_in = _lead_in_of_stems(paths)
+        return stem_tracks(paths, lead_in) + (_tracks(("mmo", mmo_path, lead_in)) if mmo_path else [])
+    return mmo_tracks(paths, mmo_path) if mmo_path else []
+
+
+def saved_bpm(paths):
+    """目前成品的速度，讀自最後寫出的 MIDI；沒有 MIDI 或讀不懂時是空字串。"""
+    path = _newest([paths.main_mid, paths.backing_mid])
+    if path is None:
+        return ""
+    try:
+        tempo = next(m.tempo for track in mido.MidiFile(path, charset="utf8").tracks for m in track if m.type == "set_tempo")
+        return fmt_bpm(round(mido.tempo2bpm(tempo), 2))
+    except Exception as exc:  # noqa: BLE001 - 壞掉的 MIDI 只是不顯示速度
+        print(f"[sidecar] could not read the tempo of {path}: {exc!r}", file=sys.stderr, flush=True)
+        return ""
+
+
+def _newest(files):
+    """最後修改的那個檔；都不存在時回傳 None。"""
+    return max((p for p in files if os.path.exists(p)), key=os.path.getmtime, default=None)
+
+
+def _lead_in_of_stems(paths):
+    """
+    成品比原始分軌長出來的秒數，就是當初補的前置空白。
+    不用 meta 的 bar_padding_sec：只做分軌時不會更新它，留著的是更早一次的值。
+    """
+    for raw, out in ((paths.raw_inst, paths.out_inst), (paths.raw_main, paths.out_main), (paths.raw_backing, paths.out_backing)):
+        try:
+            return max(0.0, round(sf.info(out).duration - sf.info(raw).duration, 6))
+        except Exception:  # noqa: BLE001 - 少了其中一個檔就看下一軌
+            continue
+    return 0.0

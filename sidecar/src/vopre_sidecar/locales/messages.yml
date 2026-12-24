@@ -146,6 +146,12 @@ bpm.source.detected:
   en: "detected"
   ja: "自動検出"
   ko: "자동 감지"
+bpm.source.corrected:
+  zh-TW: "已修正"
+  zh-CN: "已修正"
+  en: "corrected"
+  ja: "修正済み"
+  ko: "수정됨"
 bpm.source.default:
   zh-TW: "預設值"
   zh-CN: "默认值"

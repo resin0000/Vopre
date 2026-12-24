@@ -8,7 +8,7 @@ import os
 import shutil
 
 from .i18n import tr
-from .song_cache import SongPaths, load_marker, load_meta
+from .song_cache import SongPaths, load_marker, load_meta, set_corrected_bpm
 
 _STAGING = ".vopre-deleting"
 
@@ -43,25 +43,38 @@ def delete_song(song_name, song_dir):
     return _finish_song_dir(paths)
 
 
+def can_delete(paths):
+    """delete_song 會不會接受這首歌（給 App 決定要不要顯示刪除按鈕）。"""
+    return _is_this_song(paths, os.path.abspath(paths.song_dir))
+
+
 def _check_is_this_song(paths, song_dir):
+    if not _is_this_song(paths, song_dir):
+        raise SongDeleteError(tr("error.delete_not_vopre", path=song_dir))
+
+
+def _is_this_song(paths, song_dir):
     """名稱必須是單純的資料夾名稱；輸出資料夾存在時必須有這首歌的標記檔。"""
     name = paths.song_name
     ok = name not in ("", ".", "..") and os.path.basename(name) == name and os.path.basename(song_dir) == name
     if ok and os.path.isdir(song_dir):
         marker, cached_id = load_marker(paths), load_meta(paths).get("source_id")
         ok = marker is not None and cached_id in (None, marker.get("source_id"))
-    if not ok:
-        raise SongDeleteError(tr("error.delete_not_vopre", path=song_dir))
+    return ok
 
 
 def _finish_song_dir(paths):
-    """只剩標記檔就整個移除；還有別的檔案就留著（標記檔也留，之後重做才認得這個資料夾）。"""
+    """只剩標記檔就整個移除；還有別的檔案就留著（標記檔也留，之後重做才認得這個資料夾，但不留改過的速度）。"""
     if not os.path.isdir(paths.song_dir):
         return []
-    marker = os.path.basename(paths.marker_path)
-    kept = sorted(name for name in os.listdir(paths.song_dir) if name not in (marker, _STAGING))
+    ours = (os.path.basename(paths.marker_path), _STAGING)
+    kept = sorted(name for name in os.listdir(paths.song_dir) if name not in ours)
     if not kept:
         shutil.rmtree(paths.song_dir, ignore_errors=True)
+        return kept
+    marker = load_marker(paths)
+    if marker is not None:
+        set_corrected_bpm(paths, marker.get("source_id"), None)
     return kept
 
 
