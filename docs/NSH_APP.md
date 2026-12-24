@@ -266,10 +266,10 @@ cargo run -p vopre-app --locked -- --gallery --data-dir <new folder>   # every c
 ```
 
 The demo has songs of today, this week and long ago: two of one name, one whose cache is gone, one
-without MIDI, one with nothing to play, one about which little is known, and some that open slowly, fail
-to open the first time or can't be deleted (`demo/songs.rs`). Set `VOPRE_PREVIEW_SONGS` to `none`, `slow`
-or `fail` for the other states of the list. A job at 66 BPM fails. One with MIDI has a step without a
-percentage and a skipped one. A cancelled job finishes its step first.
+without MIDI, one too fast to double, one with nothing to play, one about which little is known, and some
+that open slowly, fail to open the first time or can't be deleted (`demo/songs.rs`). Set `VOPRE_PREVIEW_SONGS` to
+`none`, `slow` or `fail` for the other states of the list. A job at 66 BPM fails. One with MIDI has a step
+without a percentage and a skipped one. A cancelled job finishes its step first.
 
 Both are only in debug builds. Without `--data-dir` the app uses the real data folder. Setup with
 invented steps: set `VOPRE_PREVIEW_SETUP` (see `setup/preview.rs`). *Change folder…* leads

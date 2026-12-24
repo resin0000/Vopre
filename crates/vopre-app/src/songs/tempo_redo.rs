@@ -2,7 +2,10 @@
 //! question before the job that redoes it at the other tempo.
 
 use nsh_core::prelude::*;
-use vopre_core::job::{OpenSong, StartBlocker, TempoChoice, TempoFactor, format_bpm};
+use vopre_core::job::{
+    OpenSong, SavedSong, StartBlocker, TempoButton, TempoFactor, TempoOff, format_bpm,
+};
+use vopre_core::settings::{MAX_BPM, MIN_BPM};
 use vopre_core::units;
 
 use super::Songs;
@@ -17,36 +20,52 @@ use crate::ui::{
 const VIDEO_FILE: &str = "00_Video.mp4";
 
 impl Songs {
-    /// A button for each of `choices`, half the tempo first. The caption says why they are off.
-    pub(super) fn tempo_row(self, choices: Vec<TempoChoice>) -> View {
-        let blocker = computed(move || self.tempo_blocker());
-        let caption = move || match blocker.get() {
+    /// Half and double the tempo of the open song. The caption says why one is off.
+    pub(super) fn tempo_row(self, song: SavedSong) -> View {
+        let known = song.tempo_buttons(None);
+        let buttons = computed(move || song.tempo_buttons(self.tempo_blocker()));
+        let caption = move || match buttons.get().why_off {
             // The page says that for all of its ways to change the song.
-            None | Some(StartBlocker::StemsGone) => t!("songs.tempo_wrong.caption"),
-            Some(blocker) => texts::start_blocker(blocker),
+            None | Some(TempoOff::Blocked(StartBlocker::StemsGone)) => {
+                t!("songs.tempo_wrong.caption")
+            }
+            Some(TempoOff::Blocked(blocker)) => texts::start_blocker(blocker),
+            Some(TempoOff::NoMidi) => t!("songs.tempo_wrong.no_midi"),
+            Some(TempoOff::NoTempo) => t!("songs.tempo_wrong.no_tempo"),
+            Some(TempoOff::TooFast) => t!("songs.tempo_wrong.too_fast", max = MAX_BPM),
+            Some(TempoOff::TooSlow) => t!("songs.tempo_wrong.too_slow", min = MIN_BPM),
         };
-        let off = computed(move || blocker.get().is_some());
-        let buttons = choices.into_iter().rev();
+        let half_off = computed(move || !buttons.get().half.on);
+        let double_off = computed(move || !buttons.get().double.on);
         option_row(
             || t!("songs.tempo_wrong.title"),
             Some(caption.into_reactive()),
-            row().children(buttons.map(|choice| self.tempo_button(choice, off))),
+            row()
+                .child(self.tempo_button(known.half, half_off))
+                .child(self.tempo_button(known.double, double_off)),
         )
     }
 
-    /// What it does and what that gives: "÷2 | 48 BPM".
-    fn tempo_button(self, choice: TempoChoice, off: Memo<bool>) -> impl IntoElement {
-        let factor = match choice.factor {
+    /// What it does and, if that is known, what it gives: "÷2 | 48 BPM".
+    fn tempo_button(self, button: TempoButton, off: Memo<bool>) -> impl IntoElement {
+        let factor = match button.factor {
             TempoFactor::Double => "×2",
             TempoFactor::Half => "÷2",
         };
-        let result = format!("{} BPM", format_bpm(choice.bpm));
-        let name = format!("{factor}, {result}");
+        let result = button.bpm.map(|bpm| format!("{} BPM", format_bpm(bpm)));
+        let name = match &result {
+            Some(result) => format!("{factor}, {result}"),
+            None => factor.to_owned(),
+        };
         let ink = move |on: fn() -> AdaptiveColor| {
             move || if off.get() { tertiary_color() } else { on() }
         };
-        let button = nsh_base::button()
-            .on_press(move || self.ask_tempo_redo(choice.bpm))
+        let face = nsh_base::button()
+            .on_press(move || {
+                if let Some(bpm) = button.bpm {
+                    self.ask_tempo_redo(bpm);
+                }
+            })
             .disabled(off)
             .accessibility_label(move || Some(name.clone().into()))
             .flex_none()
@@ -58,10 +77,14 @@ impl Songs {
             .rounded(control_radius())
             .focus_visible(focus_ring)
             .tooltip(tooltip(|| t!("job.tempo_redo.hint")));
-        button_face(button, || Face::Neutral, move || off.get())
-            .child(label(factor).text_color(ink(secondary_color)))
-            .child(view().w(px(1.0)).h(rem(0.875)).bg(divider_color))
-            .child(label(result).text_color(ink(text_color)))
+        let face = button_face(face, || Face::Neutral, move || off.get())
+            .child(label(factor).text_color(ink(secondary_color)));
+        match result {
+            Some(result) => face
+                .child(view().w(px(1.0)).h(rem(0.875)).bg(divider_color))
+                .child(label(result).text_color(ink(text_color))),
+            None => face,
+        }
     }
 
     /// Why the open song can't be redone at another tempo now. Tracked.

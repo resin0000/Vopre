@@ -1,13 +1,13 @@
 //! "The tempo came out half (or double)": redo the MIDI and project files of the song in view at
 //! twice or half its tempo, from its cached stems.
 //!
-//! The caller shows [`tempo_choices`] while [`JobModel::offers_tempo_redo`], and has them off
+//! The caller offers it while [`JobModel::offers_tempo_redo`], and has them off
 //! unless [`JobModel::can_redo_tempo`]. A chosen one becomes a job with [`JobModel::tempo_redo`],
 //! which goes the way of any other: [`JobModel::required_missing`] first, then `job.run`.
 //!
-//! On the page of the open song the same three are [`JobModel::open_tempo_choices`],
-//! [`JobModel::open_tempo_blocker`] and [`JobModel::open_tempo_params`]. They don't depend on the
-//! Create pages.
+//! The page of the open song always shows both buttons, as [`SavedSong::tempo_buttons`] says with
+//! [`JobModel::open_tempo_blocker`]; the job is [`JobModel::open_tempo_params`]. They don't depend
+//! on the Create pages.
 
 use vopre_protocol::{JobMode, JobRunParams, ModelCatalog, Source};
 
@@ -21,31 +21,93 @@ pub enum TempoFactor {
     Half,
 }
 
-/// Another tempo to redo a song at.
+/// A button that redoes the open song at another tempo.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct TempoChoice {
+pub struct TempoButton {
     pub factor: TempoFactor,
-    pub bpm: f64,
+    /// What it gives; `None` while the song's tempo isn't known.
+    pub bpm: Option<f64>,
+    pub on: bool,
 }
 
-/// Twice and half of `bpm` (as in `JobResult::bpm` and `SavedSong::bpm`), as far as the sidecar
-/// takes them. None for a song without a tempo.
-pub fn tempo_choices(bpm: &str) -> Vec<TempoChoice> {
-    let Ok(bpm) = bpm.trim().parse::<f64>() else {
-        return Vec::new();
+/// Why a tempo button is off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TempoOff {
+    /// Only MIDI follows the tempo, and the song has none.
+    NoMidi,
+    /// It has MIDI, but its tempo can't be read.
+    NoTempo,
+    /// Twice the tempo is over [`MAX_BPM`].
+    TooFast,
+    /// Half the tempo is under [`MIN_BPM`].
+    TooSlow,
+    Blocked(StartBlocker),
+}
+
+/// Both tempo buttons of a song.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TempoButtons {
+    pub half: TempoButton,
+    pub double: TempoButton,
+    /// `None` when both are on.
+    pub why_off: Option<TempoOff>,
+}
+
+impl SavedSong {
+    /// Which tempo buttons are on; `blocker` is [`JobModel::open_tempo_blocker`]. What the song
+    /// lacks is named before what passes by itself. Stems that are gone come first: without them
+    /// no MIDI can be made.
+    pub fn tempo_buttons(&self, blocker: Option<StartBlocker>) -> TempoButtons {
+        let bpm = known_tempo(&self.bpm);
+        let off = if blocker == Some(StartBlocker::StemsGone) {
+            blocker.map(TempoOff::Blocked)
+        } else if !self.has_vocal_midi() {
+            Some(TempoOff::NoMidi)
+        } else if bpm.is_none() {
+            Some(TempoOff::NoTempo)
+        } else {
+            blocker.map(TempoOff::Blocked)
+        };
+        let button = |factor| {
+            let bpm = bpm.map(|bpm| at_factor(bpm, factor));
+            TempoButton {
+                factor,
+                bpm,
+                on: off.is_none() && bpm.is_some_and(is_allowed),
+            }
+        };
+        let (half, double) = (button(TempoFactor::Half), button(TempoFactor::Double));
+        TempoButtons {
+            half,
+            double,
+            why_off: off
+                .or_else(|| (!double.on).then_some(TempoOff::TooFast))
+                .or_else(|| (!half.on).then_some(TempoOff::TooSlow)),
+        }
+    }
+
+    fn has_vocal_midi(&self) -> bool {
+        self.has_main_midi || self.has_backing_midi
+    }
+}
+
+/// `bpm` as in [`SavedSong::bpm`].
+fn known_tempo(bpm: &str) -> Option<f64> {
+    let bpm = bpm.trim().parse::<f64>().ok()?;
+    (bpm.is_finite() && bpm > 0.0).then_some(bpm)
+}
+
+fn at_factor(bpm: f64, factor: TempoFactor) -> f64 {
+    let bpm = match factor {
+        TempoFactor::Double => bpm * 2.0,
+        TempoFactor::Half => bpm / 2.0,
     };
-    [
-        (TempoFactor::Double, bpm * 2.0),
-        (TempoFactor::Half, bpm / 2.0),
-    ]
-    .into_iter()
-    .map(|(factor, bpm)| TempoChoice {
-        factor,
-        // The sidecar rounds to two decimals too.
-        bpm: (bpm * 100.0).round() / 100.0,
-    })
-    .filter(|choice| (MIN_BPM..=MAX_BPM).contains(&choice.bpm))
-    .collect()
+    // The sidecar rounds to two decimals too.
+    (bpm * 100.0).round() / 100.0
+}
+
+fn is_allowed(bpm: f64) -> bool {
+    (MIN_BPM..=MAX_BPM).contains(&bpm)
 }
 
 impl JobModel {
@@ -78,20 +140,10 @@ impl JobModel {
 
     // -- the open song ------------------------------------------------------------------
 
-    /// The other tempos for the open song. None when it has no MIDI or no tempo.
-    pub fn open_tempo_choices(&self) -> Vec<TempoChoice> {
-        match self.open_with_midi() {
-            Some((_, info)) => tempo_choices(&info.bpm),
-            None => Vec::new(),
-        }
-    }
-
     /// The open song, when it is read and has MIDI.
     fn open_with_midi(&self) -> Option<(&OpenSong, &SavedSong)> {
         match (self.open_song(), self.open_state()) {
-            (Some(song), Saved::Ready(info)) if info.has_main_midi || info.has_backing_midi => {
-                Some((song, info))
-            }
+            (Some(song), Saved::Ready(info)) if info.has_vocal_midi() => Some((song, info)),
             _ => None,
         }
     }
@@ -111,7 +163,7 @@ impl JobModel {
         }
     }
 
-    /// Why the tempo buttons of the open song are off.
+    /// Why the open song can't be redone at another tempo now, whatever tempo it has.
     pub fn open_tempo_blocker(
         &self,
         catalog: &ModelCatalog,
@@ -158,24 +210,64 @@ mod tests {
     use super::*;
     use crate::settings::{SepMethod, Tier};
 
-    fn choices(bpm: &str) -> Vec<(TempoFactor, f64)> {
-        let choices = tempo_choices(bpm).into_iter();
-        choices.map(|choice| (choice.factor, choice.bpm)).collect()
+    /// Each button's result and whether it is on, half first, and why one isn't.
+    type Shown = ([(Option<f64>, bool); 2], Option<TempoOff>);
+
+    /// The buttons of a song at `bpm`.
+    fn buttons(bpm: &str, midi: bool, blocker: Option<StartBlocker>) -> Shown {
+        let mut info = info();
+        info.bpm = bpm.into();
+        info.has_main_midi = false;
+        info.has_backing_midi = midi;
+        let mut job = model();
+        let request = job.open(song("Demo", "songs/Demo"));
+        job.finish_info(request, Ok(info));
+        let Saved::Ready(song) = job.open_state() else {
+            panic!("expected the song");
+        };
+        let all = song.tempo_buttons(blocker);
+        assert_eq!(
+            (all.half.factor, all.double.factor),
+            (TempoFactor::Half, TempoFactor::Double)
+        );
+        let both = [all.half, all.double].map(|button| (button.bpm, button.on));
+        (both, all.why_off)
     }
 
     #[test]
-    fn double_and_half_within_the_limits() {
-        use TempoFactor::{Double, Half};
-        assert_eq!(choices("70"), [(Double, 140.0), (Half, 35.0)]);
-        assert_eq!(choices("74.96"), [(Double, 149.92), (Half, 37.48)]);
-        assert_eq!(choices("100.33"), [(Double, 200.66), (Half, 50.17)]);
-        assert_eq!(choices("30"), [(Double, 60.0)]);
-        assert_eq!(choices("250"), [(Half, 125.0)]);
-        assert_eq!(choices("40"), [(Double, 80.0), (Half, 20.0)]);
-        assert_eq!(choices("200"), [(Double, 400.0), (Half, 100.0)]);
+    fn both_tempo_buttons_show_and_say_why_one_is_off() {
+        use TempoOff::{Blocked, NoMidi, NoTempo, TooFast, TooSlow};
+        let on = |bpm| (Some(bpm), true);
+        let off = |bpm| (Some(bpm), false);
+        let unknown = [(None, false); 2];
+        assert_eq!(buttons("96", true, None), ([on(48.0), on(192.0)], None));
+        assert_eq!(buttons("74.96", true, None).0, [on(37.48), on(149.92)]);
+        assert_eq!(buttons("100.33", true, None).0, [on(50.17), on(200.66)]);
+        // Only the one with a result out of the limits.
+        assert_eq!(buttons("40", true, None), ([on(20.0), on(80.0)], None));
+        assert_eq!(buttons("200", true, None), ([on(100.0), on(400.0)], None));
+        let fast = ([on(125.0), off(500.0)], Some(TooFast));
+        assert_eq!(buttons("250", true, None), fast);
+        let slow = ([off(15.0), on(60.0)], Some(TooSlow));
+        assert_eq!(buttons("30", true, None), slow);
+
+        assert_eq!(buttons("", false, None), (unknown, Some(NoMidi)));
         for nonsense in ["", "fast", "0", "-70", "NaN", "inf"] {
-            assert_eq!(choices(nonsense), [], "{nonsense}");
+            let expected = (unknown, Some(NoTempo));
+            assert_eq!(buttons(nonsense, true, None), expected, "{nonsense}");
         }
+        // No MIDI to redo, though the tempo is known.
+        let expected = ([off(48.0), off(192.0)], Some(NoMidi));
+        assert_eq!(buttons("96", false, None), expected);
+
+        // What the song lacks is said during a job too, but not without stems.
+        let running = StartBlocker::JobRunning;
+        let expected = ([off(48.0), off(192.0)], Some(Blocked(running)));
+        assert_eq!(buttons("96", true, Some(running)), expected);
+        assert_eq!(buttons("", false, Some(running)), (unknown, Some(NoMidi)));
+        let gone = StartBlocker::StemsGone;
+        let expected = (unknown, Some(Blocked(gone)));
+        assert_eq!(buttons("", false, Some(gone)), expected);
     }
 
     #[test]
@@ -228,7 +320,6 @@ mod tests {
         job.set_mode(JobMode::Mmo);
         job.options.bpm = 99.0;
         job.options.lyric_enabled = true;
-        assert_eq!(job.open_tempo_choices().len(), 2);
         assert_eq!(job.open_tempo_blocker(&catalog(), false), None);
         let params = job.open_tempo_params(&catalog(), 140.0).unwrap();
         assert_eq!(params.mode, JobMode::Separate);
@@ -269,21 +360,30 @@ mod tests {
     #[test]
     fn the_open_song_needs_midi_a_tempo_and_its_stems() {
         let mut job = model();
-        assert!(job.open_tempo_choices().is_empty());
         assert!(job.open_tempo_params(&catalog(), 140.0).is_none());
         job = opened(job, song("Demo", "songs/Demo"));
+        // Why both buttons are off, and whether a job could start.
         let mut reread = |change: fn(&mut vopre_protocol::SongsInfoResult)| {
             let mut info = info();
             change(&mut info);
             let request = job.reread_open().unwrap();
             job.finish_info(request, Ok(info));
             let blocker = job.open_tempo_blocker(&catalog(), false);
-            (job.open_tempo_choices().len(), blocker)
+            let Saved::Ready(song) = job.open_state() else {
+                panic!("expected the song");
+            };
+            let buttons = song.tempo_buttons(blocker);
+            assert_eq!(buttons.half.on, buttons.double.on);
+            let params = job.open_tempo_params(&catalog(), 140.0);
+            (buttons.why_off, params.is_some())
         };
-        assert_eq!(reread(|info| info.has_main_midi = false), (0, None));
-        assert_eq!(reread(|info| info.bpm.clear()), (0, None));
-        let gone = Some(StartBlocker::StemsGone);
-        assert_eq!(reread(|info| info.can_redo = false), (2, gone));
+        assert_eq!(reread(|_| ()), (None, true));
+        let no_midi = Some(TempoOff::NoMidi);
+        assert_eq!(reread(|info| info.has_main_midi = false), (no_midi, false));
+        let no_tempo = Some(TempoOff::NoTempo);
+        assert_eq!(reread(|info| info.bpm.clear()), (no_tempo, true));
+        let gone = Some(TempoOff::Blocked(StartBlocker::StemsGone));
+        assert_eq!(reread(|info| info.can_redo = false), (gone, true));
 
         let mut job = opened(model(), song("Demo", "songs/Demo"));
         let busy = Some(StartBlocker::LibraryBusy);

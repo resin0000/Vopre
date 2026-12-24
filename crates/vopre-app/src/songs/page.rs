@@ -109,7 +109,7 @@ impl Songs {
             } else {
                 no_audio()
             })
-            .children(facts(known))
+            .child(facts(known))
             .child(change)
             .child(self.summary())
     }
@@ -117,7 +117,6 @@ impl Songs {
     /// Another tempo, and the ways to the Redo pages.
     fn change_song(self, song: &SavedSong) -> View {
         let can_redo = song.can_redo;
-        let choices = self.job.model.with(|model| model.open_tempo_choices());
         let redo = |name: fn() -> String, caption: fn() -> String, mode: JobMode| {
             link_row(name, Some(caption.into_reactive()), !can_redo, move || {
                 self.send(SongsEvent::Redo(mode));
@@ -133,11 +132,10 @@ impl Songs {
             || t!("songs.make_mmo_caption"),
             JobMode::Mmo,
         );
-        let tempo = (!choices.is_empty()).then(|| self.tempo_row(choices));
         col()
             .child(group(
                 || t!("songs.change"),
-                tempo.into_iter().chain([midi, mmo]),
+                [self.tempo_row(song.clone()), midi, mmo],
             ))
             .children(
                 (!can_redo)

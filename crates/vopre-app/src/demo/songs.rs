@@ -57,7 +57,7 @@ const PLAIN: Start = Start {
 };
 
 /// Two share a name, so only one of them has the cache.
-const SONGS: [Start; 11] = [
+const SONGS: [Start; 12] = [
     Start {
         name: "First song",
         bpm: Some("70"),
@@ -84,6 +84,13 @@ const SONGS: [Start; 11] = [
         name: "No MIDI",
         days_ago: 2,
         bpm: None,
+        ..PLAIN
+    },
+    // Twice its tempo is more than the engine takes.
+    Start {
+        name: "Too fast to double",
+        days_ago: 3,
+        bpm: Some("220"),
         ..PLAIN
     },
     // Nothing to play.
@@ -226,17 +233,19 @@ pub fn list(root: &Path) -> Value {
     json!({ "songs": songs.collect::<Vec<_>>() })
 }
 
-/// The answer to `songs.info`.
+/// The answer to `songs.info`. Tempo, key and voices are found with MIDI only, and stems without
+/// MIDI have no lead-in.
 pub fn info(root: &Path, dir: &Path) -> Value {
     let bpm = fs::read_to_string(dir.join(TEMPO_FILE)).ok();
     let is_known = !dir.ends_with(UNKNOWN);
     let has_midi = bpm.is_some();
+    let has_stems = track(dir, "instrumental").exists();
     json!({
         "can_redo": has_cache(root, dir), "can_delete": is_known,
         "has_midi": has_midi, "has_main_midi": has_midi, "has_backing_midi": has_midi,
         "bpm": bpm.unwrap_or_default(),
-        "lead_in_sec": is_known.then_some(0.0),
-        "key": is_known.then(|| json!({ "en": "A minor" })),
+        "lead_in_sec": (is_known && has_stems).then_some(if has_midi { 0.35 } else { 0.0 }),
+        "key": (is_known && has_midi).then(|| json!({ "en": "A minor" })),
         "backing_voices": (is_known && has_midi).then_some(2),
         "preview": preview(dir), "dir": dir,
     })

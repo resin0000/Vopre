@@ -32,7 +32,7 @@ pub use self::open::{Cleaning, OpenSong, RedoForm, SongUse};
 pub use self::plan::models_of;
 pub use self::saved::{InfoRequest, Saved, SavedSong};
 pub use self::start::{FirstStep, Job, JobKind, JobTitle, StartBlocker, StartPage};
-pub use self::tempo::{TempoChoice, TempoFactor, tempo_choices};
+pub use self::tempo::{TempoButton, TempoButtons, TempoFactor, TempoOff};
 
 /// Seconds a rotating message stays before the next one.
 const MESSAGE_SECONDS: u64 = 4;
