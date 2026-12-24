@@ -32,11 +32,11 @@ cargo --version      # 會印出版本號
 
 - **用 git**（需要能存取 repo 的 GitHub 帳號）：
   ```bash
-  git clone -b dev/rust https://github.com/resin0000/Vopre.git
+  git clone -b dev https://github.com/resin0000/Vopre.git
   cd Vopre
   ```
   要求輸入密碼時，請貼上 GitHub 的 Personal Access Token（不是登入密碼）。
-- **用壓縮檔**：在 GitHub 網頁登入後，切到 `dev/rust` 分支 → Code → Download ZIP，解壓縮後在終端機 `cd` 進資料夾。
+- **用壓縮檔**：在 GitHub 網頁登入後，切到 `dev` 分支 → Code → Download ZIP，解壓縮後在終端機 `cd` 進資料夾。
 
 ## 3. 打包
 
