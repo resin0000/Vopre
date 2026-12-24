@@ -386,11 +386,22 @@ impl Shell {
                 s.use_gpu = use_gpu;
                 s.gpu_limit_pct = gpu_limit_pct;
             }),
+            JobEvent::Ended => self.get_attention(),
             JobEvent::SongDeleted => {
                 if let Some(running) = self.running() {
                     running.settings.scan_cache_size();
                 }
             }
+        }
+    }
+
+    /// Flash the taskbar button, or bounce the Dock icon once, while the user is in another app.
+    /// The system stops it when they come back.
+    fn get_attention(self) {
+        if let Some(window) = self.window.get()
+            && untracked(|| window.state()).is_some_and(|state| !state.focused)
+        {
+            window.request_attention(false);
         }
     }
 

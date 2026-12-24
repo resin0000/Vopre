@@ -58,6 +58,8 @@ pub enum JobEvent {
         use_gpu: bool,
         gpu_limit_pct: u32,
     },
+    /// A job is done or has failed. Not when the user cancelled it.
+    Ended,
     /// A song's files are gone: the shell has Settings measure the cache again.
     SongDeleted,
 }

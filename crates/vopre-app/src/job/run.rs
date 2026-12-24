@@ -7,8 +7,8 @@ use vopre_core::engine::Engine;
 use vopre_core::job::{Cancel, Run};
 use vopre_protocol::{JobResult, JobRun, JobRunParams};
 
-use super::Screen;
 use super::status::Phase;
+use super::{JobEvent, Screen};
 use crate::player::Player;
 use crate::services::{sound, work};
 use crate::t;
@@ -172,7 +172,7 @@ impl Screen {
     }
 
     /// The run got into a new state: play the cue for its end, open or close the player, and tell
-    /// the shell whether a job is using models now.
+    /// the shell whether a job is using models now and when it has ended.
     pub(super) fn on_run_changed(self) {
         let (phase, busy, sound) = self.model.with(|model| {
             let phase = Phase::of(model.run());
@@ -190,6 +190,9 @@ impl Screen {
             self.touch_run();
             self.activity.set_job_busy(busy);
         });
+        if matches!(phase, Phase::Done | Phase::Failed) {
+            self.send(JobEvent::Ended);
+        }
     }
 
     /// A player for the finished song, or none (which stops one that was playing).
