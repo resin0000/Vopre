@@ -6,19 +6,19 @@ use nsh_core::prelude::*;
 use vopre_core::settings::{MAX_GPU_LIMIT_PCT, MIN_GPU_LIMIT_PCT};
 use vopre_protocol::DeviceStatus;
 
-use crate::job::{Screen, texts};
+use super::{Create, texts};
 use crate::t;
 use crate::ui::{
     Choice, MONO, card, muted, row, secondary, segments, slider, slider_row, small_title,
     success_color, view_of_width,
 };
 
-impl Screen {
+impl Create {
     pub(crate) fn compute_card(self) -> View {
-        let status = self.engine().info.device.status;
+        let status = self.job.engine().info.device.status;
         let has_gpu = status.has_gpu();
-        let on_gpu = computed(move || has_gpu && self.read(|model| model.use_gpu));
-        let limit = move || self.read(|model| model.gpu_limit_pct);
+        let on_gpu = computed(move || has_gpu && self.job.read(|model| model.use_gpu));
+        let limit = move || self.job.read(|model| model.gpu_limit_pct);
         let limit_row = matches!(status, DeviceStatus::Cuda).then(|| {
             slider_row(
                 text(|| t!("job.compute.limit")).text_xs(),
@@ -30,10 +30,10 @@ impl Screen {
                         f64::from(MAX_GPU_LIMIT_PCT),
                         5.0,
                     ),
-                    move || self.busy.get() || !on_gpu.get(),
+                    move || self.job.busy.get() || !on_gpu.get(),
                     move |v| {
-                        let use_gpu = self.model.with(|model| model.use_gpu);
-                        self.set_compute(use_gpu, v.round() as u32);
+                        let use_gpu = self.job.model.with(|model| model.use_gpu);
+                        self.job.set_compute(use_gpu, v.round() as u32);
                     },
                 ),
                 2.75,
@@ -65,7 +65,7 @@ impl Screen {
                             }))
                             .child(secondary(move || {
                                 if on_gpu.get() {
-                                    texts::device(&self.engine().info.device)
+                                    texts::device(&self.job.engine().info.device)
                                 } else {
                                     t!("job.compute.cpu_active")
                                 }
@@ -84,10 +84,10 @@ impl Screen {
                             Choice::new(true, || t!("job.compute.gpu")),
                             Choice::new(false, || t!("job.compute.cpu")),
                         ],
-                        move || self.busy.get() || !has_gpu,
+                        move || self.job.busy.get() || !has_gpu,
                         move |use_gpu| {
-                            let limit = self.model.with(|model| model.gpu_limit_pct);
-                            self.set_compute(use_gpu, limit);
+                            let limit = self.job.model.with(|model| model.gpu_limit_pct);
+                            self.job.set_compute(use_gpu, limit);
                         },
                     ))),
             )

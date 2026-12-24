@@ -6,7 +6,7 @@ use nsh_core::prelude::*;
 use vopre_core::settings::{DereverbLevel, MAX_BPM, MAX_HARMONY_VOICES, MAX_QUANTIZE};
 use vopre_protocol::{QuantizeGrid, QuantizeMode};
 
-use crate::job::Screen;
+use super::Create;
 use crate::t;
 use crate::ui::{
     Choice, card, checkbox, col, collapsible, disclosure_button, label, muted, number_input, rem,
@@ -14,18 +14,18 @@ use crate::ui::{
     with_hint,
 };
 
-impl Screen {
+impl Create {
     pub(super) fn midi_card(self) -> View {
-        let off = move || self.busy.get() || !self.option(|o| o.midi_enabled);
+        let off = move || self.job.busy.get() || !self.job.option(|o| o.midi_enabled);
         card()
             .child(
                 row()
                     .child(checkbox(
-                        move || self.option(|o| o.midi_enabled),
+                        move || self.job.option(|o| o.midi_enabled),
                         || t!("job.midi.master"),
-                        self.busy,
+                        self.job.busy,
                         move |on| {
-                            self.update_options(|o| {
+                            self.job.update_options(|o| {
                                 o.midi_enabled = on;
                                 if on && !o.run_main_midi && !o.run_backing_midi {
                                     o.run_main_midi = true;
@@ -47,18 +47,18 @@ impl Screen {
                     .border_color(|| theme().border)
                     .child(with_hint(
                         checkbox(
-                            move || self.option(|o| o.run_main_midi),
+                            move || self.job.option(|o| o.run_main_midi),
                             || t!("job.midi.main_sub"),
                             off,
-                            move |on| self.update_options(|o| o.run_main_midi = on),
+                            move |on| self.job.update_options(|o| o.run_main_midi = on),
                         ),
                         || t!("job.midi.main_sub_hint"),
                     ))
                     .child(row().child(checkbox(
-                        move || self.option(|o| o.run_backing_midi),
+                        move || self.job.option(|o| o.run_backing_midi),
                         || t!("job.midi.backing_sub"),
                         off,
-                        move |on| self.update_options(|o| o.run_backing_midi = on),
+                        move |on| self.job.update_options(|o| o.run_backing_midi = on),
                     ))),
             )
             .child(collapsible(self.show_midi, move || self.midi_details()))
@@ -66,9 +66,12 @@ impl Screen {
 
     fn midi_details(self) -> View {
         // By hand, de-reverb is one of the steps.
-        let dereverb = computed(move || self.option(|o| !o.is_manual() && o.effective_main_midi()));
-        let harmony = computed(move || self.option(|o| o.effective_backing_midi()));
-        let any = computed(move || self.option(|o| o.any_midi()));
+        let dereverb = computed(move || {
+            self.job
+                .option(|o| !o.is_manual() && o.effective_main_midi())
+        });
+        let harmony = computed(move || self.job.option(|o| o.effective_backing_midi()));
+        let any = computed(move || self.job.option(|o| o.any_midi()));
         ruled(view().gap_3())
             // Quantize always follows these two.
             .child(when(dereverb, move || underlined(self.dereverb_level())))
@@ -90,7 +93,7 @@ impl Screen {
             )
             .child(segments(
                 || t!("job.dereverb.title"),
-                move || self.option(|o| o.dereverb_level),
+                move || self.job.option(|o| o.dereverb_level),
                 DereverbLevel::ALL.map(|level| {
                     Choice::new(level, move || match level {
                         DereverbLevel::Off => t!("job.dereverb.off"),
@@ -103,43 +106,46 @@ impl Screen {
                         DereverbLevel::Heavy => t!("job.dereverb.heavy_hint"),
                     })
                 }),
-                self.busy,
-                move |level| self.update_options(|o| o.dereverb_level = level),
+                self.job.busy,
+                move |level| self.job.update_options(|o| o.dereverb_level = level),
             ))
     }
 
     fn harmony(self) -> View {
-        let auto = computed(move || self.option(|o| o.auto_harmony));
+        let auto = computed(move || self.job.option(|o| o.auto_harmony));
         col()
             .child(row().child(switch(
                 auto,
                 || t!("job.harmony.auto"),
-                self.busy,
-                move |on| self.update_options(|o| o.auto_harmony = on),
+                self.job.busy,
+                move |on| self.job.update_options(|o| o.auto_harmony = on),
             )))
             .child(slider_row(
                 label(|| t!("job.harmony.voices")),
                 slider(
                     || t!("job.harmony.voices"),
-                    move || self.option(|o| f64::from(o.harmony_voices)),
+                    move || self.job.option(|o| f64::from(o.harmony_voices)),
                     (0.0, f64::from(MAX_HARMONY_VOICES), 1.0),
-                    move || self.busy.get() || auto.get(),
-                    move |v| self.update_options(|o| o.harmony_voices = v.round().max(0.0) as u32),
+                    move || self.job.busy.get() || auto.get(),
+                    move |v| {
+                        self.job
+                            .update_options(|o| o.harmony_voices = v.round().max(0.0) as u32)
+                    },
                 ),
                 3.5,
                 value_text(move || {
                     if auto.get() {
                         t!("job.harmony.auto_value")
                     } else {
-                        self.option(|o| o.harmony_voices.to_string())
+                        self.job.option(|o| o.harmony_voices.to_string())
                     }
                 }),
             ))
     }
 
     fn quantize(self) -> View {
-        let strength = move || self.option(|o| o.quantize);
-        let off = computed(move || self.busy.get() || strength() <= 0.0);
+        let strength = move || self.job.option(|o| o.quantize);
+        let off = computed(move || self.job.busy.get() || strength() <= 0.0);
         // The choices are off while quantizing is, so each is described next to the strength.
         let hint = || {
             format!(
@@ -164,8 +170,11 @@ impl Screen {
                     || t!("job.quantize.label"),
                     strength,
                     (0.0, MAX_QUANTIZE, 0.1),
-                    self.busy,
-                    move |v| self.update_options(|o| o.quantize = (v * 10.0).round() / 10.0),
+                    self.job.busy,
+                    move |v| {
+                        self.job
+                            .update_options(|o| o.quantize = (v * 10.0).round() / 10.0)
+                    },
                 ),
                 3.5,
                 value_text(move || {
@@ -180,7 +189,7 @@ impl Screen {
                 choice(|| t!("job.quantize.mode")).child(view().flex_1().min_w_0().child(
                     segments(
                         || t!("job.quantize.mode"),
-                        move || self.option(|o| o.quantize_mode),
+                        move || self.job.option(|o| o.quantize_mode),
                         QuantizeMode::ALL.map(|mode| {
                             Choice::new(mode, move || match mode {
                                 QuantizeMode::Smart => t!("job.quantize.smart"),
@@ -188,7 +197,7 @@ impl Screen {
                             })
                         }),
                         off,
-                        move |mode| self.update_options(|o| o.quantize_mode = mode),
+                        move |mode| self.job.update_options(|o| o.quantize_mode = mode),
                     ),
                 )),
             )
@@ -196,11 +205,11 @@ impl Screen {
                 choice(|| t!("job.quantize.grid")).child(
                     view().flex_1().min_w_0().child(segments(
                         || t!("job.quantize.grid"),
-                        move || self.option(|o| o.quantize_grid),
+                        move || self.job.option(|o| o.quantize_grid),
                         QuantizeGrid::ALL
                             .map(|grid| Choice::new(grid, format!("1/{}", grid.per_beat() * 4))),
                         off,
-                        move |grid| self.update_options(|o| o.quantize_grid = grid),
+                        move |grid| self.job.update_options(|o| o.quantize_grid = grid),
                     )),
                 ),
             )
@@ -216,10 +225,11 @@ impl Screen {
                     || t!("job.bpm.label"),
                     self.bpm,
                     (0.0, MAX_BPM, 1.0),
-                    self.busy,
+                    self.job.busy,
                     move |bpm| {
                         self.bpm.set(bpm);
-                        self.update_options(|o| o.bpm = bpm.unwrap_or(0.0).clamp(0.0, MAX_BPM));
+                        self.job
+                            .update_options(|o| o.bpm = bpm.unwrap_or(0.0).clamp(0.0, MAX_BPM));
                     },
                 ))
                 .child(secondary(|| t!("job.bpm.hint")).flex_1()),

@@ -4,7 +4,9 @@
 //! shell::App (one window)  ── title bar, tabs, engine banner; owns settings, engine, language
 //!   ├─ first_run       no saved data folder yet
 //!   ├─ setup           uv / FFmpeg / Python env → start the sidecar → default models
-//!   ├─ job             source + options → job.run → result (with the player)
+//!   ├─ create          the form: source, options, models, Start
+//!   ├─ job             the run: models to download → job.run → its progress and end
+//!   ├─ songs           the processed songs, a finished or saved one with the player
 //!   ├─ settings_view   the Settings tab
 //!   └─ models          model library: search, download, delete
 //! ui/        styled controls      shared/    pieces several screens show

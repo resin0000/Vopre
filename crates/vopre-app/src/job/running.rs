@@ -7,7 +7,7 @@ use vopre_core::job_steps::StepState;
 use vopre_core::units;
 use vopre_protocol::Stage;
 
-use super::Screen;
+use super::JobHandle;
 use crate::shared::stage_text;
 use crate::t;
 use crate::ui::{
@@ -23,8 +23,8 @@ enum Shown {
     Skipped,
 }
 
-impl Screen {
-    pub(super) fn running(self) -> View {
+impl JobHandle {
+    pub fn running(self) -> View {
         let count = self.model.with(|model| match model.run() {
             Run::Running { steps, .. } => steps.iter().count(),
             _ => 0,

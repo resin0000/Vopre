@@ -20,22 +20,30 @@ All screens have the same form:
 |---|---|---|---|
 | `FirstRun` | until a folder is chosen | `view` | `Language`, `Chosen` |
 | `Setup` | until the engine is ready | `unfinished stop_installer view` | `TierChosen`, `Ready` (last), `ChangeFolder` |
-| `Job` | as long as the engine | `focus is_busy unfinished mode set_mode set_sound set_gpu_limit set_default_output_dir load_songs on_progress on_engine_exited view` | `OptionsChanged`, `ComputeChanged`, `Ended`, `SongDeleted` |
+| `TwoColumns` (goes with the new shell) | as long as the engine | `job songs focus view` | those of the next two |
+| ├ `JobHandle` | as long as the engine | `is_busy unfinished mode set_mode set_sound set_gpu_limit set_default_output_dir on_progress on_engine_exited` | `OptionsChanged`, `ComputeChanged`, `Ended` |
+| ├ `Songs` | as long as the engine | `load_songs` | `Deleted` |
+| └ `Create` | as long as the engine | – | – |
 | `Models` | from first opening, as long as the engine | `show hide unfinished view` | `Back` |
 | `SettingsScreen` | as long as the engine | `scan_cache_size unfinished view` | see `SettingsEvent` |
 
 Between screens:
 
-- **Job → Player**: `scope.run(|| Player::open(&tracks, volume, on_volume))`, then `view`, `toggle`,
-  `step_track`, `skip`, `close`. The job screen binds the keys, the player doesn't. `close` frees
+- **`job`, `create`, `songs`**: `job` has the engine, the model and the run, and knows neither of the
+  others. `Create` (the form) and `Songs` (the list, the picked song, the player) each hold a copy of
+  the `JobHandle` and don't import each other; `TwoColumns` puts them together. `Songs` hears of the
+  run through `JobHandle::follow`, in the same update as the views: with an effect, the result page
+  would be built before its player. Never call `on_run_changed` while `model` is borrowed.
+- **Songs → Player**: `scope.run(|| Player::open(&tracks, volume, on_volume))`, then `view`, `toggle`,
+  `step_track`, `skip`, `close`. `Songs` binds the keys, the player doesn't. `close` frees
   the player's signals: take its view away first (set the signal holding it to `None`), then close.
-- **Job → ModelPicker**: made inside the content of a `ui::dialog` that the job screen owns; the
-  example is in `models/picker.rs`. It reports `Chosen` or `Cancelled` and the job closes the dialog.
-- **The job's right side** shows the run or a song processed earlier, as `JobModel::saved_in_view`
+- **Create → ModelPicker**: made inside the content of a `ui::dialog` that the form owns; the
+  example is in `models/picker.rs`. It reports `Chosen` or `Cancelled` and the form closes the dialog.
+- **The right column** shows the run or a song processed earlier, as `JobModel::saved_in_view`
   says. Call `on_run_changed` after a transition of the model: the player follows the song in view.
-  Start and the tempo buttons (`job/tempo_redo.rs`) both go through `run_with_models`, which
+  Start and the tempo buttons (`songs/tempo_redo.rs`) both go through `run_with_models`, which
   downloads missing models first.
-- **`Activity`** (`Copy`): the job screen sets `job_busy`, the library sets `library_busy`. Whoever
+- **`Activity`** (`Copy`): `JobHandle` sets `job_busy`, the library sets `library_busy`. Whoever
   installs or deletes a model calls `models_changed()`; the others follow `models_revision()`.
 - **Engine**: an `Arc<Engine>` in the props. Await its requests in a `work::spawn_in` task; run what
   blocks (downloads, disk scans) in `work::run`. Only the shell reads engine events and kills the
@@ -165,7 +173,7 @@ Bind in `view()`, so that the key lives as long as the view: `on_key("escape", m
 - Reading a signal inside `Stored::with` or `Memo::with` can reach the same value again and panic.
   Read it first.
 
-- **Dropped files** (`job/file_drop.rs`): a view with `on_file_drop` gets everything dropped in it,
+- **Dropped files** (`create/file_drop.rs`): a view with `on_file_drop` gets everything dropped in it,
   except under a dialog. It can't refuse: the pointer says "copy" over a busy screen and for a web
   link too. On Windows nsh leaves out files with a `\\server\` path and then reports no drop. Keep
   "files are over it" in a signal of the view, which ends with it: a view that goes during a drag

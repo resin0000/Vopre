@@ -6,7 +6,7 @@ use nsh_core::prelude::*;
 use vopre_core::job::{Saved, SavedSong};
 
 use super::done::fact;
-use crate::job::Screen;
+use super::{FormReader, Songs};
 use crate::t;
 use crate::ui::{Tone, alert, body_text, col, heading, label, rem, row, spinner};
 
@@ -16,12 +16,12 @@ const SONG_HEIGHT: f32 = 22.0;
 /// The buttons for another tempo, where they are offered.
 const TEMPO_REDO_HEIGHT: f32 = 2.5;
 
-impl Screen {
-    pub(crate) fn saved_song(self, saved: Saved) -> View {
+impl Songs {
+    pub fn saved_song(self, saved: Saved, form: FormReader) -> View {
         let (name, content) = match saved {
             Saved::None => return view(),
             Saved::Loading(name) => (name, self.loading_song()),
-            Saved::Ready(song) => (song.name.clone(), self.ready_song(song)),
+            Saved::Ready(song) => (song.name.clone(), self.ready_song(song, form)),
             Saved::Failed { name, error } => {
                 let why = move || t!("job.saved.failed", error = error.as_str());
                 (name, view().child(alert(Tone::Danger, why)))
@@ -36,15 +36,14 @@ impl Screen {
                     .child(heading(name)),
             )
             .child(content)
-            .child(self.compute_card())
     }
 
-    fn ready_song(self, song: SavedSong) -> View {
+    fn ready_song(self, song: SavedSong, form: FormReader) -> View {
         let has_audio = !song.preview.is_empty();
         view()
             .gap_5()
             .children((!song.bpm.is_empty()).then(|| {
-                let redo = self.tempo_redo(&song.name, &song.dir, &song.bpm);
+                let redo = self.tempo_redo(&song.name, &song.dir, &song.bpm, form);
                 col()
                     .gap_3()
                     .child(fact(|| t!("job.done.bpm"), text(song.bpm)))

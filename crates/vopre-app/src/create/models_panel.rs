@@ -4,24 +4,26 @@ use nsh_base::theme;
 use nsh_core::prelude::*;
 use vopre_core::units;
 
-use crate::job::Screen;
+use super::Create;
 use crate::shared::{ModelRow, ModelState, model_list, role_label};
 use crate::t;
 use crate::ui::{
     Icon, card, collapsible, disclosure_button, icon, muted, row, ruled, small_title, success_color,
 };
 
-impl Screen {
+impl Create {
     pub(super) fn job_models(self) -> View {
         let models = computed(move || {
-            let (engine, form) = (self.engine(), self.form());
-            let models = self.read(|model| model.job_models(&engine.catalog, &form));
+            let (engine, form) = (self.job.engine(), self.form());
+            let models = self
+                .job
+                .read(|model| model.job_models(&engine.catalog, &form));
             models
                 .into_iter()
                 .map(|(id, role)| ModelRow {
                     name: engine.catalog.display_name(&id).to_string().into(),
                     role: Some(role_label(role).into()),
-                    state: self.models_state([&id]),
+                    state: self.job.models_state([&id]),
                 })
                 .collect::<Vec<_>>()
         });

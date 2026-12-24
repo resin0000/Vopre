@@ -8,8 +8,8 @@ use vopre_core::job::Run;
 use vopre_core::units;
 use vopre_protocol::{JobMode, JobResult};
 
+use super::{FormReader, Songs};
 use crate::i18n;
-use crate::job::Screen;
 use crate::services::open;
 use crate::t;
 use crate::ui::{
@@ -17,9 +17,9 @@ use crate::ui::{
     success_color, tag,
 };
 
-impl Screen {
-    pub(crate) fn done(self) -> View {
-        let finished = self.model.with(|model| match model.run() {
+impl Songs {
+    pub fn done(self, form: FormReader) -> View {
+        let finished = self.job.model.with(|model| match model.run() {
             Run::Done { result, elapsed } => Some((JobResult::clone(result), *elapsed)),
             _ => None,
         });
@@ -54,6 +54,7 @@ impl Screen {
                     &result.song,
                     &result.song_dir,
                     &result.bpm,
+                    form,
                 ))
             }))
             .child(self.song_actions(dir, true))
@@ -80,7 +81,7 @@ impl Screen {
                 button(|| t!("job.delete.button"))
                     .danger_outline()
                     .icon(Icon::Trash)
-                    .loading(move || self.read_run(|model| model.is_deleting()))
+                    .loading(move || self.job.read_run(|model| model.is_deleting()))
                     .on_press(move || self.confirm_delete_song())
             }))
     }

@@ -165,3 +165,85 @@ impl JobModel {
         self.missing_among(catalog, models.iter().map(|(id, _)| id))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{catalog, model, url_form};
+    use super::super::{JobForm, SourceKind};
+    use super::*;
+
+    /// What a job is started with says all about the models it needs: no look at the form.
+    #[test]
+    fn the_parameters_name_the_same_missing_models_as_the_form() {
+        let mut catalog = catalog();
+        catalog.lyric_models = serde_json::from_value(serde_json::json!({
+            "ja": ["lyric:tifa", "lyric:romaji_asr", "lyric:kashi_g2p"],
+            "zh": ["lyric:tifa", "lyric:pinyin_asr"]
+        }))
+        .unwrap();
+        let every_model = [
+            "kim.onnx",
+            "kara2.onnx",
+            "ft.onnx",
+            "mbr-light.ckpt",
+            "mbr.ckpt",
+            "game:medium",
+            "audio-separator:lists",
+            "beat_this",
+            "dettato",
+            "lyric:tifa",
+            "lyric:romaji_asr",
+            "lyric:kashi_g2p",
+            "lyric:pinyin_asr",
+        ];
+        // A file that is there and is named like audio.
+        let file = std::env::temp_dir().join(format!("vopre-plan-{}.wav", std::process::id()));
+        std::fs::write(&file, "").unwrap();
+        let mut seen = std::collections::BTreeSet::new();
+        for bits in 0..64_u32 {
+            let on = |bit: u32| bits & (1 << bit) != 0;
+            for kind in SourceKind::ALL {
+                for language in LyricLanguage::ALL {
+                    let mut job = model();
+                    job.set_mode(if on(0) {
+                        JobMode::Mmo
+                    } else {
+                        JobMode::Separate
+                    });
+                    job.source_kind = kind;
+                    job.file = Some(file.clone());
+                    job.missing = every_model.iter().map(|id| id.to_string()).collect();
+                    job.edit_options(|o| {
+                        (o.midi_enabled, o.run_main_midi, o.run_backing_midi) =
+                            (on(1), on(2), on(3));
+                        (o.lyric_enabled, o.lyric_language) = (on(4), language);
+                    });
+                    let form = JobForm {
+                        song: Some("Demo".into()),
+                        lyrics: if on(5) { "la la".into() } else { String::new() },
+                        ..url_form()
+                    };
+                    let run = job.checked_params(&catalog, &form).unwrap();
+                    let tempo = job.tempo_redo(&catalog, &form, "Demo", 140.0);
+                    for params in [run, tempo] {
+                        let by_form = job.required_missing(&catalog, &form, &params.source).ids;
+                        let by_params = job.missing_for(&catalog, &params).ids;
+                        assert_eq!(by_params, by_form, "{bits:06b} {kind:?} {language:?}");
+                        seen.extend(by_params);
+                    }
+                }
+            }
+        }
+        let _ = std::fs::remove_file(file);
+        // The cases did reach the models that only some jobs need.
+        for id in [
+            "ft.onnx",
+            "mbr.ckpt",
+            "game:medium",
+            "dettato",
+            "lyric:kashi_g2p",
+        ] {
+            assert!(seen.contains(id), "{id} in {seen:?}");
+        }
+    }
+}

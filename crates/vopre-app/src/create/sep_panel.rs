@@ -7,7 +7,7 @@ use vopre_core::job::SourceKind;
 use vopre_core::settings::{GameChoice, SepMethod, Tier};
 use vopre_protocol::{GameSize, JobMode, SepStep};
 
-use crate::job::{Screen, texts};
+use super::{Create, texts};
 use crate::models::picker::{self, ModelPicker, PickerEvent, PickerProps};
 use crate::shared::{ModelState, model_notes, model_status, step_label, tier_label};
 use crate::t;
@@ -16,10 +16,10 @@ use crate::ui::{
     segments, switch, tag, with_hint,
 };
 
-impl Screen {
+impl Create {
     pub(super) fn separation(self) -> View {
-        let mmo = computed(move || self.mode() == JobMode::Mmo);
-        let manual = computed(move || self.option(|o| o.is_manual()));
+        let mmo = computed(move || self.job.mode() == JobMode::Mmo);
+        let manual = computed(move || self.job.option(|o| o.is_manual()));
         let title = move || {
             if mmo.get() {
                 t!("job.mmo.tier_title")
@@ -36,13 +36,13 @@ impl Screen {
             )
             .child(segments(
                 title,
-                move || self.option(|o| o.method),
+                move || self.job.option(|o| o.method),
                 [
                     Choice::new(SepMethod::Auto, || t!("job.sep.auto")),
                     Choice::new(SepMethod::Manual, || t!("job.sep.manual")),
                 ],
-                self.busy,
-                move |method| self.update_options(|o| o.method = method),
+                self.job.busy,
+                move |method| self.job.update_options(|o| o.method = method),
             ))
             .child(when(manual, move || self.manual()).otherwise(move || self.tiers()))
     }
@@ -50,18 +50,18 @@ impl Screen {
     fn tiers(self) -> impl IntoElement {
         segments(
             || t!("job.mmo.tier_title"),
-            move || self.option(|o| o.tier),
+            move || self.job.option(|o| o.tier),
             Tier::ALL.map(|tier| {
                 Choice::new(tier, move || tier_label(tier)).tooltip(move || texts::tier_hint(tier))
             }),
-            self.busy,
-            move |tier| self.update_options(|o| o.tier = tier),
+            self.job.busy,
+            move |tier| self.job.update_options(|o| o.tier = tier),
         )
     }
 
     /// The steps to choose a model for. Tracked.
     fn manual_steps(self) -> &'static [SepStep] {
-        self.read(|model| -> &'static [SepStep] {
+        self.job.read(|model| -> &'static [SepStep] {
             let main_midi = model.options.effective_main_midi();
             if model.source_kind() == SourceKind::Song {
                 if main_midi { &[SepStep::Dereverb] } else { &[] }
@@ -75,7 +75,7 @@ impl Screen {
 
     pub(super) fn manual(self) -> View {
         let transcribes = computed(move || {
-            self.read(|model| {
+            self.job.read(|model| {
                 model.mode == JobMode::Separate && model.options.effective_main_midi()
             })
         });
@@ -94,18 +94,19 @@ impl Screen {
     fn manual_step(self, step: SepStep) -> View {
         let last = computed(move || self.manual_steps().last() == Some(&step));
         let enabled =
-            computed(move || step != SepStep::Dereverb || self.option(|o| o.manual.dereverb));
+            computed(move || step != SepStep::Dereverb || self.job.option(|o| o.manual.dereverb));
         let id = computed(move || {
-            let engine = self.engine();
-            self.option(|o| o.sep_model(&engine.catalog, step).map(str::to_owned))
+            let engine = self.job.engine();
+            self.job
+                .option(|o| o.sep_model(&engine.catalog, step).map(str::to_owned))
         });
         let name = move || match id.get() {
-            Some(id) => self.engine().catalog.display_name(&id).to_string(),
+            Some(id) => self.job.engine().catalog.display_name(&id).to_string(),
             None => t!("job.need_model"),
         };
         let arch = computed(move || {
             let id = id.get()?;
-            let engine = self.engine();
+            let engine = self.job.engine();
             let info = engine.catalog.separators.get(&id);
             info.map(|info| info.arch.clone())
         });
@@ -113,7 +114,7 @@ impl Screen {
             if !enabled.get() {
                 return t!("job.sep.dereverb_off_hint");
             }
-            let engine = self.engine();
+            let engine = self.job.engine();
             id.get()
                 .map(|id| model_notes::note(&id, engine.catalog.separators.get(&id)))
                 .unwrap_or_default()
@@ -157,8 +158,8 @@ impl Screen {
             });
         let toggle = (step == SepStep::Dereverb).then(|| {
             // The step's title is beside it.
-            switch(enabled, "", self.busy, move |on| {
-                self.update_options(|o| o.manual.dereverb = on);
+            switch(enabled, "", self.job.busy, move |on| {
+                self.job.update_options(|o| o.manual.dereverb = on);
             })
             .accessibility_label(|| Some(t!("job.sep.dereverb_toggle").into()))
         });
@@ -187,7 +188,7 @@ impl Screen {
                     button(|| t!("job.sep.change"))
                         .ghost()
                         .xsmall()
-                        .disabled(self.busy)
+                        .disabled(self.job.busy)
                         .on_press(move || self.picking.set(Some(step))),
                 )
         };
@@ -207,7 +208,7 @@ impl Screen {
                             move || enabled.get() && id.with(Option::is_some),
                             move || {
                                 model_status(move || match id.get() {
-                                    Some(id) => self.models_state([&id]),
+                                    Some(id) => self.job.models_state([&id]),
                                     None => ModelState::Installed,
                                 })
                             },
@@ -218,10 +219,10 @@ impl Screen {
 
     fn transcription(self) -> View {
         let state = move || {
-            let engine = self.engine();
-            let size: GameSize = self.option(|o| o.manual.game).into();
+            let engine = self.job.engine();
+            let size: GameSize = self.job.option(|o| o.manual.game).into();
             let ids = engine.catalog.game_sizes.get(size.as_str());
-            self.models_state(ids.into_iter().flatten())
+            self.job.models_state(ids.into_iter().flatten())
         };
         col()
             .child(
@@ -233,7 +234,7 @@ impl Screen {
             )
             .child(segments(
                 || t!("job.game.title"),
-                move || self.option(|o| o.manual.game),
+                move || self.job.option(|o| o.manual.game),
                 GameChoice::ALL.map(|size| {
                     Choice::new(size, move || match size {
                         GameChoice::Small => t!("job.game.small"),
@@ -246,8 +247,8 @@ impl Screen {
                         GameChoice::Large => t!("job.game.large_hint"),
                     })
                 }),
-                self.busy,
-                move |size| self.update_options(|o| o.manual.game = size),
+                self.job.busy,
+                move |size| self.job.update_options(|o| o.manual.game = size),
             ))
     }
 
@@ -264,8 +265,8 @@ impl Screen {
             close,
             move || {
                 let step = self.picking.get_untracked().unwrap_or(SepStep::Vocals);
-                let engine = self.engine();
-                let props = self.model.with(|model| PickerProps {
+                let engine = self.job.engine();
+                let props = self.job.model.with(|model| PickerProps {
                     engine: engine.clone(),
                     step,
                     current: model
@@ -277,7 +278,8 @@ impl Screen {
                 });
                 let picker = ModelPicker::new(props, move |event| {
                     if let PickerEvent::Chosen(step, id) = event {
-                        self.update_options(|o| o.manual.set_model(step, Some(id)));
+                        self.job
+                            .update_options(|o| o.manual.set_model(step, Some(id)));
                     }
                     close();
                 });

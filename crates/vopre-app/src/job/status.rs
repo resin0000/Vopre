@@ -1,24 +1,21 @@
-//! The right side: what the run is doing, how it ended, or a song processed earlier. `running`,
-//! `done` and `saved_song` have the larger ones.
+//! What the run is doing and how it ended, but for a finished song. `running` has the largest.
 
 use nsh_base::theme;
 use nsh_core::prelude::*;
-use vopre_core::job::{Run, Saved};
+use vopre_core::job::Run;
 use vopre_core::{engine, units};
-use vopre_protocol::JobMode;
 
-use super::{Screen, texts};
+use super::{JobHandle, texts};
 use crate::services::open;
 use crate::shared::{download_progress, stage_text};
 use crate::t;
 use crate::ui::{
-    Icon, Tone, alert, body_text, button, card, code, col, danger_color, heading, icon, kbd, label,
-    muted, rem, row, small_title, tag,
+    Icon, Tone, alert, body_text, button, code, col, danger_color, heading, icon, kbd, label, rem,
+    row,
 };
-use crate::window::work_area_color;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Phase {
+pub enum Phase {
     Idle,
     Downloading,
     Running,
@@ -40,109 +37,8 @@ impl Phase {
     }
 }
 
-impl Screen {
-    pub(super) fn status(self) -> View {
-        // A memo, so that reading the same song again leaves its page alone.
-        let saved = computed(move || self.read_run(|model| model.saved_in_view().clone()));
-        let content = dynamic(move || match saved.get() {
-            Saved::None => match self.phase.get() {
-                Phase::Idle => self.idle(),
-                Phase::Downloading => self.downloading(),
-                Phase::Running => self.running(),
-                Phase::Done => self.done(),
-                Phase::Cancelled => self.cancelled(),
-                Phase::Failed => self.failed(),
-            },
-            saved => self.saved_song(saved),
-        });
-        view().flex_1().min_w_0().bg(work_area_color()).child(
-            scroll().flex_1().min_h_0().child(
-                view().w_full().flex_grow(1.0).items_center().child(
-                    view()
-                        .w_full()
-                        .max_w(rem(52.0))
-                        .flex_grow(1.0)
-                        .p_6()
-                        .child(content),
-                ),
-            ),
-        )
-    }
-
-    fn idle(self) -> View {
-        let mmo = computed(move || self.mode() == JobMode::Mmo);
-        view()
-            .flex_grow(1.0)
-            .items_center()
-            .justify_center()
-            .gap_3()
-            .child(icon(Icon::Inbox, 2.5).text_color(|| theme().muted_foreground))
-            .child(
-                text(move || {
-                    if mmo.get() {
-                        t!("job.mmo.idle_title")
-                    } else {
-                        t!("job.idle.title")
-                    }
-                })
-                .text_lg()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_center(),
-            )
-            .child(
-                body_text(move || {
-                    if mmo.get() {
-                        t!("job.mmo.idle_body")
-                    } else {
-                        t!("job.idle.body")
-                    }
-                })
-                .text_center(),
-            )
-            .child(
-                view()
-                    .w_full()
-                    .max_w(rem(28.0))
-                    .pt_2()
-                    .gap_3()
-                    .child(when(mmo, flow_mmo).otherwise(move || self.flow_separate()))
-                    .child(self.compute_card()),
-            )
-    }
-
-    fn flow_separate(self) -> View {
-        let main = computed(move || self.option(|o| o.effective_main_midi()));
-        let backing = computed(move || self.option(|o| o.effective_backing_midi()));
-        let used = |on: Memo<bool>| {
-            move || {
-                if on.get() {
-                    t!("job.flow.active")
-                } else {
-                    t!("job.flow.skip")
-                }
-            }
-        };
-        flow(move || match (main.get(), backing.get()) {
-            (true, true) => t!("job.flow.tag_both"),
-            (true, false) => t!("job.flow.tag_main"),
-            (false, true) => t!("job.flow.tag_back"),
-            (false, false) => t!("job.flow.tag_stems"),
-        })
-        .child(flow_row(
-            || t!("job.flow.sep_1"),
-            || t!("job.flow.required"),
-            true,
-        ))
-        .child(flow_row(|| t!("job.flow.sep_2"), used(main), main))
-        .child(flow_row(|| t!("job.flow.sep_3"), used(backing), backing))
-        .child(flow_row(
-            || t!("job.flow.sep_4"),
-            || t!("job.flow.output"),
-            true,
-        ))
-    }
-
-    fn downloading(self) -> View {
+impl JobHandle {
+    pub fn downloading(self) -> View {
         let body = move || {
             let engine = self.engine();
             self.read_run(|model| {
@@ -211,7 +107,7 @@ impl Screen {
             )
     }
 
-    fn cancelled(self) -> View {
+    pub fn cancelled(self) -> View {
         let body = move || {
             self.read_run(|model| match model.run() {
                 Run::Cancelled { download: true, .. } => t!("job.cancelled.download"),
@@ -231,7 +127,7 @@ impl Screen {
             .child(body_text(body))
     }
 
-    fn failed(self) -> View {
+    pub fn failed(self) -> View {
         let message = move || {
             self.read_run(|model| match model.run() {
                 Run::Failed(error) => texts::job_error(error),
@@ -290,60 +186,4 @@ impl Screen {
                 },
             ))
     }
-}
-
-/// What a job will do, step by step.
-fn flow(summary: impl Fn() -> String + 'static) -> View {
-    card().gap(px(0.0)).child(
-        row()
-            .pb_2()
-            .flex_wrap()
-            .justify_between()
-            .child(small_title(|| t!("job.flow.title")))
-            .child(muted(summary)),
-    )
-}
-
-fn flow_row(
-    step: fn() -> String,
-    state: impl Fn() -> String + 'static,
-    on: impl IntoReactive<bool>,
-) -> View {
-    let on = on.into_reactive();
-    row()
-        .py(px(6.0))
-        .border_t_1()
-        .border_color(|| theme().border)
-        .child(text(step).text_xs().flex_1().text_color(move || {
-            if on.get() {
-                theme().foreground
-            } else {
-                theme().muted_foreground
-            }
-        }))
-        .child(tag(Tone::Neutral, state))
-}
-
-fn flow_mmo() -> View {
-    flow(|| t!("job.flow.mmo_tag"))
-        .child(flow_row(
-            || t!("job.flow.mmo_1"),
-            || t!("job.flow.active"),
-            true,
-        ))
-        .child(flow_row(
-            || t!("job.flow.mmo_2"),
-            || t!("job.flow.active"),
-            true,
-        ))
-        .child(flow_row(
-            || t!("job.flow.mmo_3"),
-            || t!("job.flow.skip"),
-            false,
-        ))
-        .child(flow_row(
-            || t!("job.flow.mmo_4"),
-            || t!("job.flow.only_file"),
-            true,
-        ))
 }

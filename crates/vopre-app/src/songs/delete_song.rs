@@ -6,17 +6,17 @@ use std::time::Duration;
 use vopre_core::{cache_prune, units};
 use vopre_protocol::{SongsDelete, SongsDeleteParams, SongsDeleteResult};
 
-use crate::job::{JobEvent, Screen};
+use super::{Songs, SongsEvent};
 use crate::services::work;
 use crate::t;
 use crate::ui::{Confirm, ToastKind, confirm, toast};
 
-impl Screen {
+impl Songs {
     pub(super) fn confirm_delete_song(self) {
-        let Some(song) = self.model.with(|model| model.song_to_delete()) else {
+        let Some(song) = self.job.model.with(|model| model.song_to_delete()) else {
             return;
         };
-        let cache = self.engine().data().song_cache().join(&song.name);
+        let cache = self.job.engine().data().song_cache().join(&song.name);
         let cache_size = units::bytes(cache_prune::dir_size(&cache));
         let question = Confirm {
             title: t!("job.delete.title", name = song.name.as_str()),
@@ -31,41 +31,40 @@ impl Screen {
             keep: None,
             danger: true,
         };
-        confirm(self.scope, question, move || self.delete_song(song));
+        confirm(self.job.scope, question, move || self.delete_song(song));
     }
 
     fn delete_song(self, song: SongsDeleteParams) {
-        if !self.model.with(|model| model.begin_delete(&song.name)) {
+        if !self.job.model.with(|model| model.begin_delete(&song.name)) {
             return;
         }
         let player = self.take_player();
-        self.on_run_changed();
+        self.job.on_run_changed();
         // After this update, when the player's view is gone. Closing it comes first: Windows
         // can't delete a file that is still open.
-        work::after(self.scope, Duration::ZERO, move || {
+        work::after(self.job.scope, Duration::ZERO, move || {
             if let Some(player) = player {
                 player.close();
             }
-            let engine = self.engine();
-            let task = work::spawn_in(self.scope, async move {
+            let engine = self.job.engine();
+            work::spawn_in(self.job.scope, async move {
                 let result = match engine.sidecar.request::<SongsDelete>(&song) {
                     Ok(pending) => pending.wait_async().await,
                     Err(err) => Err(err),
                 };
                 self.on_song_deleted(&song.name, result);
             });
-            self.task.replace(Some(task));
         });
     }
 
     fn on_song_deleted(self, name: &str, result: Result<SongsDeleteResult, vopre_sidecar::Error>) {
-        let result = self.model.with(|model| model.finish_delete(result));
+        let result = self.job.model.with(|model| model.finish_delete(result));
         // After a failure the player opens again.
-        self.on_run_changed();
+        self.job.on_run_changed();
         self.reload_songs();
         match result {
             Ok(kept) => {
-                self.send(JobEvent::SongDeleted);
+                self.send(SongsEvent::Deleted);
                 if kept == 0 {
                     toast(ToastKind::Success, t!("job.delete.done", name = name));
                 } else {

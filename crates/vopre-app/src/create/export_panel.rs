@@ -2,17 +2,17 @@
 
 use nsh_core::prelude::*;
 
-use crate::job::Screen;
+use super::Create;
 use crate::t;
 use crate::ui::{
     Icon, Tone, button, card, checkbox, col, name_with_path, row, secondary, small_title, tag,
     with_hint,
 };
 
-impl Screen {
+impl Create {
     pub(super) fn export_box(self) -> View {
         // The score is written from the main-vocal MIDI.
-        let has_score = computed(move || self.option(|o| o.effective_main_midi()));
+        let has_score = computed(move || self.job.option(|o| o.effective_main_midi()));
         card()
             .gap(px(6.0))
             .child(
@@ -25,32 +25,32 @@ impl Screen {
             )
             .child(with_hint(
                 checkbox(
-                    move || self.option(|o| o.dawproject),
+                    move || self.job.option(|o| o.dawproject),
                     || t!("job.export.dawproject"),
-                    self.busy,
-                    move |on| self.update_options(|o| o.dawproject = on),
+                    self.job.busy,
+                    move |on| self.job.update_options(|o| o.dawproject = on),
                 ),
                 || t!("job.export.dawproject_hosts"),
             ))
             .child(row().child(checkbox(
-                move || self.option(|o| o.rpp),
+                move || self.job.option(|o| o.rpp),
                 || t!("job.export.rpp"),
-                self.busy,
-                move |on| self.update_options(|o| o.rpp = on),
+                self.job.busy,
+                move |on| self.job.update_options(|o| o.rpp = on),
             )))
             .child(row().child(checkbox(
-                move || has_score.get() && self.option(|o| o.musicxml),
+                move || has_score.get() && self.job.option(|o| o.musicxml),
                 || t!("job.export.musicxml"),
-                move || self.busy.get() || !has_score.get(),
-                move |on| self.update_options(|o| o.musicxml = on),
+                move || self.job.busy.get() || !has_score.get(),
+                move |on| self.job.update_options(|o| o.musicxml = on),
             )))
     }
 
     pub(super) fn output_box(self) -> View {
-        let once = computed(move || self.read(|model| model.output_dir_override.is_some()));
+        let once = computed(move || self.job.read(|model| model.output_dir_override.is_some()));
         let dir = computed(move || {
-            let dir = self.read(|model| model.effective_output_dir());
-            dir.unwrap_or_else(|| self.engine().info.paths.songs.clone())
+            let dir = self.job.read(|model| model.effective_output_dir());
+            dir.unwrap_or_else(|| self.job.engine().info.paths.songs.clone())
                 .display()
                 .to_string()
         });
@@ -75,14 +75,14 @@ impl Screen {
                     button(|| t!("job.output_dir.clear_once"))
                         .ghost()
                         .xsmall()
-                        .disabled(self.busy)
+                        .disabled(self.job.busy)
                         .on_press(move || self.set_output_dir_once(None))
                 }))
                 .child(
                     button(|| t!("job.output_dir.choose_once"))
                         .xsmall()
                         .icon(Icon::FolderOpen)
-                        .disabled(self.busy)
+                        .disabled(self.job.busy)
                         .on_press(move || self.choose_output_dir()),
                 ),
         )

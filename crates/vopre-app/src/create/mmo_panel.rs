@@ -5,16 +5,16 @@ use nsh_core::prelude::*;
 use vopre_core::settings::{MAX_MMO_GAIN_DB, MIN_MMO_GAIN_DB};
 use vopre_protocol::MmoFormat;
 
-use crate::job::Screen;
+use super::Create;
 use crate::t;
 use crate::ui::{
     Choice, MONO, card, card_title, col, danger_color, muted, secondary, segments, slider,
     slider_row, small_title, with_hint,
 };
 
-impl Screen {
+impl Create {
     pub(super) fn mmo_panel(self) -> View {
-        let gain = move || self.option(|o| o.mmo_backing_gain_db);
+        let gain = move || self.job.option(|o| o.mmo_backing_gain_db);
         let fact = |name: fn() -> String, value: Text| {
             col().gap(px(2.0)).child(secondary(name)).child(value)
         };
@@ -36,9 +36,10 @@ impl Screen {
                     || t!("job.mmo.gain_label"),
                     gain,
                     (MIN_MMO_GAIN_DB, MAX_MMO_GAIN_DB, 0.5),
-                    self.busy,
+                    self.job.busy,
                     move |v| {
-                        self.update_options(|o| o.mmo_backing_gain_db = (v * 2.0).round() / 2.0);
+                        self.job
+                            .update_options(|o| o.mmo_backing_gain_db = (v * 2.0).round() / 2.0);
                     },
                 ),
                 3.75,
@@ -57,7 +58,7 @@ impl Screen {
                     .child(secondary(|| t!("job.mmo.format_label")))
                     .child(segments(
                         || t!("job.mmo.format_label"),
-                        move || self.option(|o| o.mmo_format),
+                        move || self.job.option(|o| o.mmo_format),
                         MmoFormat::ALL.map(|format| {
                             Choice::new(format, move || match format {
                                 MmoFormat::Wav => t!("job.mmo.fmt_wav"),
@@ -65,8 +66,8 @@ impl Screen {
                                 MmoFormat::Mp3 => t!("job.mmo.fmt_mp3"),
                             })
                         }),
-                        self.busy,
-                        move |format| self.update_options(|o| o.mmo_format = format),
+                        self.job.busy,
+                        move |format| self.job.update_options(|o| o.mmo_format = format),
                     )),
             )
     }

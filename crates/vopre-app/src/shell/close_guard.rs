@@ -15,7 +15,8 @@ impl Shell {
             Screen::Blank | Screen::FirstRun(_) => None,
             Screen::Setup(setup) => setup.unfinished(),
             Screen::Job(running) => running
-                .job
+                .columns
+                .job()
                 .unfinished()
                 .or_else(|| running.settings.unfinished())
                 .or_else(|| running.models.get()?.unfinished()),

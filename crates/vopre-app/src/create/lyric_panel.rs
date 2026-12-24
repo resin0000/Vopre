@@ -4,7 +4,7 @@
 use nsh_core::prelude::*;
 use vopre_protocol::LyricLanguage;
 
-use crate::job::Screen;
+use super::Create;
 use crate::t;
 use crate::ui::{
     Choice, card, checkbox, collapsible, disclosure_button, rem, row, ruled, secondary, segments,
@@ -14,21 +14,21 @@ use crate::ui::{
 /// The box grows with the lyrics between these.
 const LINES: (f32, f32) = (4.0, 8.0);
 
-impl Screen {
+impl Create {
     pub(super) fn lyric_card(self) -> View {
         card()
             .child(
                 row()
                     .child(with_hint(
                         checkbox(
-                            move || self.option(|o| o.lyric_enabled),
+                            move || self.job.option(|o| o.lyric_enabled),
                             || t!("job.lyric.enable"),
-                            self.busy,
+                            self.job.busy,
                             move |on| {
                                 if on {
                                     self.show_lyrics.set(true);
                                 }
-                                self.update_options(|o| o.lyric_enabled = on);
+                                self.job.update_options(|o| o.lyric_enabled = on);
                             },
                         ),
                         || t!("job.lyric.hint"),
@@ -42,9 +42,11 @@ impl Screen {
     }
 
     fn lyric_details(self) -> View {
-        let text_only =
-            computed(move || self.option(|o| o.lyric_enabled && !o.effective_main_midi()));
-        let off = computed(move || self.busy.get() || !self.option(|o| o.lyric_enabled));
+        let text_only = computed(move || {
+            self.job
+                .option(|o| o.lyric_enabled && !o.effective_main_midi())
+        });
+        let off = computed(move || self.job.busy.get() || !self.job.option(|o| o.lyric_enabled));
         let lines = move || {
             let lines = self.lyrics.with(|text| text.split('\n').count());
             (lines as f32).clamp(LINES.0, LINES.1)
@@ -53,7 +55,7 @@ impl Screen {
             .child(when(text_only, || secondary(|| t!("job.lyric.text_only"))))
             .child(segments(
                 || t!("job.lyric.title"),
-                move || self.option(|o| o.lyric_language),
+                move || self.job.option(|o| o.lyric_language),
                 LyricLanguage::ALL.map(|language| {
                     Choice::new(language, move || match language {
                         LyricLanguage::Ja => t!("job.lyric.ja"),
@@ -61,13 +63,13 @@ impl Screen {
                     })
                 }),
                 off,
-                move |language| self.update_options(|o| o.lyric_language = language),
+                move |language| self.job.update_options(|o| o.lyric_language = language),
             ))
             .child(row().child(checkbox(
-                move || self.option(|o| o.lyric_romanization),
+                move || self.job.option(|o| o.lyric_romanization),
                 || t!("job.lyric.romanization"),
                 off,
-                move |on| self.update_options(|o| o.lyric_romanization = on),
+                move |on| self.job.update_options(|o| o.lyric_romanization = on),
             )))
             .child(
                 text_area(

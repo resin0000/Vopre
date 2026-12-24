@@ -8,13 +8,12 @@ use nsh_core::element::clipboard_text;
 use nsh_core::prelude::*;
 use vopre_core::job::{JobModel, SourceKind};
 
-use crate::job::{Screen, Songs, texts};
+use super::{Create, texts};
 use crate::services::work;
 use crate::t;
 use crate::ui::{
     Button, Choice, Icon, button, card_title, checkbox, col, danger_color, icon_button, info_hint,
-    label, muted, name_with_path, rem, row, secondary, segments, select, spinner, text_input,
-    view_of_width, with_hint, with_placeholder,
+    label, name_with_path, rem, row, secondary, segments, text_input, view_of_width, with_hint,
 };
 
 /// Both "choose a file" buttons get this width, fitting the longest label.
@@ -25,9 +24,9 @@ const KEEP_VIDEO_ROW: f32 = 1.25;
 /// The others reserve it too, so switching the source doesn't move what's below.
 const SOURCE_BODY: f32 = 2.0 + 0.5 + INST_ROW + 0.5 + KEEP_VIDEO_ROW;
 
-impl Screen {
-    pub(super) fn source_panel(self) -> View {
-        let kind = computed(move || self.read(JobModel::source_kind));
+impl Create {
+    pub(super) fn source_panel(self, song_list: impl Fn() -> View + 'static) -> View {
+        let kind = computed(move || self.job.read(JobModel::source_kind));
         let hint = || {
             format!(
                 "{}: {}\n{}: {}\n{}: {}",
@@ -51,9 +50,10 @@ impl Screen {
                         SourceKind::Song => t!("job.source.song"),
                     })
                 }),
-                self.source_locked,
+                self.job.source_locked,
                 move |kind| {
-                    self.load_saved(|model, picked| model.set_source_kind(kind, picked));
+                    let pick_kind = self.pick_kind.get();
+                    pick_kind(kind);
                     self.source_error.set(None);
                 },
             ))
@@ -63,7 +63,7 @@ impl Screen {
                     .child(dynamic(move || match kind.get() {
                         SourceKind::File => self.file_source(),
                         SourceKind::Url => self.url_source(),
-                        SourceKind::Song => self.song_source(),
+                        SourceKind::Song => song_list(),
                     })),
             )
             .child(when(
@@ -79,7 +79,7 @@ impl Screen {
     }
 
     fn file_source(self) -> View {
-        let file = computed(move || self.read(|model| model.file.clone()));
+        let file = computed(move || self.job.read(|model| model.file.clone()));
         let name = move || match file.get() {
             Some(path) => file_name(&path),
             None => t!("job.source.no_file"),
@@ -131,67 +131,19 @@ impl Screen {
                 row()
                     .h(rem(KEEP_VIDEO_ROW))
                     .child(checkbox(
-                        move || self.option(|o| o.keep_video),
+                        move || self.job.option(|o| o.keep_video),
                         || t!("job.source.keep_video"),
-                        self.source_locked,
-                        move |on| self.update_options(|o| o.keep_video = on),
+                        self.job.source_locked,
+                        move |on| self.job.update_options(|o| o.keep_video = on),
                     ))
                     .child(info_hint(|| t!("job.source.keep_video_hint"))),
-            )
-    }
-
-    fn song_source(self) -> View {
-        row()
-            .min_h(rem(2.0))
-            .child(view().flex_1().min_w_0().child(dynamic(move || {
-                match self.songs.get() {
-                    Songs::Loading => row()
-                        .child(spinner(0.875))
-                        .child(label(|| t!("job.songs.loading")))
-                        .into_element(),
-                    Songs::Failed(error) => {
-                        label(move || t!("job.songs.failed", error = error.as_str()))
-                            .text_color(danger_color)
-                            .into_element()
-                    }
-                    Songs::Loaded if self.song_names.with(Vec::is_empty) => {
-                        label(|| t!("job.songs.empty"))
-                            .text_color(|| theme().muted_foreground)
-                            .into_element()
-                    }
-                    Songs::Loaded => with_placeholder(
-                        select(
-                            || t!("job.source.song"),
-                            self.song,
-                            move || {
-                                let all = self.song_names.get().into_iter();
-                                all.map(|name| (name.clone(), name)).collect()
-                            },
-                            self.source_locked,
-                            move |song| {
-                                self.song.set(Some(song));
-                                self.source_error.set(None);
-                                self.load_saved(JobModel::show_saved);
-                            },
-                        ),
-                        move || self.song.with(Option::is_none),
-                        || muted(|| t!("job.songs.choose")),
-                    )
-                    .into_element(),
-                }
-            })))
-            .child(
-                icon_button(|| Icon::RefreshCw, || t!("job.songs.refresh"))
-                    .small()
-                    .disabled(self.source_locked)
-                    .on_press(move || self.refresh_songs()),
             )
     }
 
     /// The optional official instrumental: a YouTube link typed or pasted into the box, or a
     /// local file. A chosen file takes the box's place until it is cleared.
     fn inst_row(self) -> View {
-        let file = computed(move || self.read(|model| model.inst_file.clone()));
+        let file = computed(move || self.job.read(|model| model.inst_file.clone()));
         // Fixed height, so picking or clearing a file doesn't nudge the panels below.
         row()
             .h(rem(INST_ROW))
@@ -235,7 +187,7 @@ impl Screen {
                 .small()
                 .grow()
                 .icon(Icon::FolderOpen)
-                .disabled(self.source_locked)
+                .disabled(self.job.source_locked)
                 .on_press(move || choose(self)),
         )
     }
@@ -248,9 +200,9 @@ impl Screen {
     ) -> Button {
         icon_button(|| Icon::Close, name)
             .xsmall()
-            .disabled(self.source_locked)
+            .disabled(self.job.source_locked)
             .on_press(move || {
-                self.change(|model| file(model).take().is_some());
+                self.job.change(|model| file(model).take().is_some());
                 self.source_error.set(None);
                 // The button goes and would take the focus with it.
                 self.focus();
@@ -265,15 +217,15 @@ impl Screen {
             self.source_error.set(None);
         })
         .element_ref(&field)
-        .disabled(self.source_locked)
+        .disabled(self.job.source_locked)
         .on_context_menu(move |_: &ContextMenuEvent| {
-            if self.source_locked.get_untracked() {
+            if self.job.source_locked.get_untracked() {
                 return;
             }
-            work::spawn_in(self.scope, async move {
+            work::spawn_in(self.job.scope, async move {
                 let pasted = clipboard_text().await;
                 let link = pasted.split_whitespace().collect::<Vec<_>>().join(" ");
-                if link.is_empty() || self.source_locked.get_untracked() {
+                if link.is_empty() || self.job.source_locked.get_untracked() {
                     return;
                 }
                 value.set(link);

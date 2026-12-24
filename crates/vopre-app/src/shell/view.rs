@@ -40,7 +40,7 @@ impl Shell {
                 Screen::Job(running) => match self.models_shown() {
                     Some(models) => whole(models.view()),
                     None if settings_tab.get() => whole(running.settings.view()),
-                    None => running.job.view(),
+                    None => running.columns.view(),
                 },
             }
         }))

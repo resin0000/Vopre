@@ -5,15 +5,15 @@ use nsh_core::PointerEvents;
 use nsh_core::prelude::*;
 use vopre_core::job::{JobModel, local_paths};
 
-use crate::job::Screen;
+use super::Create;
 
-impl Screen {
+impl Create {
     /// Make `root`, the whole screen, take dropped files, with a frame while they are over it.
     /// nsh doesn't look past an open dialog for a place to drop, so none gets here from there.
     pub(crate) fn accept_files(self, root: View) -> View {
         // Belongs to the view: if that goes during a drag, nobody hears the drag leave.
         let over = signal(false);
-        let framed = computed(move || over.get() && self.read_run(JobModel::takes_files));
+        let framed = computed(move || over.get() && self.job.read_run(JobModel::takes_files));
         root.on_file_drag_enter(move |event: &FileDragEvent| {
             // Not for a link, nor for files in a network folder (`\\server\..`): nsh accepts the
             // drag but names no files, and doesn't report the drop.
@@ -36,13 +36,13 @@ impl Screen {
 
     fn drop_files(self, uris: &[String]) {
         let mut dropped = None;
-        self.change(|model| {
+        self.job.change(|model| {
             dropped = model.drop_files(local_paths(uris));
             dropped.is_some()
         });
         if let Some(result) = dropped {
             // The source is a file now, which hides a saved song.
-            self.on_run_changed();
+            self.job.on_run_changed();
             self.source_error.set(result.err());
         }
     }

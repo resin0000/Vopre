@@ -8,52 +8,24 @@ use vopre_core::job::Cancel;
 use vopre_protocol::{JobResult, JobRun, JobRunParams};
 
 use super::status::Phase;
-use super::{JobEvent, Screen};
-use crate::player::Player;
+use super::{JobEvent, JobHandle, RunChange};
 use crate::services::{sound, work};
 use crate::t;
 use crate::ui::{Confirm, confirm_while, confirming};
 
-impl Screen {
-    pub(crate) fn start(self) {
-        untracked(|| {
-            let blocked = self
-                .model
-                .with(|model| model.is_busy() || model.is_deleting());
-            if blocked || self.start_blocker().is_some() {
-                return;
-            }
-            let (engine, form) = (self.engine(), self.form());
-            let params = self
-                .model
-                .with(|model| model.checked_params(&engine.catalog, &form));
-            let params = match params {
-                Ok(params) => params,
-                Err(err) => {
-                    self.source_error.set(Some(err));
-                    return;
-                }
-            };
-            self.run_with_models(params);
-        });
-    }
-
+impl JobHandle {
     /// Run the job, after downloading the models it needs that are missing.
-    pub(crate) fn run_with_models(self, params: JobRunParams) {
-        let (engine, form) = (self.engine(), self.form());
+    pub fn run_with_models(self, params: JobRunParams) {
+        let engine = self.engine();
         self.refresh_models();
-        let missing = self.model.with(|model| {
-            model
-                .required_missing(&engine.catalog, &form, &params.source)
-                .ids
-        });
+        let missing = self
+            .model
+            .with(|model| model.missing_for(&engine.catalog, &params).ids);
         if missing.is_empty() {
             self.run_job(params, false);
         } else {
             self.download_then_run(missing, params);
         }
-        // The button is off now and would take the focus with it.
-        self.focus();
     }
 
     fn download_then_run(self, ids: Vec<String>, params: JobRunParams) {
@@ -151,15 +123,7 @@ impl Screen {
             self.send(JobEvent::Ended);
         }
         // Even a cancelled job may have written a song's files.
-        self.reload_songs();
-    }
-
-    /// Read the songs again after a job or a deletion. Not from an engine that is gone: the list
-    /// would only turn into an error, and the one that replaces it reads its own.
-    pub(crate) fn reload_songs(self) {
-        if self.engine().sidecar.is_alive() {
-            self.load_songs();
-        }
+        self.tell(RunChange::Ended);
     }
 
     pub(super) fn stop_ticker(self) {
@@ -171,7 +135,7 @@ impl Screen {
     /// Escape or the Cancel button. Asks first when a job runs, which has work to lose; a download
     /// goes on from the finished files. The question is about this one job: it goes when the job
     /// ends.
-    pub(crate) fn request_cancel(self) {
+    pub fn request_cancel(self) {
         if untracked(confirming) {
             return;
         }
@@ -207,51 +171,17 @@ impl Screen {
 
     /// The run, the saved song or a deletion got into a new state: show it, have the player play
     /// the song in view, and tell the shell whether a job is using models now.
-    pub(crate) fn on_run_changed(self) {
+    pub fn on_run_changed(self) {
         let (phase, busy, free) = self
             .model
             .with(|model| (Phase::of(model.run()), model.is_busy(), model.is_free()));
         batch(|| {
-            self.update_player();
+            self.tell(RunChange::State);
             self.phase.set(phase);
             self.busy.set(busy);
             self.source_locked.set(!free);
             self.touch_run();
             self.activity.set_job_busy(busy);
         });
-    }
-
-    /// A player for the song in view, or none (which stops one that was playing). It goes on when
-    /// the tracks are still the same. A job in between empties them, so files that it wrote again
-    /// are opened again.
-    fn update_player(self) {
-        let (tracks, volume) = self.model.with(|model| {
-            let tracks = model.tracks_in_view().to_vec();
-            (tracks, model.options.preview_volume)
-        });
-        if self.player_tracks.with(|playing| *playing == tracks) {
-            return;
-        }
-        if let Some(old) = self.take_player() {
-            work::after(self.scope, Duration::ZERO, move || old.close());
-        }
-        let player = self.scope.run(|| {
-            Player::open(&tracks, volume, move |pct| {
-                self.update_options(|o| o.preview_volume = pct);
-            })
-        });
-        if player.is_some() {
-            self.player.set(player);
-        }
-        self.player_tracks.replace(tracks);
-    }
-
-    /// Takes the player's view away. Close the player after this update, when the view is gone.
-    pub(crate) fn take_player(self) -> Option<Player> {
-        let old = self.player.get_untracked();
-        if old.is_some() {
-            self.player.set(None);
-        }
-        old
     }
 }

@@ -3,6 +3,7 @@
 //! they need when they are made and ask for everything else with events, which end up here.
 
 mod close_guard;
+mod two_columns;
 mod view;
 
 use std::path::PathBuf;
@@ -23,15 +24,17 @@ use vopre_env::ReleaseUpdate;
 use vopre_protocol::{JobMode, Language, LanguageParams, Notification, SepStep, SetLanguage};
 use vopre_sidecar::Event;
 
+use self::two_columns::TwoColumns;
 use crate::Launch;
 use crate::activity::Activity;
 use crate::first_run::{FirstRun, FirstRunEvent, FirstRunProps};
 use crate::i18n;
-use crate::job::{Job, JobEvent, JobProps};
+use crate::job::{JobEvent, JobProps};
 use crate::models::{Models, ModelsEvent, ModelsProps};
 use crate::services::{open, work};
 use crate::settings_view::{SettingsEvent, SettingsProps, SettingsScreen};
 use crate::setup::{Setup, SetupEvent, SetupProps};
+use crate::songs::SongsEvent;
 use crate::{ui, window as app_window};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,7 +60,7 @@ impl Tab {
 /// The screens of a running engine.
 #[derive(Clone, Copy)]
 struct Running {
-    job: Job,
+    columns: TwoColumns,
     settings: SettingsScreen,
     activity: Activity,
     /// The model library, made when it is first opened.
@@ -327,7 +330,7 @@ impl Shell {
             |emit| {
                 let settings = self.settings.get_untracked();
                 let activity = Activity::new();
-                let job = Job::new(
+                let columns = TwoColumns::new(
                     JobProps {
                         engine: engine.clone(),
                         options: settings.job,
@@ -336,6 +339,7 @@ impl Shell {
                         activity,
                     },
                     emit,
+                    self.emitter(self.turn.get(), Self::on_songs_event),
                 );
                 let settings = SettingsScreen::new(
                     SettingsProps {
@@ -348,7 +352,7 @@ impl Shell {
                 );
                 self.pump_events(events);
                 Screen::Job(Running {
-                    job,
+                    columns,
                     settings,
                     activity,
                     models: signal_with(None, SignalEquals::Never),
@@ -387,7 +391,12 @@ impl Shell {
                 s.gpu_limit_pct = gpu_limit_pct;
             }),
             JobEvent::Ended => self.get_attention(),
-            JobEvent::SongDeleted => {
+        }
+    }
+
+    fn on_songs_event(self, event: SongsEvent) {
+        match event {
+            SongsEvent::Deleted => {
                 if let Some(running) = self.running() {
                     running.settings.scan_cache_size();
                 }
@@ -413,7 +422,7 @@ impl Shell {
             SettingsEvent::SetLanguage(language) => self.set_language(language),
             SettingsEvent::ToggleTheme => self.toggle_theme(),
             SettingsEvent::SetSound(sound) => {
-                running.job.set_sound(sound);
+                running.columns.job().set_sound(sound);
                 self.change_settings(|s| s.job.sound = sound);
             }
             SettingsEvent::SetUiScale(pct) => {
@@ -421,17 +430,17 @@ impl Shell {
                 apply_ui_scale(pct);
             }
             SettingsEvent::SetGpuLimit(pct) => {
-                running.job.set_gpu_limit(pct);
+                running.columns.job().set_gpu_limit(pct);
                 self.change_settings(|s| s.gpu_limit_pct = pct);
             }
             SettingsEvent::SetCacheLimit(mb) => self.change_settings(|s| s.cache_limit_mb = mb),
             SettingsEvent::SetDefaultOutputDir(dir) => {
-                running.job.set_default_output_dir(dir.clone());
+                running.columns.job().set_default_output_dir(dir.clone());
                 self.change_settings(|s| s.job.output_dir = dir);
             }
             SettingsEvent::OpenModelsLibrary => self.open_models(None),
             SettingsEvent::ChangeDataFolder => self.change_data_folder(),
-            SettingsEvent::CacheCleared => running.job.load_songs(),
+            SettingsEvent::CacheCleared => running.columns.songs().load_songs(),
         }
     }
 
@@ -464,7 +473,7 @@ impl Shell {
             models.hide();
         }
         self.showing_models.set(false);
-        running.job.focus();
+        running.columns.focus();
     }
 
     /// The process goes at once; the engine's screens, with their downloads and lookups, go when
@@ -496,12 +505,12 @@ impl Shell {
         for event in batch {
             match event {
                 Event::Notification(Notification::JobProgress(progress)) => {
-                    running.job.on_progress(&progress);
+                    running.columns.job().on_progress(&progress);
                 }
                 Event::Exited { code } => {
                     log::warn!("sidecar exited (code {code:?})");
                     self.engine_stopped.set(true);
-                    running.job.on_engine_exited();
+                    running.columns.job().on_engine_exited();
                 }
                 Event::Notification(Notification::Other { .. }) | Event::Log(_) => {}
             }
@@ -569,7 +578,9 @@ impl Shell {
     /// While a job runs, the tab of the other mode can't be opened. Tracked.
     fn is_tab_blocked(self, tab: Tab) -> bool {
         match (self.running(), tab.mode()) {
-            (Some(running), Some(mode)) => running.job.is_busy() && running.job.mode() != mode,
+            (Some(running), Some(mode)) => {
+                running.columns.job().is_busy() && running.columns.job().mode() != mode
+            }
             _ => false,
         }
     }
@@ -583,7 +594,7 @@ impl Shell {
         }
         self.tab.set(tab);
         match tab.mode() {
-            Some(mode) => running.job.set_mode(mode),
+            Some(mode) => running.columns.job().set_mode(mode),
             None => running.settings.scan_cache_size(),
         }
     }

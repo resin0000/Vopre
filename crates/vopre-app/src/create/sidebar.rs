@@ -5,14 +5,16 @@ use nsh_core::prelude::*;
 use vopre_core::job::SourceKind;
 use vopre_protocol::JobMode;
 
-use crate::job::{Screen, texts};
+use super::Create;
+use crate::job::texts;
 use crate::t;
 use crate::ui::{Icon, button, col, icon, kbd, muted, rem, row};
 use crate::window::sidebar_color;
 
-impl Screen {
-    pub(crate) fn sidebar(self) -> View {
-        let mmo = computed(move || self.mode() == JobMode::Mmo);
+impl Create {
+    /// `song_list` makes the choice of a processed song.
+    pub(crate) fn sidebar(self, song_list: impl Fn() -> View + 'static) -> View {
+        let mmo = computed(move || self.job.mode() == JobMode::Mmo);
         let from_song = computed(move || self.source_is_song());
         view()
             .element_ref(&self.options_area)
@@ -29,7 +31,7 @@ impl Screen {
                     view()
                         .p_4()
                         .gap_4()
-                        .child(self.source_panel())
+                        .child(self.source_panel(song_list))
                         // A processed song reuses its stems, so there is nothing to separate.
                         .child(when(move || !from_song.get(), move || self.separation()))
                         .child(when(mmo, move || self.mmo_panel()).otherwise(move || {
@@ -50,17 +52,19 @@ impl Screen {
 
     /// The source is a processed song. Tracked.
     fn source_is_song(self) -> bool {
-        self.read(|model| model.source_kind() == SourceKind::Song)
+        self.job
+            .read(|model| model.source_kind() == SourceKind::Song)
     }
 
     /// Redoing MIDI still runs the de-reverb and transcription models chosen by hand. Tracked.
     fn redo_has_steps(self) -> bool {
-        self.option(|o| o.is_manual() && o.effective_main_midi())
+        self.job
+            .option(|o| o.is_manual() && o.effective_main_midi())
     }
 
     fn start_area(self, mmo: Memo<bool>, from_song: Memo<bool>) -> View {
         let blocker = computed(move || {
-            if self.busy.get() {
+            if self.job.busy.get() {
                 None
             } else {
                 self.start_blocker()
@@ -99,7 +103,7 @@ impl Screen {
                     .primary()
                     .grow()
                     .icon(Icon::Play)
-                    .loading(self.busy)
+                    .loading(self.job.busy)
                     .disabled(blocked)
                     .on_press(move || self.start()),
                 ),
