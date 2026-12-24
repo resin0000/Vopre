@@ -1,42 +1,34 @@
-//! The rows the cards are made of.
+//! The rows only this page has.
 
 use nsh_core::prelude::*;
 
-use crate::ui::{code, col, field_box, full_text_on_hover, label, row, secondary, with_hint};
+use crate::ui::{full_text_on_hover, label, rem, row, secondary};
 
-/// A setting's name with its description behind an ⓘ.
-pub(super) fn name_with_hint(
-    name: impl IntoReactive<SharedString>,
-    hint: impl IntoReactive<SharedString>,
-) -> View {
-    with_hint(label(name), hint)
+/// The line below a name in `ui::option_row`.
+pub(super) fn caption(text: impl IntoReactive<SharedString>) -> Option<Reactive<SharedString>> {
+    Some(text.into_reactive())
 }
 
-/// What a row is about on the left, its controls on the right.
-pub(super) fn setting(about: View, controls: impl IntoElement) -> View {
+/// `ui::option_row` for a folder: the path is cut off at the edge, whole on hover.
+pub(super) fn folder_row(
+    name: fn() -> String,
+    path: impl IntoReactive<SharedString>,
+    control: impl IntoElement,
+) -> View {
     row()
-        .justify_between()
-        .gap_3()
-        .child(about.flex_1().min_w_0())
-        .child(controls)
-}
-
-/// A name over a line that says how things are.
-pub(super) fn name_with_state(
-    name: impl IntoReactive<SharedString>,
-    state: impl IntoReactive<SharedString>,
-) -> View {
-    col()
-        .gap(px(2.0))
-        .child(label(name))
-        .child(secondary(state))
-}
-
-/// A folder, cut off at the edge, with the whole path on hover.
-pub(super) fn path_box(path: impl IntoReactive<SharedString>) -> View {
-    field_box()
-        .flex_1()
-        .min_w_0()
-        .overflow_hidden()
-        .child(full_text_on_hover(path, code))
+        .role(AccessibilityRole::Group)
+        .label(name)
+        .gap(rem(1.0))
+        .min_h(rem(3.25))
+        .px(rem(1.0))
+        .py(rem(0.625))
+        .child(
+            view()
+                .flex_1()
+                .min_w_0()
+                .gap(rem(0.125))
+                .child(label(name))
+                .child(full_text_on_hover(path, secondary)),
+        )
+        .child(view().flex_none().child(control))
 }

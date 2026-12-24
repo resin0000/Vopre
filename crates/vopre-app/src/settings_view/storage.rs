@@ -5,51 +5,41 @@ use vopre_core::cache_prune::{CACHE_LIMIT_CHOICES_MB, limit_label};
 use vopre_core::job::Cleaning;
 use vopre_core::{storage, units};
 
-use super::parts::{name_with_hint, name_with_state, path_box, setting};
+use super::parts::{caption, folder_row};
 use super::{SettingsEvent, SettingsScreen};
 use crate::services::{files, open, work};
 use crate::t;
-use crate::ui::{
-    Choice, Confirm, Icon, button, card, card_title, col, confirm, divider, row, segments,
-};
+use crate::ui::{Button, Confirm, button, confirm, group, option_row, row, select, view_of_width};
 
 impl SettingsScreen {
-    pub(super) fn storage_card(self) -> View {
-        card()
-            .child(card_title(|| t!("settings_tab.storage.title")))
-            .child(self.data_folder())
-            .child(divider())
-            .child(self.output_folder())
-            .child(divider())
-            .child(self.cache_size())
-            .child(self.cache_limit())
+    pub(super) fn storage(self) -> View {
+        group(
+            || t!("settings_tab.storage.title"),
+            [
+                self.data_folder(),
+                self.output_folder(),
+                self.cache_limit(),
+                self.cache_clearing(),
+            ],
+        )
     }
 
     fn data_folder(self) -> View {
         let root = self
             .engine
             .with(|engine| engine.data().root().to_path_buf());
-        col()
-            .child(name_with_hint(
-                || t!("settings_tab.storage.folder_label"),
-                || t!("settings_tab.storage.folder_hint"),
-            ))
-            .child(
-                row()
-                    .child(path_box(root.display().to_string()))
-                    .child(
-                        button(|| t!("settings_tab.storage.open"))
-                            .small()
-                            .icon(Icon::FolderOpen)
-                            .on_press(move || open::path(&root)),
-                    )
-                    .child(
-                        button(|| t!("settings_tab.storage.change"))
-                            .small()
-                            .disabled(move || self.activity.is_job_busy())
-                            .on_press(move || self.emit(SettingsEvent::ChangeDataFolder)),
-                    ),
-            )
+        folder_row(
+            || t!("settings_tab.storage.folder_label"),
+            root.display().to_string(),
+            row()
+                .child(
+                    button(|| t!("settings_tab.storage.open")).on_press(move || open::path(&root)),
+                )
+                .child(
+                    self.change_button(|| t!("settings_tab.storage.folder_hint"))
+                        .on_press(move || self.emit(SettingsEvent::ChangeDataFolder)),
+                ),
+        )
     }
 
     fn output_folder(self) -> View {
@@ -60,37 +50,39 @@ impl SettingsScreen {
                 .unwrap_or_else(|| songs.get())
         });
         let custom = computed(move || self.settings.with(|s| s.job.output_dir.is_some()));
+        folder_row(
+            || t!("settings_tab.storage.default_output_label"),
+            move || folder.with(|dir| dir.display().to_string()),
+            row()
+                .child(when(custom, move || {
+                    button(|| t!("job.output_dir.reset_default"))
+                        .ghost()
+                        .disabled(move || self.activity.is_job_busy())
+                        .on_press(move || self.emit(SettingsEvent::SetDefaultOutputDir(None)))
+                }))
+                .child(
+                    button(|| t!("settings_tab.storage.open"))
+                        .on_press(move || open::path(folder.get_untracked())),
+                )
+                .child(
+                    self.change_button(|| t!("settings_tab.storage.default_output_hint"))
+                        .on_press(move || self.choose_output_folder()),
+                ),
+        )
+    }
+
+    /// Off during a job, and says so in place of `hint`.
+    fn change_button(self, hint: fn() -> String) -> Button {
         let busy = move || self.activity.is_job_busy();
-        col()
-            .child(name_with_hint(
-                || t!("settings_tab.storage.default_output_label"),
-                || t!("settings_tab.storage.default_output_hint"),
-            ))
-            .child(
-                row()
-                    .child(path_box(move || {
-                        folder.with(|dir| dir.display().to_string())
-                    }))
-                    .child(
-                        button(|| t!("settings_tab.storage.open"))
-                            .small()
-                            .icon(Icon::FolderOpen)
-                            .on_press(move || open::path(folder.get_untracked())),
-                    )
-                    .child(
-                        button(|| t!("job.output_dir.set_default"))
-                            .small()
-                            .disabled(busy)
-                            .on_press(move || self.choose_output_folder()),
-                    )
-                    .child(when(custom, move || {
-                        button(|| t!("job.output_dir.reset_default"))
-                            .small()
-                            .ghost()
-                            .disabled(busy)
-                            .on_press(move || self.emit(SettingsEvent::SetDefaultOutputDir(None)))
-                    })),
-            )
+        button(|| t!("settings_tab.storage.change"))
+            .disabled(busy)
+            .tooltip(move || {
+                if busy() {
+                    t!("settings_tab.after_job")
+                } else {
+                    hint()
+                }
+            })
     }
 
     fn choose_output_folder(self) {
@@ -102,23 +94,42 @@ impl SettingsScreen {
         });
     }
 
-    fn cache_size(self) -> View {
-        setting(
-            name_with_state(
-                || t!("settings_tab.storage.cache_label"),
-                move || match self.cache_bytes.get() {
-                    Some(bytes) => {
-                        t!(
-                            "settings_tab.storage.cache_size",
-                            size = units::bytes(bytes)
-                        )
-                    }
-                    None => t!("settings_tab.storage.scanning"),
+    fn cache_limit(self) -> View {
+        option_row(
+            || t!("settings_tab.storage.auto_clean"),
+            caption(|| t!("settings_tab.storage.auto_clean_hint")),
+            view_of_width(7.5).child(select(
+                || t!("settings_tab.storage.auto_clean"),
+                move || Some(self.settings.with(|s| s.cache_limit_mb)),
+                || {
+                    let text = |mb| match mb {
+                        0 => t!("settings_tab.storage.auto_clean_off"),
+                        _ => limit_label(mb),
+                    };
+                    CACHE_LIMIT_CHOICES_MB.map(|mb| (mb, text(mb))).into()
                 },
+                false,
+                move |mb| {
+                    self.emit(SettingsEvent::SetCacheLimit(mb));
+                    self.auto_clean_cache(mb);
+                },
+            )),
+        )
+    }
+
+    fn cache_clearing(self) -> View {
+        let state = move || match self.cache_bytes.get() {
+            _ if self.activity.is_job_busy() => t!("settings_tab.after_job"),
+            Some(bytes) => t!(
+                "settings_tab.storage.cache_size",
+                size = units::bytes(bytes)
             ),
+            None => t!("settings_tab.storage.scanning"),
+        };
+        option_row(
+            || t!("settings_tab.cache.clear_now"),
+            caption(state),
             button(|| t!("settings_tab.cache.clear"))
-                .small()
-                .danger_outline()
                 .loading(self.clearing_cache)
                 .disabled(move || {
                     // Off while a song is being deleted, too.
@@ -126,33 +137,6 @@ impl SettingsScreen {
                 })
                 .on_press(move || self.confirm_clear_cache()),
         )
-    }
-
-    fn cache_limit(self) -> View {
-        col()
-            .gap(px(6.0))
-            .child(name_with_state(
-                || t!("settings_tab.storage.auto_clean"),
-                || t!("settings_tab.storage.auto_clean_hint"),
-            ))
-            .child(segments(
-                || t!("settings_tab.storage.auto_clean"),
-                move || self.settings.with(|s| s.cache_limit_mb),
-                CACHE_LIMIT_CHOICES_MB.map(|mb| {
-                    Choice::new(mb, move || {
-                        if mb == 0 {
-                            t!("settings_tab.storage.auto_clean_off")
-                        } else {
-                            limit_label(mb)
-                        }
-                    })
-                }),
-                false,
-                move |mb| {
-                    self.emit(SettingsEvent::SetCacheLimit(mb));
-                    self.auto_clean_cache(mb);
-                },
-            ))
     }
 
     /// Measure the song cache again. The shell calls it when the page opens and after a song was

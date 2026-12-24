@@ -1,70 +1,58 @@
-//! The version and its updates, contact, logs and license.
+//! The version and its updates, reporting a problem, and the license.
 
 use nsh_core::element::desktop::quit;
 use nsh_core::prelude::*;
 use vopre_core::update;
 
 use super::SettingsScreen;
-use super::parts::{name_with_hint, name_with_state, setting};
+use super::parts::caption;
 use crate::services::{open, work};
 use crate::t;
-use crate::ui::{Icon, button, card, card_title, divider, row};
+use crate::ui::{Icon, button, group, option_row, row};
 
 const GITHUB_REPO_URL: &str = "https://github.com/resin0000/Vopre";
 const GITHUB_ISSUES_URL: &str = "https://github.com/resin0000/Vopre/issues";
 const LICENSE_URL: &str = "https://github.com/resin0000/Vopre/blob/main/LICENSE";
 
 impl SettingsScreen {
-    pub(super) fn about_card(self) -> View {
+    pub(super) fn about(self) -> View {
         let logs = self.engine.with(|engine| engine.data().logs());
-        card()
-            .child(card_title(|| t!("settings_tab.about.title")))
-            .child(setting(
-                name_with_state(
-                    || t!("settings_tab.about.update_label"),
-                    move || self.update_text(),
+        group(
+            || t!("settings_tab.about.title"),
+            [
+                option_row(
+                    "Vopre",
+                    caption(move || self.update_text()),
+                    self.update_buttons(),
                 ),
-                self.update_buttons(),
-            ))
-            .child(divider())
-            .child(setting(
-                name_with_hint(
+                option_row(
                     || t!("settings_tab.about.contact_label"),
-                    || t!("settings_tab.about.contact_hint"),
+                    caption(|| t!("settings_tab.about.contact_hint")),
+                    row()
+                        .child(
+                            button(|| t!("settings_tab.about.open_logs"))
+                                .on_press(move || open::path(&logs)),
+                        )
+                        .child(
+                            button(|| t!("settings_tab.about.issues"))
+                                .on_press(|| open::url(GITHUB_ISSUES_URL)),
+                        ),
                 ),
-                row()
-                    .flex_none()
-                    .child(
-                        button(|| t!("settings_tab.about.issues"))
-                            .small()
-                            .on_press(|| open::url(GITHUB_ISSUES_URL)),
-                    )
-                    .child(
-                        button(|| t!("settings_tab.about.open_logs"))
-                            .small()
-                            .icon(Icon::FileText)
-                            .on_press(move || open::path(&logs)),
-                    ),
-            ))
-            .child(divider())
-            .child(setting(
-                name_with_hint(
+                option_row(
                     || t!("settings_tab.about.license_label"),
-                    || t!("settings_tab.about.license_hint"),
+                    caption(|| t!("settings_tab.about.license_hint")),
+                    row()
+                        .child(
+                            button(|| t!("settings_tab.about.license_btn"))
+                                .on_press(|| open::url(LICENSE_URL)),
+                        )
+                        .child(
+                            button(|| t!("settings_tab.about.homepage"))
+                                .on_press(|| open::url(GITHUB_REPO_URL)),
+                        ),
                 ),
-                row()
-                    .flex_none()
-                    .child(
-                        button(|| t!("settings_tab.about.homepage"))
-                            .small()
-                            .on_press(|| open::url(GITHUB_REPO_URL)),
-                    )
-                    .child(
-                        button(|| t!("settings_tab.about.license_btn"))
-                            .small()
-                            .on_press(|| open::url(LICENSE_URL)),
-                    ),
-            ))
+            ],
+        )
     }
 
     fn update_text(self) -> String {
@@ -94,7 +82,6 @@ impl SettingsScreen {
             .child(when(can_install, move || self.install_button()))
             .child(when(only_page, move || {
                 button(|| t!("settings_tab.about.download_update"))
-                    .small()
                     .primary()
                     .icon(Icon::ArrowDown)
                     .on_press(move || {
@@ -110,8 +97,6 @@ impl SettingsScreen {
             }))
             .child(
                 button(|| t!("settings_tab.about.check_update"))
-                    .small()
-                    .icon(Icon::RefreshCw)
                     .loading(move || self.update.with(|state| state.checking))
                     .on_press(move || self.check_updates()),
             )
@@ -119,7 +104,6 @@ impl SettingsScreen {
 
     fn install_button(self) -> impl IntoElement {
         button(|| t!("settings_tab.about.install_update"))
-            .small()
             .primary()
             .icon(Icon::ArrowDown)
             .loading(move || self.update.with(|state| state.installing.is_some()))

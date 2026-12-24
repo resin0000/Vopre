@@ -5,7 +5,7 @@ use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -394,7 +394,8 @@ fn catalog(root: &Path, server: u16) -> Value {
     })
 }
 
-/// Answers every request with [`MODEL_BYTES`] zeros in about four seconds. Returns its port.
+/// Answers every request with [`MODEL_BYTES`] zeros in about four seconds, but the first one for
+/// "Extra model 118" with an error. Returns its port.
 fn serve_models() -> u16 {
     let listener = TcpListener::bind(("127.0.0.1", 0)).expect("a port on this machine");
     let port = listener.local_addr().expect("it has a port").port();
@@ -415,6 +416,12 @@ fn serve(mut stream: TcpStream) -> std::io::Result<()> {
     let mut line = String::new();
     while reader.read_line(&mut line)? > 2 {
         line.clear();
+    }
+    static FAILED: AtomicBool = AtomicBool::new(false);
+    if !is_head && request.contains("/extra_118.") && !FAILED.swap(true, Ordering::Relaxed) {
+        return stream.write_all(
+            b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        );
     }
     write!(
         stream,

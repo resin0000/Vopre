@@ -20,7 +20,6 @@ use crate::services::work;
 use crate::settings_view::{SettingsEvent, SettingsProps, SettingsScreen};
 use crate::songs::{Songs, SongsEvent};
 use crate::t;
-use crate::ui::{BAR_ROOM, Button, rem};
 
 /// Lives as long as the engine; the views of the pages come and go.
 #[derive(Clone, Copy)]
@@ -144,14 +143,17 @@ impl Pages {
             Page::Mmo => Some(t!("tabs.intro.mmo")),
             Page::Redo(_) => Some(self.songs.open_name()),
             Page::Models => Some(self.models.get()?.count_text()),
-            Page::Settings => Some(t!("tabs.intro.settings")),
-            Page::Songs | Page::Song => None,
+            Page::Songs | Page::Song | Page::Settings => None,
         }
     }
 
-    /// The button beside the title.
-    pub fn action(self, page: Page) -> Option<Button> {
-        (page == Page::Songs).then(|| self.songs.refresh_button())
+    /// The button or the search box beside the title.
+    pub fn action(self, page: Page) -> Option<AnyElement> {
+        match page {
+            Page::Songs => Some(self.songs.refresh_button().into_element()),
+            Page::Models => Some(self.library().search().into_element()),
+            _ => None,
+        }
     }
 
     pub fn view(self, page: Page) -> AnyElement {
@@ -170,17 +172,7 @@ impl Pages {
                 let form = self.create.redo_form(mode, page.width(), scrolled);
                 form.into_element()
             }
-            Page::Models => {
-                // There is no scrolling here that would bring the last line out from under the bar.
-                let room = move || {
-                    if self.bar.is_shown() {
-                        rem(BAR_ROOM - 1.0)()
-                    } else {
-                        px(0.0)
-                    }
-                };
-                self.library().view(page.width(), room)
-            }
+            Page::Models => self.library().view(page.width()),
             Page::Settings => self.settings.view(page.width()),
         }
     }

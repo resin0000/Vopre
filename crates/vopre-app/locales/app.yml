@@ -410,11 +410,11 @@ bar:
       ja: "モデルをダウンロードできませんでした"
       ko: "모델 다운로드 실패"
     some_failed:
-      en: "%{count} not downloaded, including “%{name}”. They stay selected on the Models page."
-      zh-TW: "%{count} 個未下載，包括「%{name}」。在「模型」頁面仍保持勾選。"
-      zh-CN: "%{count} 个未下载，包括“%{name}”。在“模型”页面仍保持勾选。"
-      ja: "「%{name}」など %{count} 個をダウンロードできませんでした。「モデル」ページで選択したままです。"
-      ko: "‘%{name}’ 등 %{count}개를 다운로드하지 못했습니다. ‘모델’ 페이지에 선택된 상태로 남아 있습니다."
+      en: "%{count} not downloaded, including “%{name}”. Try them again on the Models page."
+      zh-TW: "%{count} 個未下載，包括「%{name}」。可在「模型」頁面重試。"
+      zh-CN: "%{count} 个未下载，包括“%{name}”。可在“模型”页面重试。"
+      ja: "「%{name}」など %{count} 個をダウンロードできませんでした。「モデル」ページで再試行できます。"
+      ko: "‘%{name}’ 등 %{count}개를 다운로드하지 못했습니다. ‘모델’ 페이지에서 다시 시도할 수 있습니다."
 
 common:
   cancel:
@@ -508,11 +508,11 @@ models:
     ja: "戻る"
     ko: "뒤로"
   count:
-    en: "%{installed} of %{total} installed"
-    zh-TW: "已安裝 %{installed} / 共 %{total} 個"
-    zh-CN: "已安装 %{installed} / 共 %{total} 个"
-    ja: "%{total} 個中 %{installed} 個をインストール済み"
-    ko: "설치됨 %{installed} / 전체 %{total}개"
+    en: "%{installed} of %{total} installed · %{size}"
+    zh-TW: "已安裝 %{installed} / 共 %{total} 個 · %{size}"
+    zh-CN: "已安装 %{installed} / 共 %{total} 个 · %{size}"
+    ja: "%{total} 個中 %{installed} 個をインストール済み · %{size}"
+    ko: "설치됨 %{installed} / 전체 %{total}개 · %{size}"
   search:
     en: "Search by name, architecture or stem"
     zh-TW: "以名稱、架構或分軌搜尋"
@@ -556,12 +556,50 @@ models:
       zh-CN: "其他"
       ja: "その他"
       ko: "기타"
+  filter:
+    label:
+      en: "Show models for"
+      zh-TW: "顯示用於以下步驟的模型"
+      zh-CN: "显示用于以下步骤的模型"
+      ja: "表示するモデルの用途"
+      ko: "표시할 모델의 용도"
+    vocals:
+      en: "Vocals"
+      zh-TW: "人聲"
+      zh-CN: "人声"
+      ja: "ボーカル"
+      ko: "보컬"
+    karaoke:
+      en: "Lead / backing"
+      zh-TW: "主唱／和聲"
+      zh-CN: "主唱／和声"
+      ja: "メイン／ハモリ"
+      ko: "리드 / 화음"
+    dereverb:
+      en: "Reverb"
+      zh-TW: "混響"
+      zh-CN: "混响"
+      ja: "リバーブ"
+      ko: "잔향"
   installed_only:
     en: "Installed only"
     zh-TW: "只顯示已安裝"
     zh-CN: "仅显示已安装"
     ja: "インストール済みのみ"
     ko: "설치된 항목만 표시"
+  sort:
+    label:
+      en: "Sort by"
+      zh-TW: "排序"
+      zh-CN: "排序"
+      ja: "並べ替え"
+      ko: "정렬"
+    reverse:
+      en: "Reverse the order"
+      zh-TW: "反轉排序"
+      zh-CN: "反转排序"
+      ja: "並び順を逆にする"
+      ko: "순서 뒤집기"
   col:
     name:
       en: "Name"
@@ -625,6 +663,12 @@ models:
       zh-CN: "未知"
       ja: "不明"
       ko: "알 수 없음"
+  score_hint:
+    en: "SDR (signal-to-distortion ratio, dB): how close the separated vocals are to the clean original; higher is cleaner. Public test-set scores, a rough guide."
+    zh-TW: "SDR（訊號失真比，dB）：分離出的人聲與原始乾淨音軌的接近程度，數值越高越乾淨；為公開測試集分數，僅供參考。"
+    zh-CN: "SDR（信噪失真比，dB）：分离人声与原始干净音轨的接近程度，数值越高越干净；为公开测试集分数，仅供参考。"
+    ja: "SDR（信号対歪み比、dB）：分離したボーカルが元のきれいな音にどれだけ近いか。高いほどきれいです。公開テストセットの値で、目安です。"
+    ko: "SDR(신호 대 왜곡비, dB): 분리된 보컬이 깨끗한 원본에 얼마나 가까운지 나타내며 높을수록 깨끗합니다. 공개 테스트 점수이며 참고용입니다."
   status:
     installed:
       en: "Installed"
@@ -732,6 +776,12 @@ models:
       zh-CN: "下载"
       ja: "ダウンロード"
       ko: "다운로드"
+  remove_waiting:
+    en: "Don't download"
+    zh-TW: "不下載"
+    zh-CN: "不下载"
+    ja: "ダウンロードしない"
+    ko: "다운로드 안 함"
   delete:
     button:
       en: "Delete…"
@@ -751,6 +801,12 @@ models:
       zh-CN: "将从模型文件夹移除其文件（%{size}），之后可随时重新下载。"
       ja: "モデルフォルダーからファイル（%{size}）を削除します。いつでも再ダウンロードできます。"
       ko: "모델 폴더에서 파일(%{size})이 제거됩니다. 언제든지 다시 다운로드할 수 있습니다."
+    body_used:
+      en: "Its files (%{size}) are removed from the models folder. Vopre downloads it again when a job needs it."
+      zh-TW: "將從模型資料夾移除其檔案（%{size}）；處理歌曲需要時，Vopre 會自動重新下載。"
+      zh-CN: "将从模型文件夹移除其文件（%{size}）；处理歌曲需要时，Vopre 会自动重新下载。"
+      ja: "モデルフォルダーからファイル（%{size}）を削除します。処理に必要になると、Vopre が再ダウンロードします。"
+      ko: "모델 폴더에서 파일(%{size})이 제거됩니다. 작업에 필요하면 Vopre가 다시 다운로드합니다."
     preset_note:
       en: "The %{preset} uses it, so it will be downloaded again the next time you start a job with that setting."
       zh-TW: "「%{preset}」使用此模型；下次以該設定處理時將自動重新下載。"
@@ -763,12 +819,25 @@ models:
       zh-CN: "删除"
       ja: "削除"
       ko: "삭제"
+    after_download:
+      en: "Available when the downloads end"
+      zh-TW: "下載完成後才能刪除"
+      zh-CN: "下载完成后才能删除"
+      ja: "ダウンロードが終わると削除できます"
+      ko: "다운로드가 끝나면 삭제할 수 있습니다"
     failed:
       en: "Couldn't delete “%{name}”"
       zh-TW: "無法刪除「%{name}」"
       zh-CN: "无法删除“%{name}”"
       ja: "「%{name}」を削除できませんでした"
       ko: "‘%{name}’을(를) 삭제할 수 없습니다"
+  used:
+    title:
+      en: "Used by Vopre"
+      zh-TW: "Vopre 使用的模型"
+      zh-CN: "Vopre 使用的模型"
+      ja: "Vopre が使うモデル"
+      ko: "Vopre가 사용하는 모델"
 
 first_run:
   language_title:
@@ -2778,13 +2847,19 @@ tabs:
       ko: "인터페이스 언어, 테마, 데이터·캐시 폴더, GPU 상한, 설치된 모델, 업데이트 및 정보를 관리합니다."
 
 settings_tab:
+  after_job:
+    en: "Available when the job ends"
+    zh-TW: "處理完成後才能使用"
+    zh-CN: "处理完成后才能使用"
+    ja: "処理が終わると使えます"
+    ko: "작업이 끝나면 사용할 수 있습니다"
   appearance:
     title:
-      en: "Appearance & Behavior"
-      zh-TW: "外觀與操作"
-      zh-CN: "外观与操作"
-      ja: "外観と動作"
-      ko: "모양 및 동작"
+      en: "Appearance"
+      zh-TW: "外觀"
+      zh-CN: "外观"
+      ja: "外観"
+      ko: "모양"
     lang_hint:
       en: "Interface and engine status messages follow this language immediately."
       zh-TW: "介面與處理進度訊息會立即切換為所選語言。"
@@ -2797,12 +2872,36 @@ settings_tab:
       zh-CN: "外观主题"
       ja: "テーマ"
       ko: "테마"
+    theme_system:
+      en: "System"
+      zh-TW: "跟隨系統"
+      zh-CN: "跟随系统"
+      ja: "システム"
+      ko: "시스템"
+    theme_light:
+      en: "Light"
+      zh-TW: "淺色"
+      zh-CN: "浅色"
+      ja: "ライト"
+      ko: "밝게"
+    theme_dark:
+      en: "Dark"
+      zh-TW: "深色"
+      zh-CN: "深色"
+      ja: "ダーク"
+      ko: "어둡게"
     theme_hint:
       en: "Switch between light and dark color schemes."
       zh-TW: "在淺色與深色配色之間切換。"
       zh-CN: "在浅色与深色配色之间切换。"
       ja: "ライトテーマとダークテーマを切り替えます。"
       ko: "라이트 모드와 다크 모드 색상을 전환합니다."
+    sound:
+      en: "Sound when a job ends"
+      zh-TW: "處理結束時播放提示音"
+      zh-CN: "处理结束时播放提示音"
+      ja: "処理が終わったら音で知らせる"
+      ko: "작업이 끝나면 알림음 재생"
     sound_hint:
       en: "Alert chime on job completion or failure."
       zh-TW: "處理完成或失敗時發出聲音提醒。"
@@ -2839,13 +2938,32 @@ settings_tab:
       zh-CN: "重置 100%"
       ja: "100% に戻す"
       ko: "100%로 재설정"
+  processing:
+    title:
+      en: "Processing"
+      zh-TW: "處理"
+      zh-CN: "处理"
+      ja: "処理"
+      ko: "처리"
+    run_on:
+      en: "Run on"
+      zh-TW: "執行裝置"
+      zh-CN: "运行设备"
+      ja: "実行デバイス"
+      ko: "실행 장치"
+    limit_hint:
+      en: "Lower it to keep the computer responsive."
+      zh-TW: "調低可避免電腦在處理時卡頓。"
+      zh-CN: "调低可避免电脑在处理时卡顿。"
+      ja: "下げると、処理中もパソコンが重くなりにくくなります。"
+      ko: "낮추면 작업 중에도 컴퓨터가 덜 느려집니다."
   storage:
     title:
-      en: "Storage & Performance"
-      zh-TW: "儲存與效能"
-      zh-CN: "存储与性能"
-      ja: "保存先とパフォーマンス"
-      ko: "저장소 및 성능"
+      en: "Storage"
+      zh-TW: "儲存"
+      zh-CN: "存储"
+      ja: "保存先"
+      ko: "저장소"
     folder_label:
       en: "Data folder"
       zh-TW: "資料存放位置"
@@ -2859,17 +2977,17 @@ settings_tab:
       ja: "ダウンロード済みモデル、実行環境、設定ファイルが保存されます。"
       ko: "다운로드한 AI 모델, 실행 환경 및 설정 파일이 저장됩니다."
     open:
-      en: "Open folder"
-      zh-TW: "開啟資料夾"
-      zh-CN: "打开文件夹"
-      ja: "フォルダーを開く"
-      ko: "폴더 열기"
+      en: "Open"
+      zh-TW: "開啟"
+      zh-CN: "打开"
+      ja: "開く"
+      ko: "열기"
     change:
-      en: "Change folder…"
-      zh-TW: "更改位置…"
-      zh-CN: "更改位置…"
-      ja: "保存先を変更…"
-      ko: "위치 변경…"
+      en: "Change…"
+      zh-TW: "更改…"
+      zh-CN: "更改…"
+      ja: "変更…"
+      ko: "변경…"
     cache_label:
       en: "Temporary cache"
       zh-TW: "暫存快取"
@@ -2877,17 +2995,17 @@ settings_tab:
       ja: "一時キャッシュ"
       ko: "임시 캐시"
     auto_clean:
-      en: "Auto-clean cache"
-      zh-TW: "自動清理快取"
-      zh-CN: "自动清理缓存"
-      ja: "キャッシュの自動整理"
-      ko: "캐시 자동 정리"
+      en: "Clean the cache above"
+      zh-TW: "快取超過此大小時清理"
+      zh-CN: "缓存超过此大小时清理"
+      ja: "キャッシュの上限"
+      ko: "캐시 정리 기준"
     auto_clean_hint:
-      en: "When the cache grows past this size, the songs used longest ago are removed (the latest song is always kept)."
-      zh-TW: "超過此大小時，自動刪除最久沒用的歌曲快取（最近一首一律保留）。"
-      zh-CN: "超过此大小时，自动删除最久未使用的歌曲缓存（最近一首始终保留）。"
-      ja: "このサイズを超えると、最も長く使っていない曲のキャッシュから削除します（最新の曲は常に残ります）。"
-      ko: "이 크기를 넘으면 가장 오래 사용하지 않은 곡의 캐시부터 삭제합니다(가장 최근 곡은 항상 유지)."
+      en: "The songs used longest ago go first. The latest song is always kept."
+      zh-TW: "先刪除最久沒用的歌曲快取，最近一首一律保留。"
+      zh-CN: "先删除最久未使用的歌曲缓存，最近一首始终保留。"
+      ja: "長く使っていない曲から削除します。最新の曲は常に残ります。"
+      ko: "오래 사용하지 않은 곡부터 삭제합니다. 가장 최근 곡은 항상 유지됩니다."
     auto_clean_off:
       en: "Off"
       zh-TW: "關閉"
@@ -2895,11 +3013,11 @@ settings_tab:
       ja: "オフ"
       ko: "끄기"
     cache_size:
-      en: "Using %{size} (safe to delete anytime)"
-      zh-TW: "目前已佔用 %{size}，可隨時安全清理"
-      zh-CN: "当前已占用 %{size}，可随时安全清理"
-      ja: "現在 %{size} を使用中（いつでも削除できます）"
-      ko: "현재 %{size} 사용 중 (언제든 안전하게 삭제 가능)"
+      en: "Using %{size}"
+      zh-TW: "目前佔用 %{size}"
+      zh-CN: "当前占用 %{size}"
+      ja: "%{size} を使用中"
+      ko: "%{size} 사용 중"
     scanning:
       en: "Scanning cache size…"
       zh-TW: "正在計算暫存大小…"
@@ -2913,11 +3031,11 @@ settings_tab:
       ja: "既定の出力先フォルダー"
       ko: "기본 출력 폴더"
     default_output_hint:
-      en: "Where stems, MIDI, and MMO files are saved unless overridden for a single run."
-      zh-TW: "未於左側指定「本次改存到」時，所有分離與 MMO 結果預設存入此處。"
-      zh-CN: "未在左侧指定“本次另存到”时，所有分离与 MMO 结果默认保存至此。"
-      ja: "左側で「今回のみ変更」を指定しない限り、分離や MMO の結果はすべてここに保存されます。"
-      ko: "왼쪽에서 ‘이번만 다른 경로로’를 지정하지 않으면 모든 분리 및 MMO 결과가 기본적으로 이곳에 저장됩니다."
+      en: "Where files are saved unless you choose another folder for a song."
+      zh-TW: "未替歌曲另選資料夾時，檔案會存到這裡。"
+      zh-CN: "未为歌曲另选文件夹时，文件会保存到这里。"
+      ja: "曲ごとに別のフォルダーを選ばない限り、ファイルはここに保存されます。"
+      ko: "곡마다 다른 폴더를 선택하지 않으면 파일이 이곳에 저장됩니다."
     gpu_hint:
       en: "Caps the NVIDIA GPU's working ratio during inference to keep the desktop responsive (25%–100%)."
       zh-TW: "限制推論時 NVIDIA 顯示卡的負載比例，避免系統畫面卡頓（可設定 25%–100%）。"
@@ -2926,11 +3044,17 @@ settings_tab:
       ko: "추론 중 NVIDIA GPU 사용 비율을 제한하여 화면 버벅임을 줄입니다 (25%–100% 설정 가능)."
   cache:
     clear:
-      en: "Clear cache"
-      zh-TW: "清理暫存"
-      zh-CN: "清理缓存"
-      ja: "キャッシュを削除"
-      ko: "캐시 삭제"
+      en: "Clear"
+      zh-TW: "清理"
+      zh-CN: "清理"
+      ja: "削除"
+      ko: "삭제"
+    clear_now:
+      en: "Clear the cache now"
+      zh-TW: "立即清理快取"
+      zh-CN: "立即清理缓存"
+      ja: "今すぐキャッシュを削除"
+      ko: "지금 캐시 삭제"
     confirm_title:
       en: "Clear temporary cache?"
       zh-TW: "確定要清理暫存快取嗎？"
@@ -3030,11 +3154,11 @@ settings_tab:
       ko: "닫기"
   about:
     title:
-      en: "Updates, Contact & Info"
-      zh-TW: "更新、聯絡與相關資訊"
-      zh-CN: "更新、反馈与信息"
-      ja: "更新・連絡先・情報"
-      ko: "업데이트, 문의 및 정보"
+      en: "About"
+      zh-TW: "關於"
+      zh-CN: "关于"
+      ja: "Vopre について"
+      ko: "정보"
     update_label:
       en: "Version & Updates"
       zh-TW: "軟體版本與更新"
@@ -3096,11 +3220,11 @@ settings_tab:
       ja: "更新を確認"
       ko: "업데이트 확인"
     contact_label:
-      en: "Feedback & Diagnostics"
-      zh-TW: "問題回報與診斷"
-      zh-CN: "问题反馈与诊断"
-      ja: "フィードバックと診断"
-      ko: "피드백 및 진단"
+      en: "Report a problem"
+      zh-TW: "回報問題"
+      zh-CN: "反馈问题"
+      ja: "問題を報告"
+      ko: "문제 신고"
     contact_hint:
       en: "Attach logs from the log folder when reporting issues on GitHub."
       zh-TW: "遇到閃退或轉換異常時，歡迎到 GitHub Issues 附上日誌回報。"
@@ -3114,7 +3238,7 @@ settings_tab:
       ja: "GitHub Issues"
       ko: "GitHub Issues"
     open_logs:
-      en: "Open logs folder"
+      en: "Open log folder"
       zh-TW: "開啟日誌資料夾"
       zh-CN: "打开日志文件夹"
       ja: "ログフォルダーを開く"

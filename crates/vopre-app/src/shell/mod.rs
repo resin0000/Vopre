@@ -14,11 +14,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use nsh_core::desktop::QuitMode;
-use nsh_core::element::create_root;
 use nsh_core::element::desktop::{
     MenuItem, WindowRef, current_window, on_app_quit, on_quit_request, set_application_menu,
     set_quit_mode, window,
 };
+use nsh_core::element::{create_root, dark};
 use nsh_core::platform::Appearance;
 use nsh_core::prelude::*;
 use vopre_core::engine::Engine;
@@ -243,7 +243,8 @@ impl Shell {
         let mut settings = Settings::load(&root);
         if settings.language.is_none() {
             settings.language = Some(i18n::language().locale().to_string());
-            settings.theme = self.settings.with(|s| s.theme);
+            (settings.theme, settings.follow_system) =
+                self.settings.with(|s| (s.theme, s.follow_system));
         }
         if let Some(language) = settings.language() {
             i18n::apply(language);
@@ -445,7 +446,7 @@ impl Shell {
         };
         match event {
             SettingsEvent::SetLanguage(language) => self.set_language(language),
-            SettingsEvent::ToggleTheme => self.toggle_theme(),
+            SettingsEvent::SetTheme(theme) => self.set_theme(theme),
             SettingsEvent::SetSound(sound) => {
                 pages.job.set_sound(sound);
                 self.change_settings(|s| s.job.sound = sound);
@@ -459,7 +460,6 @@ impl Shell {
                 pages.job.set_default_output_dir(dir.clone());
                 self.change_settings(|s| s.job.output_dir = dir);
             }
-            SettingsEvent::OpenModelsLibrary => self.go(Page::Models),
             SettingsEvent::ChangeDataFolder => self.change_data_folder(),
             SettingsEvent::CacheCleared => pages.songs.load_songs(),
         }
@@ -540,25 +540,58 @@ impl Shell {
         self.change_settings(|s| s.language = Some(language.locale().to_string()));
     }
 
-    fn toggle_theme(self) {
+    /// `None` follows the system.
+    fn set_theme(self, theme: Option<ThemeChoice>) {
         self.change_settings(|s| {
-            s.theme = match s.theme {
-                ThemeChoice::Light => ThemeChoice::Dark,
-                ThemeChoice::Dark => ThemeChoice::Light,
-            }
+            s.follow_system = theme.is_none();
+            s.theme = theme.unwrap_or(s.theme);
         });
         self.settings.with_untracked(apply_theme);
+    }
+
+    /// From what shows now, which may be the system's.
+    fn toggle_theme(self) {
+        self.set_theme(Some(if untracked(dark) {
+            ThemeChoice::Light
+        } else {
+            ThemeChoice::Dark
+        }));
     }
 }
 
 fn apply_theme(settings: &Settings) {
-    set_color_scheme(match settings.theme {
+    set_color_scheme(appearance(settings));
+    apply_ui_scale(settings.ui_scale_pct);
+}
+
+fn appearance(settings: &Settings) -> Appearance {
+    match settings.theme {
+        _ if settings.follow_system => Appearance::System,
         ThemeChoice::Light => Appearance::Light,
         ThemeChoice::Dark => Appearance::Dark,
-    });
-    apply_ui_scale(settings.ui_scale_pct);
+    }
 }
 
 fn apply_ui_scale(pct: u32) {
     ui::set_scale(pct.clamp(MIN_UI_SCALE_PCT, MAX_UI_SCALE_PCT) as f32 / 100.0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_theme_counts_only_while_the_system_is_not_followed() {
+        let of = |theme, follow_system| {
+            appearance(&Settings {
+                theme,
+                follow_system,
+                ..Settings::default()
+            })
+        };
+        assert_eq!(of(ThemeChoice::Light, false), Appearance::Light);
+        assert_eq!(of(ThemeChoice::Dark, false), Appearance::Dark);
+        assert_eq!(of(ThemeChoice::Light, true), Appearance::System);
+        assert_eq!(of(ThemeChoice::Dark, true), Appearance::System);
+    }
 }

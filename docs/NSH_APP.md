@@ -24,7 +24,7 @@ All screens have the same form:
 | ├ `JobHandle` | as long as the engine | `start request_cancel dismiss unfinished set_sound set_default_output_dir on_progress on_engine_exited` | `OptionsChanged`, `ComputeChanged`, `Ended` |
 | ├ `Songs` | as long as the engine | `list_page song_page open_name open_result start_redo redo_again show_player load_songs` | `Show`, `Redo`, `Deleted` |
 | ├ `Create` | as long as the engine | `create_form redo_form form redo_params start submit show_missing_model accept_files` | – |
-| ├ `Models` | from first opening, as long as the engine | `show hide count_text read cancel_download dismiss_outcome unfinished view` | `on_download_end` |
+| ├ `Models` | from first opening, as long as the engine | `show hide count_text search read cancel_download dismiss_outcome unfinished view` | `on_download_end` |
 | ├ `Bar` | as long as the engine | `view is_open close is_shown covers` | see `BarEvent` |
 | └ `SettingsScreen` | as long as the engine | `scan_cache_size unfinished view` | see `SettingsEvent` |
 

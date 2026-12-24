@@ -2,10 +2,9 @@
 //! under the line with its title, which is the window's title bar, and the bar over the page.
 //! Before that: a title bar with the first run or setup under it.
 
-use nsh_core::element::ImageSrc;
 use nsh_core::element::desktop::title_bar;
+use nsh_core::element::{ImageSrc, dark};
 use nsh_core::prelude::*;
-use vopre_core::settings::ThemeChoice;
 
 use super::page::{Page, is_narrow};
 use super::pages::Pages;
@@ -157,7 +156,6 @@ impl Shell {
 
     /// Logo and name on the left, then the app's own controls, then the system's window buttons.
     fn title_bar(self) -> View {
-        let dark = move || self.settings.with(|s| s.theme == ThemeChoice::Dark);
         row()
             .h(px(TITLE_BAR))
             .flex_none()

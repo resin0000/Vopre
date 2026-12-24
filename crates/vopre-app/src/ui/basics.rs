@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use nsh_core::prelude::*;
 
 use super::tokens::{
-    body_size, card_fill, card_line, card_radius, control_color, control_radius, divider_color,
-    follow_system, secondary_color, text_color,
+    body_size, card_fill, card_line, card_radius, divider_color, follow_system, secondary_color,
+    text_color,
 };
 
 /// The UI scale from the settings: 1.0 is 100%.
@@ -128,17 +128,6 @@ pub fn card() -> View {
         .border_1()
         .border_color(card_line)
         .bg(card_fill)
-}
-
-/// A frame like an input's, for a value that can't be typed (a path).
-pub fn field_box() -> View {
-    view()
-        .px(rem(0.75))
-        .py(rem(0.375))
-        .rounded(control_radius())
-        .border_1()
-        .border_color(divider_color)
-        .bg(control_color)
 }
 
 /// A line between the parts of a card.
