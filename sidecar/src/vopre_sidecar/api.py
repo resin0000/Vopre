@@ -68,46 +68,63 @@ def register(server: Server) -> None:
 
     @server.method("songs.list")
     def songs_list(_req: Request):
-        from .song_cache import cached_song_paths, list_cached_songs
+        from .song_library import saved_songs
 
-        return {"songs": [{"name": n, "dir": cached_song_paths(n).song_dir} for n in list_cached_songs()]}
+        return {"songs": [song.describe() for song in saved_songs()]}
 
     @server.method("songs.info")
     def songs_info(req: Request):
-        from .preview import saved_bpm, saved_tracks
-        from .song_cache import cached_song_paths, list_cached_songs
+        from .preview import saved_bpm, saved_key, saved_lead_in, saved_tracks
+        from .song_cache import can_redo, marked_backing_voices
         from .song_delete import can_delete
 
-        name = req.params.get("name")
-        if name not in list_cached_songs():  # only names from the list, so no path can lead elsewhere
-            raise InvalidParams(f"unknown song: {name!r}")
-        paths = cached_song_paths(name)
+        song = _listed_song(req.params.get("name"), req.params.get("dir"))
+        paths, owns_cache = song.paths, song.owns_cache
+        lead_in, key = saved_lead_in(paths, owns_cache), saved_key(paths, owns_cache)
+        known = {
+            "lead_in_sec": lead_in,
+            "key": None if key is None else in_each_language(lambda: key.label),
+            "backing_voices": marked_backing_voices(paths),
+        }
+        has_main, has_backing = song.has(paths.main_mid), song.has(paths.backing_mid)
         return {
             "dir": paths.song_dir,
             "bpm": saved_bpm(paths),
             "can_delete": can_delete(paths),
-            "preview": saved_tracks(paths),
+            "can_redo": can_redo(paths),
+            "has_midi": has_main or has_backing,
+            "has_main_midi": has_main,
+            "has_backing_midi": has_backing,
+            **{name: value for name, value in known.items() if value is not None},
+            "preview": saved_tracks(paths, owns_cache, lead_in),
         }
 
     @server.method("songs.delete", exclusive=True)
     def songs_delete(req: Request):
         from .song_delete import SongDeleteError, delete_song
+        from .song_library import working
 
         name, song_dir = req.params.get("name"), req.params.get("dir")
         if not isinstance(name, str) or not isinstance(song_dir, str):
             raise InvalidParams("name and dir must be strings")
         try:
-            return {"kept": delete_song(name, song_dir)}
+            with working():
+                song = _listed_song(name, song_dir, tidy=False)
+                return {"kept": delete_song(song.name, song.dir)}
         except SongDeleteError as exc:
             raise RpcError(INTERNAL_ERROR, str(exc)) from exc
 
     @server.method("job.run", exclusive=True)
     def job_run(req: Request):
+        from .song_library import working
+
+        with working():
+            return run_job(req)
+
+    def run_job(req: Request):
         from . import config, game_engine, models, pipeline
 
-        source = req.params.get("source")
-        if not isinstance(source, dict) or len(source) != 1 or next(iter(source)) not in ("file", "url", "song"):
-            raise InvalidParams('source must be exactly one of {"file": path}, {"url": url}, {"song": name}')
+        source = _source(req.params.get("source"))
         mode = str(req.params.get("mode", "separate")).strip().lower()
         if mode not in ("separate", "mmo"):
             raise InvalidParams(f"mode must be 'separate' or 'mmo', got {mode!r}")
@@ -173,10 +190,15 @@ def register(server: Server) -> None:
         if lacking:
             raise RpcError(MODELS_MISSING, f"models not installed: {', '.join(lacking)}", {"missing": lacking})
 
+        about = {}  # which song this is, from the moment it is known
+
+        def on_song(name, song_dir):
+            about.update(song=name, song_dir=song_dir)
+
         def progress(fraction, stage, step_fraction=None):
             req.notify(
                 "job.progress",
-                {"request": req.id, "fraction": fraction, "stage": stage, "step_fraction": step_fraction},
+                {"request": req.id, "fraction": fraction, "stage": stage, "step_fraction": step_fraction, **about},
             )
 
         output_dir = req.params.get("output_dir")
@@ -223,6 +245,8 @@ def register(server: Server) -> None:
                     gpu_limit_pct=gpu_limit_pct,
                     reuse_stem_cache=reuse_stem_cache,
                     keep_video=keep_video,
+                    song_dir=source.get("dir"),
+                    on_song=on_song,
                 )
             if "song" in source:
                 return pipeline.run_midi_only_pipeline(
@@ -237,6 +261,8 @@ def register(server: Server) -> None:
                     run_backing_midi=run_backing_midi,
                     use_gpu_pref=use_gpu_pref,
                     gpu_limit_pct=gpu_limit_pct,
+                    song_dir=source.get("dir"),
+                    on_song=on_song,
                 )
             return pipeline.run_full_pipeline(
                 source.get("url"),
@@ -257,6 +283,7 @@ def register(server: Server) -> None:
                 use_gpu_pref=use_gpu_pref,
                 gpu_limit_pct=gpu_limit_pct,
                 keep_video=keep_video,
+                on_song=on_song,
             )
         except pipeline.PipelineCancelled as exc:
             raise RpcError(REQUEST_CANCELLED, "cancelled", {"after_stage": exc.stage}) from None
@@ -309,15 +336,39 @@ def _load_engine() -> dict:
 
 
 def _default_output_dir(source) -> str:
-    """Where a job without `output_dir` writes: a processed song goes back to its last folder (see cached_song_paths)."""
+    """Where a job without `output_dir` writes: a processed song goes back to its own folder (see redo_paths)."""
     from . import config
-    from .song_cache import SongPaths, load_meta
+    from .song_cache import cached_song_paths, is_plain_name
 
-    if "song" in source:
-        remembered = load_meta(SongPaths(source["song"])).get("output_dir")
-        if remembered and os.path.isdir(remembered):
-            return remembered
+    if "dir" in source:
+        return os.path.dirname(os.path.abspath(source["dir"]))
+    if is_plain_name(source.get("song")):
+        return os.path.dirname(cached_song_paths(source["song"]).song_dir)
     return config.BASE_OUTPUT_DIR
+
+
+def _source(raw) -> dict:
+    """Check job.run's source: one of file, url and song; song may come with the dir it was opened from."""
+    problem = 'source must be exactly one of {"file": path}, {"url": url}, {"song": name, "dir"?: path}'
+    if not isinstance(raw, dict) or not all(isinstance(value, str) for value in raw.values()):
+        raise InvalidParams(problem)
+    if set(raw) not in ({"file"}, {"url"}, {"song"}, {"song", "dir"}):
+        raise InvalidParams(problem)
+    if "dir" in raw and os.path.basename(os.path.abspath(raw["dir"])) != raw["song"]:
+        raise InvalidParams("source.dir must be the folder of source.song")
+    return raw
+
+
+def _listed_song(name, song_dir=None, tidy=True):
+    """A song of songs.list. Nothing else is accepted, so no path can lead elsewhere."""
+    from .song_library import find_song
+
+    song = None
+    if isinstance(name, str) and (song_dir is None or isinstance(song_dir, str)):
+        song = find_song(name, song_dir, tidy)
+    if song is None:
+        raise InvalidParams(f"unknown song: {name!r} in {song_dir!r}" if song_dir else f"unknown song: {name!r}")
+    return song
 
 
 def _custom_sep(models, raw) -> dict:

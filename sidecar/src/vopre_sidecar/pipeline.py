@@ -15,6 +15,7 @@ MMO 也共用同一份分軌快取（_prepare_stems），只是最後改成混�
 
 progress(fraction, stage, step_fraction) 由呼叫端提供：stage 是階段代碼（例如 "sep_vocals"），
 step_fraction 是階段內的進度或 None（見 progress.py）；顯示文字由前端依語言決定。
+on_song(歌名, 資料夾) 在知道是哪首歌、還沒寫入它的任何檔案時呼叫一次。
 """
 import os
 from concurrent.futures import ThreadPoolExecutor
@@ -44,6 +45,7 @@ from .config import (
     resolve_compute_device,
     resolve_sep_mode,
 )
+from .file_locks import wait_unlocked
 from .i18n import in_each_language, tr
 from .midi_transcribe import transcribe_backing_vocal, transcribe_main_vocal
 from .mmo_export import mix_mmo_audio
@@ -53,19 +55,22 @@ from .preview import mmo_tracks, save_original, stem_tracks
 from .progress import StepProgress, report_stage
 from .song_cache import (
     MMO_FORMATS,
-    cached_song_paths,
+    bring_up_to_date,
+    claim_output_dir,
     corrected_bpm,
     load_meta,
+    marked_lead_in,
     migrate_legacy_layout,
-    remember_output_dir,
+    redo_paths,
     resolve_song_paths,
     save_cached_audio,
     save_meta,
     set_corrected_bpm,
     touch_last_used,
+    update_marker,
 )
+from .song_library import remember_song_folder
 from .source_video import sync_video, youtube_url
-from .user_errors import UserError
 
 
 @dataclass
@@ -168,21 +173,45 @@ def _remember_bpm(paths, settings, meta):
     set_corrected_bpm(paths, meta.get("source_id"), bpm)
 
 
+def _name_song(paths, progress, on_song):
+    """告訴前端這是哪首歌（它要先放開正在播的檔案），接著馬上送一次進度把歌名帶出去。"""
+    if on_song is not None:
+        on_song(paths.song_name, paths.song_dir)
+        report_stage(progress, "probe_source")
+
+
+def _claim_output_dir(paths):
+    """寫入成品前：確認資料夾是這首歌的並記下來。回傳更新後的 meta。"""
+    meta = load_meta(paths)
+    claim_output_dir(paths, meta)
+    remember_song_folder(paths)
+    return meta
+
+
+def _write_stems(paths, source_id, pad_sec):
+    """輸出補好空白的三軌，並在標記檔記下補了幾秒。換到一半中斷時寧可沒有紀錄，也不留錯的。"""
+    pairs = ((paths.raw_inst, paths.out_inst), (paths.raw_main, paths.out_main), (paths.raw_backing, paths.out_backing))
+    wait_unlocked(*(out for _, out in pairs))
+    if marked_lead_in(paths) != pad_sec:
+        update_marker(paths, source_id, lead_in_sec=None)
+    for raw, out in pairs:
+        write_padded_wav(raw, out, pad_sec)
+    update_marker(paths, source_id, lead_in_sec=pad_sec)
+
+
 def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems, cancel_event, badge=None,
                      dereverb=DEFAULT_DEREVERB, run_main_midi=True, run_backing_midi=True, keep_video=False):
     """
     從快取裡的原始分軌產出所有成品，回傳結果 dict。
     dereverb：去混響模型 id；None = 不去混響，直接用原始分軌轉 MIDI。
     """
-    meta = load_meta(paths)
-    remember_output_dir(paths, meta)
-    save_meta(paths, meta)
-    corrected = corrected_bpm(paths, meta.get("source_id"))
+    meta = _claim_output_dir(paths)
+    source_id = meta.get("source_id")
+    corrected = corrected_bpm(paths, source_id)
     any_midi = bool(run_main_midi or run_backing_midi)
     if not any_midi:
         report_stage(progress, "pad_stems")
-        for raw, out in ((paths.raw_inst, paths.out_inst), (paths.raw_main, paths.out_main), (paths.raw_backing, paths.out_backing)):
-            write_padded_wav(raw, out, 0.0)
+        _write_stems(paths, source_id, 0.0)
         _checkpoint(cancel_event, "pad_stems")
         video, video_failed = _make_video(
             paths, paths.video, paths.out_inst, 0.0, keep_video, use_gpu, temp_dir, progress, cancel_event,
@@ -252,8 +281,7 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
     _checkpoint(cancel_event, "analyze_key")
 
     report_stage(progress, "pad_stems")
-    for raw, out in ((paths.raw_inst, paths.out_inst), (paths.raw_main, paths.out_main), (paths.raw_backing, paths.out_backing)):
-        write_padded_wav(raw, out, pad_sec)
+    _write_stems(paths, source_id, pad_sec)
     if effective_dereverb is not None:
         dry_main = os.path.join(temp_dir, "dry_main_padded.wav")
         write_padded_wav(paths.dry_main, dry_main, pad_sec)
@@ -267,6 +295,7 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
     prelim_mod_segs = estimate_key_segments(meta.get("inst_chroma_blocks"), prelim_key, pad_sec=pad_sec)
     if run_main_midi:
         report_stage(progress, "main_midi")
+        wait_unlocked(paths.main_mid)
         overlap_warnings, f0_curve = transcribe_main_vocal(
             dry_main,
             paths.main_mid,
@@ -291,11 +320,14 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
         key_info, final_mod_segs = prelim_key, prelim_mod_segs
     meta["key"] = key_info.label
     save_meta(paths, meta)
+    if key_info.known:
+        update_marker(paths, source_id, key=key_info.code)
 
     # 4. 和聲 MIDI（共用相同的轉調區段與節奏對齊強度）
     used_voices = None
     if run_backing_midi:
         report_stage(progress, "backing_midi")
+        wait_unlocked(paths.backing_mid)
         used_voices = transcribe_backing_vocal(
             backing_wav,
             paths.backing_mid,
@@ -311,6 +343,7 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
             quantize_grid_div=settings.quantize_grid_div,
             use_gpu=use_gpu,
         )
+        update_marker(paths, source_id, backing_voices=int(used_voices or 0))
         _checkpoint(cancel_event, "backing_midi")
 
     video, video_failed = _make_video(
@@ -378,7 +411,7 @@ def _effective_throttle(use_gpu, gpu_limit_pct):
 
 
 def _prepare_stems(url, source_file, sep_mode, custom_sep, inst_file, reuse_stem_cache, output_dir,
-                   use_gpu, device_label, temp_dir, progress, cancel_event, inst_url=None):
+                   use_gpu, device_label, temp_dir, progress, cancel_event, inst_url=None, on_song=None):
     """
     找出（或建立）這首歌的快取，需要時才重新分離三軌。回傳 (SongPaths, 是否沿用了快取的分軌)。
     快取在資料夾裡，所以換輸出資料夾、或改做 MMO，同一來源都會沿用同一份分軌。
@@ -393,11 +426,12 @@ def _prepare_stems(url, source_file, sep_mode, custom_sep, inst_file, reuse_stem
     title, source_id = probe_source(url, source_file)
     _checkpoint(cancel_event, "probe_source")
     paths = resolve_song_paths(title, source_id, base_dir=output_dir)  # 同名不同來源會自動加流水編號
+    _name_song(paths, progress, on_song)
     touch_last_used(paths)
     migrate_legacy_layout(paths)
     meta = load_meta(paths)
-    if not meta:
-        meta = {"source_id": source_id}
+    if meta.get("source_id") is None:  # 新歌，或舊版沒有記來源的快取
+        meta["source_id"] = source_id
         save_meta(paths, meta)
 
     stems_ready = bool(
@@ -423,7 +457,8 @@ def _prepare_stems(url, source_file, sep_mode, custom_sep, inst_file, reuse_stem
 
 def run_full_pipeline(url, source_file, sep_mode, reuse_stem_cache, settings, temp_dir, progress, cancel_event,
                       custom_sep=None, dereverb=DEFAULT_DEREVERB, inst_file=None, inst_url=None, output_dir=None,
-                      run_main_midi=True, run_backing_midi=True, use_gpu_pref=True, gpu_limit_pct=100, keep_video=False):
+                      run_main_midi=True, run_backing_midi=True, use_gpu_pref=True, gpu_limit_pct=100, keep_video=False,
+                      on_song=None):
     """
     sep_mode: "fast" / "quality", or "custom" with custom_sep = {"vocals": model id, "karaoke": model id}.
     dereverb: the de-reverb model id, or None to make MIDI from the stems as separated.
@@ -434,9 +469,8 @@ def run_full_pipeline(url, source_file, sep_mode, reuse_stem_cache, settings, te
     with compute_device_context(use_gpu), gpu_throttle(_effective_throttle(use_gpu, gpu_limit_pct)):
         paths, stems_ready = _prepare_stems(
             url, source_file, sep_mode, custom_sep, inst_file, reuse_stem_cache, output_dir,
-            use_gpu, device_label, temp_dir, progress, cancel_event, inst_url=inst_url,
+            use_gpu, device_label, temp_dir, progress, cancel_event, inst_url=inst_url, on_song=on_song,
         )
-        os.makedirs(paths.song_dir, exist_ok=True)
         return _produce_outputs(
             paths, settings, use_gpu, temp_dir, progress, reused_stems=stems_ready, cancel_event=cancel_event,
             dereverb=dereverb, run_main_midi=run_main_midi, run_backing_midi=run_backing_midi,
@@ -444,18 +478,23 @@ def run_full_pipeline(url, source_file, sep_mode, reuse_stem_cache, settings, te
         )
 
 
+def _open_saved_song(song_name, song_dir, output_dir, progress, on_song):
+    """要重做的歌這次寫到哪裡；不能寫的話在碰任何檔案之前就丟出錯誤。"""
+    home, target = redo_paths(song_name, song_dir, output_dir)
+    _name_song(target, progress, on_song)
+    bring_up_to_date(home)
+    touch_last_used(target)
+    return target
+
+
 def run_midi_only_pipeline(song_name, settings, temp_dir, progress, cancel_event, dereverb=DEFAULT_DEREVERB,
                            output_dir=None, run_main_midi=True, run_backing_midi=True,
-                           use_gpu_pref=True, gpu_limit_pct=100):
-    paths = cached_song_paths(song_name, output_dir)
-    migrate_legacy_layout(paths)
-    if not paths.has_raw_stems():
-        raise UserError("error.song_stems_missing")
-    touch_last_used(paths)
+                           use_gpu_pref=True, gpu_limit_pct=100, song_dir=None, on_song=None):
+    """song_dir：使用者打開的那個歌曲資料夾（同名的歌可能不只一首）；沒給就用快取記下的。"""
+    paths = _open_saved_song(song_name, song_dir, output_dir, progress, on_song)
 
     use_gpu, _ = _effective_gpu_choice(use_gpu_pref)
     with compute_device_context(use_gpu), gpu_throttle(_effective_throttle(use_gpu, gpu_limit_pct)):
-        os.makedirs(paths.song_dir, exist_ok=True)
         return _produce_outputs(
             paths, settings, use_gpu, temp_dir, progress, reused_stems=True, cancel_event=cancel_event,
             badge="badge.midi_only", dereverb=dereverb,
@@ -465,7 +504,8 @@ def run_midi_only_pipeline(song_name, settings, temp_dir, progress, cancel_event
 
 def run_mmo_pipeline(url, source_file, song_name, sep_mode, temp_dir, progress, cancel_event,
                      custom_sep=None, inst_file=None, inst_url=None, output_dir=None, backing_gain_db=0.0,
-                     mmo_format="wav", use_gpu_pref=True, gpu_limit_pct=100, reuse_stem_cache=True, keep_video=False):
+                     mmo_format="wav", use_gpu_pref=True, gpu_limit_pct=100, reuse_stem_cache=True, keep_video=False,
+                     song_dir=None, on_song=None):
     """
     Music Minus One：只混出 Inst + Backing 單一音檔，輸出資料夾不放 Main_Vocal 與 MIDI。
     分軌和「分離＋MIDI」共用資料夾裡的同一份快取：做過的歌不必再分離一次。
@@ -475,28 +515,23 @@ def run_mmo_pipeline(url, source_file, song_name, sep_mode, temp_dir, progress, 
 
     with compute_device_context(use_gpu), gpu_throttle(_effective_throttle(use_gpu, gpu_limit_pct)):
         if song_name is not None:
-            paths = cached_song_paths(song_name, output_dir)
-            migrate_legacy_layout(paths)
-            if not paths.has_raw_stems():
-                raise UserError("error.song_stems_missing")
-            touch_last_used(paths)
+            paths = _open_saved_song(song_name, song_dir, output_dir, progress, on_song)
             reused = True
         else:
             paths, reused = _prepare_stems(
                 url, source_file, sep_mode, custom_sep, inst_file, reuse_stem_cache, output_dir,
-                use_gpu, device_label, temp_dir, progress, cancel_event, inst_url=inst_url,
+                use_gpu, device_label, temp_dir, progress, cancel_event, inst_url=inst_url, on_song=on_song,
             )
         title = paths.song_name
         out_dir = paths.song_dir
         inst_wav, backing_wav = paths.raw_inst, paths.raw_backing
-        meta = load_meta(paths)
-        remember_output_dir(paths, meta)
-        save_meta(paths, meta)
+        _claim_output_dir(paths)
 
         report_stage(progress, "mix_mmo")
         os.makedirs(out_dir, exist_ok=True)
         mmo_out_path = paths.mmo(ext)
         out_name = os.path.basename(mmo_out_path)
+        wait_unlocked(mmo_out_path)
         mix_mmo_audio(inst_wav, backing_wav, mmo_out_path, backing_gain_db=backing_gain_db, audio_format=ext)
         _checkpoint(cancel_event, "mix_mmo")
         video, video_failed = _make_video(

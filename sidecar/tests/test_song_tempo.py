@@ -27,8 +27,9 @@ def _wav(path):
 
 
 def _marker(paths):
+    """What the marker says about the source and the tempo; its other fields are in test_song_marker.py."""
     with open(paths.marker_path, encoding="utf-8") as f:
-        return json.load(f)
+        return {name: value for name, value in json.load(f).items() if name in ("source_id", "bpm")}
 
 
 def _set_marker(paths, **content):

@@ -39,9 +39,9 @@ at a time: a second call gets `BUSY` right away rather than waiting in a hidden 
 | `initialize` | ✓ | | `{protocol: 5, language?: "zhtw"\|"zhcn"\|"en"\|"ja"\|"ko"}` | engine info, see below |
 | `set_language` | ✓ | | `{language}` | `null` |
 | `models.catalog` | | | – | every model file and where it comes from, see [Models](#models) |
-| `songs.list` | | | – | `{songs: [{name, dir}]}` |
-| `songs.info` | | | `{name}` (from `songs.list`) | `{dir, bpm, can_delete, preview}`, see below |
-| `songs.delete` | | ✓ | `{name, dir}` (a job result's `song` and `song_dir`) | `{kept: [file name]}`, see below |
+| `songs.list` | | | – | `{songs: [{name, dir, …}]}`, see [Songs](#songs) |
+| `songs.info` | | | `{name, dir?}` (from `songs.list`) | what is known of the song, see [Songs](#songs) |
+| `songs.delete` | | ✓ | `{name, dir}` (from `songs.list`, or a job result's `song` and `song_dir`) | `{kept: [file name]}`, see [Songs](#songs) |
 | `job.run` | | ✓ | see below | see below |
 | `shutdown` | ✓ | | – | `null` |
 
@@ -135,8 +135,12 @@ instrumental stem, and its level-matched copy is subtracted from the source befo
 vocal split is cleaner. Changing it re-separates the song. Ignored for `{"song": …}`; an invalid
 path/URL or passing both is `INVALID_PARAMS`.
 
-`source` is exactly one of `{"file": path}`, `{"url": youtube_url}` or `{"song": folder_name}`.
-The last one redoes the MIDI from cached stems. The result holds `song`, `song_dir`, `reused_stems`,
+`source` is exactly one of `{"file": path}`, `{"url": youtube_url}` or `{"song": name, "dir": path}`.
+The last one works from cached stems. `dir` is the song's folder from `songs.list`: the job writes there and
+nowhere else. Without `dir` (optional) it is the folder the cache remembers. Such a job fails before it writes
+anything, with a message for the user, when the stems of that song are gone, when the folder now holds
+another song, or when the folder *above* it is missing (an unplugged drive). A song folder that was
+deleted is made again. The result holds `song`, `song_dir`, `reused_stems`,
 `summary_md`, `bpm`, `key`, `pad_sec`, `backing_voices`,
 `stems: {instrumental, main_vocal, backing_vocal}` and `midi: {main_vocal, backing_vocal}`; the paths are absolute.
 `summary_md` (Markdown) and `key` are objects with one string per language: `{"zhtw": …, "zhcn": …, "en": …, "ja": …, "ko": …}`.
@@ -147,25 +151,6 @@ Audio never travels over the protocol, only paths in the data folder.
 `original`, `instrumental`, `main_vocal`, `backing_vocal` or `mmo`. All of them share the timeline of
 the output files; `lead_in_sec` is the silence before a file starts on it (the original has no
 lead-in of its own). Songs cached before the original was kept have no `original` entry.
-
-`songs.info` describes a processed song from the files that are in its folder now, without running
-anything. A name that isn't in `songs.list` is `INVALID_PARAMS`.
-
-```json
-{"dir": "…", "bpm": "140", "can_delete": true,
- "preview": [{"kind": "original", "path": "…", "lead_in_sec": 0.71}]}
-```
-
-`bpm` is the tempo in the newest MIDI file, `""` without one that can be read. `can_delete` says whether
-`songs.delete` would accept the song (songs from old versions have no `.vopre.json` until a job writes
-one). `preview` is as in a job result. With stems and an MMO file in the folder it lists the stems first,
-then the newest MMO file; it is empty when none of them is left.
-
-`songs.delete` removes the files Vopre writes for a song and its cache. Files it didn't write stay,
-along with the folder, and are returned in `kept`; the song's corrected tempo is forgotten. It fails
-without deleting anything when `dir` has no `.vopre.json` of this song, or when another program holds
-one of the output files open.
-
 Before any work, `job.run` checks that the models it needs are in the models folder: the
 `sep_mode` pair or the two `custom_sep` ids (not for `{"song": …}`, which reuses cached stems),
 the `dereverb` model when it isn't `null`, `game:<game_model_size>` and `shared`. If any is
@@ -183,6 +168,71 @@ files it wrote. Step 1 takes the `(Vocals)` output as vocals and the other as th
 other output as the backing vocals: every karaoke / BVE model audio-separator lists labels them
 `Vocals` and `Instrumental`. De-reverb keeps the dry output: `(No Reverb)`, `(noreverb)`,
 `(Dry)` or `(No Echo)`; a model without exactly one of those fails the same way.
+
+## Songs
+
+A song is a pair of `name` and `dir`. The name alone isn't enough: two sources can have the same title in
+different output folders. New jobs don't add to those: a name that a listed song of another source has,
+in any folder, counts as taken (`Song_2`).
+
+`songs.list` has the songs with cached stems, and those whose cache is gone but whose folder has a
+`.vopre.json` and at least one finished file, newest first:
+
+```json
+{"songs": [{"name": "Song", "dir": "D:/songs/Song", "modified": 1766534400,
+            "has_stems": true, "has_midi": true, "has_lyrics": false, "has_mmo": false, "can_redo": true}]}
+```
+
+- `modified`: Unix seconds, when the newest finished file was written; without any, the cache's time.
+- `has_stems`, `has_midi`, `has_lyrics`, `has_mmo`: at least one such file is in the folder.
+- `can_redo`: a job with `{"song": name, "dir": dir}` can run. It needs the cached stems (or a folder from the
+  very old versions that kept the raw stems there), and `dir` must be the song's to write to.
+- Finished files are looked for in the default songs folder and in the folders of
+  `<data>/song_folders.json` (`{"folders": [path], "filled": bool}`). Each job adds the folder it writes to,
+  except the default one; `filled` says that the folders of earlier jobs were added once. Folders that are
+  missing now are skipped, not removed.
+- The same source under the same name in two folders is listed once: the folder the cache remembers while
+  it exists, else the one with the newest finished file.
+- When the folder above a cached song's is missing (an unplugged drive), the song keeps its `dir`, and
+  `can_redo` and `can_delete` are false.
+- `songs.list` and `songs.info` also answer during a job. While no job or deletion runs they also tidy up what
+  old versions left: they move caches out of song folders and write missing `.vopre.json` files.
+
+The cache folder is found by the name, but belongs to one song only: the one in the folder it remembers
+(the default songs folder if it remembers none), unless the `.vopre.json` there names another source.
+Another song of the same name has no `original`, no redo, and leaves the cache alone when it is deleted.
+
+`songs.info` describes a song from the files that are in its folder now, without running anything. Without
+`dir` it takes the song of this name that has the cache, else the newest one. A song that isn't in
+`songs.list` is `INVALID_PARAMS`, here and for `songs.delete`.
+
+```json
+{"dir": "…", "bpm": "140", "can_delete": true, "can_redo": true,
+ "has_midi": true, "has_main_midi": true, "has_backing_midi": false,
+ "lead_in_sec": 0.71, "key": {"zhtw": "…", "zhcn": "…", "en": "A Minor", "ja": "…", "ko": "…"}, "backing_voices": 2,
+ "preview": [{"kind": "original", "path": "…", "lead_in_sec": 0.71}]}
+```
+
+- `bpm`: the tempo in the newest MIDI file, `""` without one that can be read.
+- `can_delete`: whether `songs.delete` would accept the song (songs from old versions have no `.vopre.json`
+  until a job writes one).
+- `lead_in_sec`, `key`, `backing_voices`: left out when not known. `lead_in_sec` is the silence at the start of
+  the finished stems and MIDI. `backing_voices` is what the last job with backing MIDI found (0: no harmony).
+- `preview`: as in a job result. With stems and an MMO file in the folder it lists the stems first, then the
+  newest MMO file; it is empty when none of them is left. When there are stems but their lead-in isn't
+  known, `original` and `mmo` are left out, as they would be out of step.
+
+`songs.delete` removes the files Vopre writes for a song, and its cache when that belongs to it. Files it
+didn't write stay, along with the folder, and are returned in `kept`; `.vopre.json` then keeps only the
+source and fields it doesn't know. It fails without deleting anything when the folder has no readable
+`.vopre.json`, when the folder above it is missing, or when another program holds one of the files open.
+
+`.vopre.json` in a song's folder survives clearing the cache. It holds `source_id`, `bpm` (the corrected
+tempo), `lead_in_sec` (of the stems in that folder), `key` (`"A minor"`, the same in every language) and
+`backing_voices`. Unknown fields are kept. When a song is written to another folder, `bpm`, `key` and
+`backing_voices` go along; `lead_in_sec` doesn't.
+
+A file that is open elsewhere is tried again for up to 2 seconds before a job or a deletion gives up.
 
 ## Models
 
@@ -258,7 +308,7 @@ the models folder, then calls `job.run`.
 | Direction | Method | Params |
 |---|---|---|
 | app → sidecar | `$/cancel` | `{id}`: the request stops after its current step and fails with `REQUEST_CANCELLED` |
-| sidecar → app | `job.progress` | `{request, fraction, stage, step_fraction}` |
+| sidecar → app | `job.progress` | `{request, fraction, stage, step_fraction, song?, song_dir?}` |
 
 `stage` values, in order: `probe_source`, `prepare_audio`, `sep_vocals`, `sep_karaoke`,
 `dereverb`, `beat_grid`, `analyze_key`, `pad_stems`, `main_midi`, `backing_midi`, `mix_mmo`, `video`, `export`.
@@ -272,6 +322,10 @@ progress has `step_fraction: 0`. Those stages are `sep_vocals`, `sep_karaoke` an
 (audio-separator's chunk loops) and `main_midi` (GAME slices). Messages within a stage are
 throttled to about 1 % steps and at most ten a second, and `step_fraction` never goes down.
 
+`song` and `song_dir` are the result's, and are in every message from the moment they are known. The first of
+those is sent before the job writes any file of the song, so that the app can close the files it plays. It has
+the stage `probe_source`, also for `{"song": …}`.
+
 To stop **now** instead of after the current step, the app kills the process. Every finished
 step is cached, so the next run continues from there.
 
@@ -280,7 +334,7 @@ step is cached, so the next run continues from there.
 | Code | Meaning |
 |---|---|
 | -32700 / -32600 / -32601 / -32602 | parse error / invalid request / unknown method / bad params |
-| -32603 | the request failed; `data` = `{type, traceback}` when there is one. For causes `job.run` and `songs.delete` know (download, disk space, missing stems, a file in use) `message` is text for the user in the session language, otherwise `Type: text`. For those causes `job.run` also sends the text in every language as `data.messages` (`{"zhtw": …, "zhcn": …, "en": …, "ja": …, "ko": …}`), so a failed job follows a later language switch |
+| -32603 | the request failed; `data` = `{type, traceback}` when there is one. For causes `job.run` and `songs.delete` know (download, disk space, missing stems, a missing or taken folder, a file in use) `message` is text for the user in the session language, otherwise `Type: text`. For those causes `job.run` also sends the text in every language as `data.messages` (`{"zhtw": …, "zhcn": …, "en": …, "ja": …, "ko": …}`), so a failed job follows a later language switch |
 | -32001 | `BUSY`: another exclusive job is running |
 | -32002 | `NOT_INITIALIZED` |
 | -32003 | `MODELS_MISSING`: `job.run` needs models that aren't installed; `data` = `{missing: [id]}` |

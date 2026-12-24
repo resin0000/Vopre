@@ -106,6 +106,24 @@ error.song_stems_missing:
   en: "Stems for this song are missing. Please process it again."
   ja: "この曲の分離データが見つかりません。最初から処理し直してください。"
   ko: "이 곡의 분리 스템 파일을 찾을 수 없습니다. 전체 과정을 다시 실행해 주세요."
+error.song_folder_gone:
+  zh-TW: "找不到這首歌的資料夾，沒有寫入任何檔案。如果它在外接硬碟上，請接上後再試一次：{path}"
+  zh-CN: "找不到这首歌的文件夹，没有写入任何文件。如果它在外接硬盘上，请接上后重试：{path}"
+  en: "The folder of this song is missing, so nothing was changed. If it is on an external drive, connect it and try again: {path}"
+  ja: "この曲のフォルダーが見つからないため、何も変更しませんでした。外付けドライブにある場合は、接続してからもう一度お試しください：{path}"
+  ko: "이 곡의 폴더를 찾을 수 없어 아무것도 변경하지 않았습니다. 외장 드라이브에 있다면 연결한 후 다시 시도해 주세요: {path}"
+error.song_folder_taken:
+  zh-TW: "這個資料夾裡是別首歌或其他檔案，沒有寫入任何檔案：{path}"
+  zh-CN: "这个文件夹里是别的歌或其他文件，没有写入任何文件：{path}"
+  en: "This folder holds another song or other files, so nothing was written to it: {path}"
+  ja: "このフォルダーには別の曲かほかのファイルが入っているため、何も書き込みませんでした：{path}"
+  ko: "이 폴더에는 다른 곡이나 다른 파일이 있어 아무것도 쓰지 않았습니다: {path}"
+error.file_in_use:
+  zh-TW: "檔案正被其他程式使用，請先關閉後再試一次：{path}"
+  zh-CN: "文件正被其他程序使用，请先关闭后重试：{path}"
+  en: "A file is open in another program. Close it there and start again: {path}"
+  ja: "ファイルが別のアプリで使用中です。閉じてからもう一度開始してください：{path}"
+  ko: "파일이 다른 프로그램에서 사용 중입니다. 닫은 후 다시 시작해 주세요: {path}"
 error.delete_not_vopre:
   zh-TW: "這個資料夾不是 Vopre 為這首歌建立的，沒有刪除任何檔案：{path}"
   zh-CN: "这个文件夹不是 Vopre 为这首歌创建的，没有删除任何文件：{path}"

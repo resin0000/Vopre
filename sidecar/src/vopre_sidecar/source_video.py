@@ -12,6 +12,7 @@ import sys
 import yt_dlp
 
 from .audio_sep import _youtube_options
+from .file_locks import retry_locked
 from .progress import report_stage
 
 _PAD_TOLERANCE = 0.001
@@ -92,7 +93,7 @@ def sync_video(meta, out_path, url, pad_sec, duration_sec, wanted, use_gpu, temp
         source = _download(url, work_dir)
         os.makedirs(os.path.dirname(out_path), exist_ok=True)
         render_muted(source, part, pad_sec, duration_sec, use_gpu)
-        os.replace(part, out_path)
+        retry_locked(os.replace, part, out_path)
     except Exception as exc:  # noqa: BLE001 - 影片是附加品
         print(f"[sidecar] video skipped: {exc}", file=sys.stderr, flush=True)
         meta.get("videos", {}).pop(name, None)
