@@ -9,6 +9,7 @@ mod compute_card;
 mod delete_song;
 mod done;
 mod export_panel;
+mod file_drop;
 mod keys;
 mod lyric_panel;
 mod midi_panel;
@@ -279,7 +280,7 @@ impl Screen {
     fn view(self) -> AnyElement {
         self.bind_keys();
         self.focus();
-        view()
+        let root = view()
             .element_ref(&self.root)
             .focusable(true)
             .flex_1()
@@ -288,8 +289,8 @@ impl Screen {
             .child(self.sidebar())
             .child(self.status())
             .child(self.picker_dialog())
-            .child(self.preset_name_dialog())
-            .into_element()
+            .child(self.preset_name_dialog());
+        self.accept_files(root).into_element()
     }
 
     // -- the model ----------------------------------------------------------------------

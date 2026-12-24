@@ -1,12 +1,12 @@
 //! Where the song comes from (a file, a YouTube link or a processed song) and the optional
 //! official instrumental; both tabs share it.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use nsh_base::theme;
 use nsh_core::element::clipboard_text;
 use nsh_core::prelude::*;
-use vopre_core::job::SourceKind;
+use vopre_core::job::{JobModel, SourceKind};
 
 use super::actions::Songs;
 use super::parts::{name_with_path, with_placeholder};
@@ -14,8 +14,9 @@ use super::{Screen, texts};
 use crate::services::work;
 use crate::t;
 use crate::ui::{
-    Choice, Icon, button, card_title, checkbox, col, danger_color, icon_button, info_hint, label,
-    muted, rem, row, secondary, segments, select, spinner, text_input, view_of_width, with_hint,
+    Button, Choice, Icon, button, card_title, checkbox, col, danger_color, icon_button, info_hint,
+    label, muted, rem, row, secondary, segments, select, spinner, text_input, view_of_width,
+    with_hint,
 };
 
 /// Both "choose a file" buttons get this width, fitting the longest label.
@@ -105,6 +106,15 @@ impl Screen {
                             }
                         })
                     }))
+                    .child(when(
+                        move || file.with(Option::is_some),
+                        move || {
+                            self.unpick_button(
+                                || t!("job.source.file_unpick"),
+                                |model| &mut model.file,
+                            )
+                        },
+                    ))
                     .child(self.choose_button(|| t!("job.source.choose"), Self::choose_file))
                     // As wide as the hint after the official instrumental's button, so the two
                     // buttons line up.
@@ -200,14 +210,10 @@ impl Screen {
                                 move || path().display().to_string(),
                                 |name| text(name).text_xs(),
                             ))
-                            .child(
-                                button(|| t!("job.source.inst_clear"))
-                                    .xsmall()
-                                    .disabled(self.busy)
-                                    .on_press(move || {
-                                        self.change(|model| model.inst_file.take().is_some());
-                                    }),
-                            )
+                            .child(self.unpick_button(
+                                || t!("job.source.inst_unpick"),
+                                |model| &mut model.inst_file,
+                            ))
                     },
                 )
                 .otherwise(move || {
@@ -234,6 +240,23 @@ impl Screen {
                 .disabled(self.busy)
                 .on_press(move || choose(self)),
         )
+    }
+
+    /// Takes a picked file back.
+    fn unpick_button(
+        self,
+        name: fn() -> String,
+        file: fn(&mut JobModel) -> &mut Option<PathBuf>,
+    ) -> Button {
+        icon_button(|| Icon::Close, name)
+            .xsmall()
+            .disabled(self.busy)
+            .on_press(move || {
+                self.change(|model| file(model).take().is_some());
+                self.source_error.set(None);
+                // The button goes and would take the focus with it.
+                self.focus();
+            })
     }
 
     /// A box for a link. A right click pastes straight away, as in a terminal, in place of the

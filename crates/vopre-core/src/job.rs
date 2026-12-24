@@ -209,6 +209,15 @@ pub fn is_supported_audio(path: &Path) -> bool {
         .is_some_and(|e| AUDIO_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
 }
 
+/// The local files and folders among dropped `file:` URLs.
+pub fn local_paths(uris: &[String]) -> Vec<PathBuf> {
+    uris.iter()
+        .filter_map(|uri| url::Url::parse(uri).ok())
+        .filter(|url| url.scheme() == "file")
+        .filter_map(|url| url.to_file_path().ok())
+        .collect()
+}
+
 /// The BPM box's text as an option value; 0 (detect it) for anything that isn't a number.
 pub fn parse_bpm(text: &str) -> f64 {
     text.trim()
@@ -417,6 +426,29 @@ impl JobModel {
         }
         self.file = Some(path);
         Ok(())
+    }
+
+    /// Whether dropped files are taken: not while a job runs or a song is being deleted.
+    pub fn takes_files(&self) -> bool {
+        !self.is_busy() && !self.deleting
+    }
+
+    /// Files were dropped on the screen: use the first that is audio we can read as the song,
+    /// whatever kind of source was chosen before. With none, the source stays as it was. `None`
+    /// when the drop doesn't count: no files (a link), or not now.
+    pub fn drop_files(&mut self, paths: Vec<PathBuf>) -> Option<Result<(), SourceError>> {
+        if paths.is_empty() || !self.takes_files() {
+            return None;
+        }
+        // A folder can be named like a song.
+        let audio = paths
+            .into_iter()
+            .find(|path| is_supported_audio(path) && !path.is_dir());
+        let Some(path) = audio else {
+            return Some(Err(SourceError::Unsupported));
+        };
+        self.source_kind = SourceKind::File;
+        Some(self.pick_file(path))
     }
 
     /// Use `path` as the official instrumental, if it is audio we can read.
@@ -902,6 +934,83 @@ mod tests {
         assert_eq!(source(&job, &form), Ok(path.display().to_string()));
         std::fs::remove_file(&path).unwrap();
         assert_eq!(source(&job, &form), Err(SourceError::FileGone));
+    }
+
+    #[test]
+    fn dropped_file_urls_become_paths() {
+        let paths = |uris: &[&str]| {
+            let uris: Vec<String> = uris.iter().map(|uri| uri.to_string()).collect();
+            local_paths(&uris)
+        };
+        let root = if cfg!(windows) { "C:/" } else { "/" };
+        let song = Path::new(root).join("音 樂").join("歌 #1 100%.mp3");
+        let url = url::Url::from_file_path(&song).unwrap();
+        assert!(url.as_str().contains("%20"), "{url}");
+        assert_eq!(
+            paths(&["https://example.com/a.mp3", url.as_str(), "a.mp3", ""]),
+            [song]
+        );
+        // Some systems escape less than others.
+        let plain = format!("file:///{}a b/歌.mp3", root.trim_start_matches('/'));
+        assert_eq!(paths(&[&plain]), [Path::new(root).join("a b/歌.mp3")]);
+        #[cfg(windows)]
+        assert_eq!(
+            paths(&["file://nas/music/%E6%AD%8C%20one.mp3"]),
+            [Path::new(r"\\nas\music\歌 one.mp3")]
+        );
+    }
+
+    #[test]
+    fn dropped_audio_becomes_the_source() {
+        let mut job = model();
+        job.set_mode(JobMode::Mmo);
+        job.source_kind = SourceKind::Song;
+        // A link has no paths.
+        assert_eq!(job.drop_files(Vec::new()), None);
+        // Nothing usable: all stays as it was.
+        let refused = Some(Err(SourceError::Unsupported));
+        assert_eq!(job.drop_files(vec!["cover.jpg".into()]), refused);
+        let folder =
+            std::env::temp_dir().join(format!("vopre-core-drop-{}.mp3", std::process::id()));
+        std::fs::create_dir(&folder).unwrap();
+        let dropped = job.drop_files(vec![folder.clone()]);
+        let mixed = model().drop_files(vec![folder.clone(), "song.mp3".into()]);
+        std::fs::remove_dir(&folder).unwrap();
+        assert_eq!(dropped, refused, "a folder isn't a song, whatever its name");
+        assert_eq!(mixed, Some(Ok(())));
+        assert_eq!((job.source_kind, &job.file), (SourceKind::Song, &None));
+
+        // The first audio file among several.
+        let several = ["cover.jpg", "one.FLAC", "two.mp3"].map(PathBuf::from);
+        assert_eq!(job.drop_files(several.to_vec()), Some(Ok(())));
+        assert_eq!(job.source_kind, SourceKind::File);
+        assert_eq!(job.file, Some("one.FLAC".into()));
+        assert_eq!(job.mode, JobMode::Mmo, "the tab stays");
+        assert_eq!(job.drop_files(vec!["notes.txt".into()]), refused);
+        assert_eq!(
+            job.file,
+            Some("one.FLAC".into()),
+            "a refused file isn't kept"
+        );
+    }
+
+    #[test]
+    fn dropped_files_are_ignored_while_busy() {
+        let ignores = |job: &mut JobModel| {
+            let dropped = job.drop_files(vec!["song.mp3".into()]);
+            !job.takes_files() && dropped.is_none() && job.file.is_none()
+        };
+        let mut job = model();
+        job.begin_download(vec!["a".into()]);
+        assert!(ignores(&mut job));
+        running(&mut job, Instant::now());
+        assert!(ignores(&mut job));
+        job.finish_run(Ok(result()), false, Instant::now());
+        assert!(job.begin_delete());
+        assert!(ignores(&mut job));
+        job.finish_delete(Ok(SongsDeleteResult { kept: Vec::new() }))
+            .unwrap();
+        assert_eq!(job.drop_files(vec!["song.mp3".into()]), Some(Ok(())));
     }
 
     #[test]
