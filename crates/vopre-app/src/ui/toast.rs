@@ -1,15 +1,16 @@
-//! Short messages at the bottom right that go by themselves.
+//! Short messages at the bottom center that go by themselves.
 
 use std::time::Duration;
 
 use nsh_base::{
-    Anchor, ToastManager, ToastMotion, ToastOptions, ToastTransitionStatus, theme, toast as toast_,
+    Anchor, ToastManager, ToastMotion, ToastOptions, ToastTransitionStatus, toast as toast_,
     toast_stack,
 };
 use nsh_core::PointerEvents;
 use nsh_core::prelude::*;
 use nsh_core::time::now;
 
+use super::tokens::{card_radius, floating_small, raised_color, text_color};
 use super::{Icon, Tone, icon, icon_button, label, rem};
 use crate::t;
 
@@ -119,18 +120,19 @@ fn toasts_in(layer: usize) -> AnyElement {
             .left_0()
             .right_0()
             .bottom_0()
-            .p_4()
-            .items_end()
+            .p(rem(1.0))
+            .items_center()
             .pointer_events(PointerEvents::BoxNone)
             .child(
                 toast_stack()
-                    .placement(Anchor::BottomRight)
+                    .placement(Anchor::BottomCenter)
                     .on_expanded_change(|expanded: &bool| {
                         global::<Paused>().set(Paused(*expanded));
                     })
                     // Escape is the screen's: it cancels a job, also while a toast shows.
                     .close_on_escape(false)
-                    .w(rem(24.0))
+                    .w(rem(22.0))
+                    .max_w(relative(1.0))
                     .child(each(shown, |shown| shown.0, one)),
             )
     })
@@ -152,7 +154,7 @@ fn one(shown: ReadSignal<Shown>, _: ReadSignal<usize>) -> impl IntoElement {
         ToastKind::Error => Tone::Danger,
     };
     let spoken = message.text.clone();
-    toast_()
+    floating_small(toast_())
         .transition_status(move || shown.get().2)
         .role(if message.kind == ToastKind::Error {
             AccessibilityRole::Alert
@@ -167,22 +169,19 @@ fn one(shown: ReadSignal<Shown>, _: ReadSignal<usize>) -> impl IntoElement {
         .w_full()
         .flex_row()
         .items_center()
-        .gap_3()
-        .pl_3()
-        .pr_2()
-        .py_2()
-        .rounded(|| theme().radius)
-        .border_1()
-        .border_color(|| theme().border)
-        .bg(|| theme().popover)
-        .shadow_md()
+        .gap(rem(0.75))
+        .pl(rem(0.75))
+        .pr(rem(0.5))
+        .py(rem(0.5))
+        .rounded(card_radius())
+        .bg(raised_color)
         .child(icon(tone.icon(), 1.0).text_color(move || tone.color()))
         .child(
             label(message.text)
                 .flex_1()
                 .min_w_0()
                 .font_family(crate::i18n::ui_font)
-                .text_color(|| theme().popover_foreground),
+                .text_color(text_color),
         )
         .child(
             icon_button(|| Icon::Close, || t!("settings_tab.modules.close"))

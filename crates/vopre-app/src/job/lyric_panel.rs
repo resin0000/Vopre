@@ -5,10 +5,9 @@ use nsh_core::prelude::*;
 use vopre_protocol::LyricLanguage;
 
 use super::Screen;
-use super::parts::ruled;
 use crate::t;
 use crate::ui::{
-    Choice, card, checkbox, collapsible, disclosure_button, rem, row, secondary, segments,
+    Choice, card, checkbox, collapsible, disclosure_button, rem, row, ruled, secondary, segments,
     text_area, with_hint,
 };
 

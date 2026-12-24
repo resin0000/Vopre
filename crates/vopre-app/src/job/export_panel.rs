@@ -3,9 +3,11 @@
 use nsh_core::prelude::*;
 
 use super::Screen;
-use super::parts::{name_with_path, small_title};
 use crate::t;
-use crate::ui::{Icon, Tone, button, card, checkbox, col, row, secondary, tag, with_hint};
+use crate::ui::{
+    Icon, Tone, button, card, checkbox, col, name_with_path, row, secondary, small_title, tag,
+    with_hint,
+};
 
 impl Screen {
     pub(super) fn export_box(self) -> View {

@@ -4,11 +4,10 @@ use nsh_base::theme;
 use nsh_core::prelude::*;
 
 use super::Screen;
-use super::parts::with_placeholder;
 use crate::t;
 use crate::ui::{
     Icon, Tone, button, col, danger_color, dialog, dialog_actions, muted, row, secondary, select,
-    tag, text_input,
+    tag, text_input, with_placeholder,
 };
 
 /// What the preset name dialog does.

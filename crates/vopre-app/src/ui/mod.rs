@@ -8,19 +8,21 @@ mod basics;
 mod button;
 mod choice;
 mod dialog;
+mod face;
 mod feedback;
 mod icons;
 mod input;
 mod list;
+mod rows;
 mod toast;
+mod tokens;
 mod tooltip;
 
 #[allow(unused_imports, reason = "the set the screens choose from")]
 pub use self::{
     basics::{
-        MONO, body_text, card, card_title, code, col, danger_color, divider, field_box, heading,
-        info_color, label, muted, page, rem, row, secondary, secondary_color, set_scale,
-        success_color, surface, view_of_width, warning_color,
+        MONO, body_text, card, card_title, code, col, divider, field_box, heading, label, muted,
+        page, rem, row, secondary, set_scale, small_title, surface, view_of_width,
     },
     button::{Button, button, icon_button},
     choice::{Choice, checkbox, radio_group, segments, select, select_open, slider, switch},
@@ -28,10 +30,21 @@ pub use self::{
         Confirm, QuestionId, confirm, confirm_host, confirm_while, confirming, dialog,
         dialog_actions, is_asking,
     },
+    face::{Face, button_face, face},
     feedback::{Tone, alert, kbd, progress_bar, skeleton, spinner, tag},
     icons::{Icon, icon},
     input::{number_input, search_input, text_area, text_input},
     list::{collapsible, disclosure_button, virtual_list},
+    rows::{
+        group, name_with_path, option_row, ruled, slider_row, sub_row, value_text, with_placeholder,
+    },
     toast::{ToastKind, toast, toast_host},
+    tokens::{
+        accent, accent_text, bar_radius, card_fill, card_line, card_radius, content_layer,
+        control_color, control_hover, control_radius, control_radius_outer, danger_color,
+        divider_color, floating, floating_small, groove_color, on_accent, outline_color,
+        raised_color, secondary_color, sidebar_layer, subtle_color, success_color, tertiary_color,
+        text_color, warning_color,
+    },
     tooltip::{full_text_on_hover, info_hint, tooltip, with_hint},
 };

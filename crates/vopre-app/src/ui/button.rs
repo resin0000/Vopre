@@ -1,22 +1,61 @@
 //! Buttons: [`button`] with a text, [`icon_button`] with only an icon.
 
-use nsh_base::theme;
 use nsh_core::prelude::*;
 
-use super::{Icon, icon, rem, spinner, tooltip};
+use super::choice::focus_ring;
+use super::tokens::{
+    accent_text, body_size, control_radius, control_radius_outer, danger_color, on_accent,
+    secondary_color, tertiary_color, text_color,
+};
+use super::{Face, Icon, button_face, icon, rem, spinner, tooltip};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Look {
     Primary,
-    Outline,
+    Standard,
     Ghost,
     Danger,
-    DangerOutline,
     Info,
+    /// One of several. `quiet`: nothing around those that aren't picked.
+    Choice {
+        picked: bool,
+        quiet: bool,
+    },
+}
+
+impl Look {
+    fn face(self) -> Face {
+        match self {
+            Self::Primary => Face::Accent,
+            Self::Standard | Self::Danger | Self::Info => Face::Neutral,
+            Self::Ghost => Face::Quiet,
+            Self::Choice { picked: true, .. } => Face::Picked,
+            Self::Choice { quiet: true, .. } => Face::Quiet,
+            Self::Choice { quiet: false, .. } => Face::Recessed,
+        }
+    }
+
+    fn ink(self) -> AdaptiveColor {
+        match self {
+            Self::Primary => on_accent(),
+            Self::Danger => danger_color(),
+            Self::Info => accent_text(),
+            Self::Choice { picked: false, .. } => secondary_color(),
+            Self::Standard | Self::Ghost | Self::Choice { .. } => text_color(),
+        }
+    }
+
+    fn ink_hovered(self) -> AdaptiveColor {
+        match self {
+            Self::Choice { .. } => text_color(),
+            _ => self.ink(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Height {
+    Big,
     Normal,
     Small,
     XSmall,
@@ -39,13 +78,13 @@ pub struct Button {
     on_press: Option<Box<dyn Fn()>>,
 }
 
-/// A button with a text: outlined until told otherwise.
+/// A button with a text: the standard one until told otherwise.
 pub fn button(text: impl IntoReactive<SharedString>) -> Button {
     Button {
         text: text.into_reactive(),
         icon: None,
         icon_only: false,
-        look: Reactive::Static(Look::Outline),
+        look: Reactive::Static(Look::Standard),
         height: Height::Normal,
         grow: false,
         disabled: Reactive::Static(false),
@@ -71,24 +110,29 @@ pub fn icon_button(
 }
 
 impl Button {
-    /// The main action.
+    /// The main action, in the accent color. One per view, and never one that deletes.
     pub fn primary(self) -> Self {
         self.look(Look::Primary)
     }
 
-    /// No frame until hovered.
+    /// The standard face, for an [`icon_button`] that stands on its own.
+    pub fn standard(self) -> Self {
+        self.look(Look::Standard)
+    }
+
+    /// Quiet: no face until hovered.
     pub fn ghost(self) -> Self {
         self.look(Look::Ghost)
     }
 
-    /// Deletes something: filled. For the last step (in a dialog).
+    /// Deletes something: a red label on the standard face, never a red fill.
     pub fn danger(self) -> Self {
         self.look(Look::Danger)
     }
 
-    /// Leads to deleting something: only the text is red.
+    /// Leads to deleting something. Looks like [`Button::danger`].
     pub fn danger_outline(self) -> Self {
-        self.look(Look::DangerOutline)
+        self.danger()
     }
 
     /// Points at news (an update).
@@ -98,6 +142,12 @@ impl Button {
 
     fn look(mut self, look: Look) -> Self {
         self.look = Reactive::Static(look);
+        self
+    }
+
+    /// The bottom bar's: 44 high.
+    pub fn big(mut self) -> Self {
+        self.height = Height::Big;
         self
     }
 
@@ -140,13 +190,14 @@ impl Button {
         self
     }
 
-    /// One of several (a tab, a filter): filled while `selected`, else `outline` (or ghost, if
-    /// [`Button::ghost`] came before).
+    /// One of several (a tab, a filter): while `selected` it has the face of a picked segment, else
+    /// it is flat, or quiet if [`Button::ghost`] came before.
     pub fn selected(mut self, selected: impl IntoReactive<bool>) -> Self {
         let selected = selected.into_reactive();
         let (rest, on) = (self.look, selected.clone());
-        self.look = Reactive::Bound(std::rc::Rc::new(move || {
-            if on.get() { Look::Primary } else { rest.get() }
+        self.look = Reactive::Bound(std::rc::Rc::new(move || Look::Choice {
+            picked: on.get(),
+            quiet: rest.get() == Look::Ghost,
         }));
         self.selected = Some(selected);
         self
@@ -187,20 +238,24 @@ impl IntoElement for Button {
         let spins = computed(move || loading.get() || spinning.get());
         let disabled = computed(move || disabled.get());
         let off = move || disabled.get() || loading.get();
-        let ink = move || {
-            let theme = theme();
-            match look.get() {
-                Look::Primary => theme.primary_foreground,
-                Look::Info => super::info_color(),
-                Look::Danger => theme.color("destructive-foreground").unwrap_or(theme.card),
-                Look::DangerOutline => theme.destructive,
-                Look::Outline | Look::Ghost => theme.foreground,
+        let ink = move || match (loading.get(), disabled.get()) {
+            (_, true) => tertiary_color(),
+            (true, false) => secondary_color(),
+            (false, false) => look.get().ink(),
+        };
+        // A choice that isn't picked is quieter until the pointer is on it.
+        let hovered_ink = move || {
+            if off() {
+                ink()
+            } else {
+                look.get().ink_hovered()
             }
         };
         let (tall, pad, glyph_size) = match height {
-            Height::Normal => (2.0, 12.0, 1.0),
-            Height::Small => (1.75, 10.0, 0.875),
-            Height::XSmall => (1.5, 8.0, 0.875),
+            Height::Big => (2.75, 1.625, 1.0),
+            Height::Normal => (2.0, 0.875, 1.0),
+            Height::Small => (1.75, 0.75, 0.875),
+            Height::XSmall => (1.5, 0.5, 0.875),
         };
         let label = name.clone();
         let mut el = nsh_base::button()
@@ -213,46 +268,22 @@ impl IntoElement for Button {
             .busy(spins)
             .accessibility_label(move || Some(label.get()))
             .h(rem(tall))
-            .gap(px(6.0))
+            .gap(rem(if height == Height::XSmall { 0.375 } else { 0.5 }))
             .flex_none()
             .flex_row()
             .items_center()
             .justify_center()
-            .rounded(|| theme().radius)
-            .border_1()
-            .border_color(move || match look.get() {
-                Look::Primary => theme().primary,
-                Look::Danger => theme().destructive,
-                Look::Info => super::info_color().opacity(0.6),
-                Look::Outline | Look::DangerOutline => theme().input,
-                Look::Ghost => theme().input.opacity(0.0),
-            })
-            .bg(move || match look.get() {
-                Look::Primary => theme().primary,
-                Look::Danger => theme().destructive,
-                Look::Info => super::info_color().opacity(0.12),
-                Look::Outline | Look::DangerOutline => theme().card.opacity(0.5),
-                Look::Ghost => theme().accent.opacity(0.0),
-            })
-            .opacity(move || if off() { 0.5_f32 } else { 1.0 })
-            .hover(move |s| {
-                s.bg(move || match look.get() {
-                    Look::Primary => theme().primary.opacity(0.9),
-                    Look::Danger => theme().destructive.opacity(0.9),
-                    Look::Info => super::info_color().opacity(0.2),
-                    _ => theme().accent,
-                })
-            })
-            .active(|s| s.opacity(0.8))
-            .focus_visible(|s| {
-                s.outline(px(2.0))
-                    .outline_color(|| theme().ring)
-                    .outline_offset(px(1.0))
-            });
+            .group()
+            .focus_visible(focus_ring);
+        el = match height {
+            Height::Big => el.rounded(control_radius_outer()),
+            _ => el.rounded(control_radius()),
+        };
+        el = button_face(el, move || look.get().face(), off);
         if icon_only {
             el = el.w(rem(tall));
         } else {
-            el = el.px(px(pad));
+            el = el.px(rem(pad));
         }
         if grow {
             el = el.flex_1().min_w_0();
@@ -276,10 +307,13 @@ impl IntoElement for Button {
         }))
         .children((!has_glyph).then(|| when(spins, move || spinner(glyph_size).text_color(ink))))
         .children((!icon_only).then(|| {
-            let content = text(name).text_color(ink).number_of_lines(1_u32);
+            let content = text(name)
+                .text_color(ink)
+                .group_hover(move |s| s.text_color(hovered_ink))
+                .number_of_lines(1_u32);
             match height {
-                Height::Normal | Height::Small => content.text_sm(),
                 Height::XSmall => content.text_xs(),
+                _ => body_size(content),
             }
         }))
         .into_element()

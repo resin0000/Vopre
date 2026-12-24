@@ -3,12 +3,12 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use nsh_base::theme;
 use nsh_core::element::ModalAnimation;
 use nsh_core::keymap::When;
 use nsh_core::prelude::*;
 
 use super::toast::toasts_in_dialog;
+use super::tokens::{card_radius, floating, raised_color};
 use super::{Icon, body_text, button, heading, icon_button, rem, row, surface};
 use crate::t;
 
@@ -70,7 +70,7 @@ fn close_on_escape(close: impl Fn() + 'static) {
 
 /// The row of buttons at the bottom of a dialog, to the right.
 pub fn dialog_actions() -> View {
-    row().justify_end().pt_2()
+    row().justify_end().pt(rem(0.5))
 }
 
 /// Dims the window and centers what is in it. A press beside that calls `on_press`.
@@ -80,7 +80,7 @@ fn backdrop(on_press: impl Fn() + 'static) -> View {
         .inset_0()
         .items_center()
         .justify_center()
-        .p_6()
+        .p(rem(1.5))
         .child(
             view()
                 .absolute()
@@ -93,17 +93,14 @@ fn backdrop(on_press: impl Fn() + 'static) -> View {
 }
 
 fn panel(width: f32) -> View {
-    view()
+    floating(view())
         .w_full()
         .max_w(rem(width))
         .max_h_full()
-        .p_5()
-        .gap_3()
-        .rounded(px(12.0))
-        .border_1()
-        .border_color(|| theme().border)
-        .bg(|| theme().popover)
-        .shadow_lg()
+        .p(rem(1.5))
+        .gap(rem(0.75))
+        .rounded(card_radius())
+        .bg(raised_color)
 }
 
 /// A question before something that can't be undone.
@@ -116,7 +113,7 @@ pub struct Confirm {
     /// The text of the button that changes nothing. `None` is "Cancel", which reads both ways
     /// when the question is about cancelling something.
     pub keep: Option<String>,
-    /// Something is lost: the button is red.
+    /// Something is lost: the label of the button is red, and the accent is on the other one.
     pub danger: bool,
 }
 
@@ -224,6 +221,7 @@ fn question_dialog(asked: Asked) -> AnyElement {
             .with(|question| question.as_ref().and_then(|question| question.keep.clone()))
             .unwrap_or_else(|| t!("common.cancel"))
     };
+    let keep = button(keep).on_press(close);
     let accept = button(text(|question| question.action.clone())).on_press(move || {
         let stands = scope.is_live() && question.with_untracked(Option::is_some);
         close();
@@ -232,6 +230,11 @@ fn question_dialog(asked: Asked) -> AnyElement {
         }
     });
     let danger = question.with_untracked(|q| q.as_ref().is_some_and(|q| q.danger));
+    let (keep, accept) = if danger {
+        (keep.primary(), accept.danger())
+    } else {
+        (keep, accept.primary())
+    };
     close_on_escape(close);
     nsh_base::dialog()
         .animation(ModalAnimation::Fade)
@@ -246,13 +249,8 @@ fn question_dialog(asked: Asked) -> AnyElement {
                         .child(heading(title))
                         // Scrolls in a small window, so that the buttons stay in reach.
                         .child(scroll().min_h_0().flex_shrink(1.0).child(body_text(body)))
-                        .child(dialog_actions().child(button(keep).on_press(close)).child(
-                            if danger {
-                                accept.danger()
-                            } else {
-                                accept.primary()
-                            },
-                        )),
+                        // nsh gives the first control the focus: the one that changes nothing.
+                        .child(dialog_actions().child(keep).child(accept)),
                 )
                 .child(toasts_in_dialog()),
         )

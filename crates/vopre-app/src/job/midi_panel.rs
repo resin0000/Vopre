@@ -7,11 +7,11 @@ use vopre_core::settings::{DereverbLevel, MAX_BPM, MAX_HARMONY_VOICES, MAX_QUANT
 use vopre_protocol::{QuantizeGrid, QuantizeMode};
 
 use super::Screen;
-use super::parts::{ruled, slider_row, small_title, value_text};
 use crate::t;
 use crate::ui::{
     Choice, card, checkbox, col, collapsible, disclosure_button, label, muted, number_input, rem,
-    row, secondary, segments, slider, switch, with_hint,
+    row, ruled, secondary, segments, slider, slider_row, small_title, switch, value_text,
+    with_hint,
 };
 
 impl Screen {

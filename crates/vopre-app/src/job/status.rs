@@ -7,14 +7,13 @@ use vopre_core::job::{Run, Saved};
 use vopre_core::{engine, units};
 use vopre_protocol::JobMode;
 
-use super::parts::small_title;
 use super::{Screen, texts};
 use crate::services::open;
 use crate::shared::{download_progress, stage_text};
 use crate::t;
 use crate::ui::{
     Icon, Tone, alert, body_text, button, card, code, col, danger_color, heading, icon, kbd, label,
-    muted, rem, row, tag,
+    muted, rem, row, small_title, tag,
 };
 use crate::window::work_area_color;
 

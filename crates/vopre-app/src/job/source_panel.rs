@@ -9,14 +9,13 @@ use nsh_core::prelude::*;
 use vopre_core::job::{JobModel, SourceKind};
 
 use super::actions::Songs;
-use super::parts::{name_with_path, with_placeholder};
 use super::{Screen, texts};
 use crate::services::work;
 use crate::t;
 use crate::ui::{
     Button, Choice, Icon, button, card_title, checkbox, col, danger_color, icon_button, info_hint,
-    label, muted, rem, row, secondary, segments, select, spinner, text_input, view_of_width,
-    with_hint,
+    label, muted, name_with_path, rem, row, secondary, segments, select, spinner, text_input,
+    view_of_width, with_hint, with_placeholder,
 };
 
 /// Both "choose a file" buttons get this width, fitting the longest label.

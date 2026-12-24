@@ -15,7 +15,6 @@ mod lyric_panel;
 mod midi_panel;
 mod mmo_panel;
 mod models_panel;
-mod parts;
 mod presets;
 mod run;
 mod running;

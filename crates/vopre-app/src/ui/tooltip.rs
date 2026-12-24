@@ -1,26 +1,24 @@
 //! Hints shown while the pointer rests on something (or the keyboard focuses it).
 
-use nsh_base::theme;
 use nsh_core::prelude::*;
 
+use super::choice::focus_ring;
+use super::tokens::{control_radius, floating_small, raised_color, secondary_color, text_color};
 use super::{Icon, icon, rem, row};
 
 /// The bubble to give an element's `.tooltip(..)`. Long text wraps.
 pub fn tooltip(content: impl IntoReactive<SharedString>) -> nsh_base::TooltipElement {
-    nsh_base::tooltip()
+    floating_small(nsh_base::tooltip())
         .max_w(rem(22.0))
-        .px_3()
-        .py_2()
-        .rounded(|| theme().radius)
-        .border_1()
-        .border_color(|| theme().border)
-        .bg(|| theme().popover)
-        .shadow_md()
+        .px(rem(0.625))
+        .py(rem(0.375))
+        .rounded(control_radius())
+        .bg(raised_color)
         .child(
             text(content)
                 .text_xs()
                 .font_family(crate::i18n::ui_font)
-                .text_color(|| theme().popover_foreground),
+                .text_color(text_color),
         )
 }
 
@@ -35,14 +33,14 @@ pub fn info_hint(content: impl IntoReactive<SharedString>) -> View {
         .role(AccessibilityRole::Image)
         .label(move || read.get().to_string())
         .rounded_full()
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(|| theme().ring))
+        .focus_visible(focus_ring)
         .tooltip(tooltip(content))
-        .child(icon(Icon::Info, 0.875).text_color(|| theme().muted_foreground))
+        .child(icon(Icon::Info, 0.875).text_color(secondary_color))
 }
 
 /// `label` followed by an [`info_hint`].
 pub fn with_hint(label: impl IntoElement, hint: impl IntoReactive<SharedString>) -> View {
-    row().gap(px(4.0)).child(label).child(info_hint(hint))
+    row().gap(rem(0.25)).child(label).child(info_hint(hint))
 }
 
 /// One line of text that may not fit (names and paths cut off at the edge): hovering shows all of

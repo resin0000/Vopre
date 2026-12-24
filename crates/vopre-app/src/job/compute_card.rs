@@ -6,11 +6,11 @@ use nsh_core::prelude::*;
 use vopre_core::settings::{MAX_GPU_LIMIT_PCT, MIN_GPU_LIMIT_PCT};
 use vopre_protocol::DeviceStatus;
 
-use super::parts::{slider_row, small_title};
 use super::{Screen, texts};
 use crate::t;
 use crate::ui::{
-    Choice, MONO, card, muted, row, secondary, segments, slider, success_color, view_of_width,
+    Choice, MONO, card, muted, row, secondary, segments, slider, slider_row, small_title,
+    success_color, view_of_width,
 };
 
 impl Screen {
