@@ -13,12 +13,14 @@ use crate::ui::{Tone, alert, body_text, col, heading, label, rem, row, spinner};
 /// About what a song with a tempo and a player takes, so that the card below stays in place while
 /// one loads.
 const SONG_HEIGHT: f32 = 22.0;
+/// The buttons for another tempo, where they are offered.
+const TEMPO_REDO_HEIGHT: f32 = 2.5;
 
 impl Screen {
     pub(super) fn saved_song(self, saved: Saved) -> View {
         let (name, content) = match saved {
             Saved::None => return view(),
-            Saved::Loading(name) => (name, loading()),
+            Saved::Loading(name) => (name, self.loading_song()),
             Saved::Ready(song) => (song.name.clone(), self.ready_song(song)),
             Saved::Failed { name, error } => {
                 let why = move || t!("job.saved.failed", error = error.as_str());
@@ -41,17 +43,27 @@ impl Screen {
         let has_audio = !song.preview.is_empty();
         view()
             .gap_5()
-            .children((!song.bpm.is_empty()).then(|| fact(|| t!("job.done.bpm"), text(song.bpm))))
+            .children((!song.bpm.is_empty()).then(|| {
+                let redo = self.tempo_redo(&song.name, &song.dir, &song.bpm);
+                col()
+                    .gap_3()
+                    .child(fact(|| t!("job.done.bpm"), text(song.bpm)))
+                    .child(redo)
+            }))
             .child(self.song_actions(song.dir, song.can_delete))
             .child(self.player_card())
             .children((!has_audio).then(|| body_text(|| t!("job.saved.no_audio"))))
     }
-}
 
-fn loading() -> View {
-    view().min_h(rem(SONG_HEIGHT)).child(
-        row()
-            .child(spinner(0.875))
-            .child(label(|| t!("job.saved.loading"))),
-    )
+    fn loading_song(self) -> View {
+        let height = move || {
+            let redo = self.offers_tempo_redo();
+            rem(SONG_HEIGHT + if redo { TEMPO_REDO_HEIGHT } else { 0.0 })()
+        };
+        view().min_h(height).child(
+            row()
+                .child(spinner(0.875))
+                .child(label(|| t!("job.saved.loading"))),
+        )
+    }
 }

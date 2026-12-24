@@ -34,20 +34,26 @@ impl Screen {
                     return;
                 }
             };
-            self.refresh_models();
-            let missing = self.model.with(|model| {
-                model
-                    .required_missing(&engine.catalog, &form, &params.source)
-                    .ids
-            });
-            if missing.is_empty() {
-                self.run_job(params, false);
-            } else {
-                self.download_then_run(missing, params);
-            }
-            // The button is off now and would take the focus with it.
-            self.focus();
+            self.run_with_models(params);
         });
+    }
+
+    /// Run the job, after downloading the models it needs that are missing.
+    pub(super) fn run_with_models(self, params: JobRunParams) {
+        let (engine, form) = (self.engine(), self.form());
+        self.refresh_models();
+        let missing = self.model.with(|model| {
+            model
+                .required_missing(&engine.catalog, &form, &params.source)
+                .ids
+        });
+        if missing.is_empty() {
+            self.run_job(params, false);
+        } else {
+            self.download_then_run(missing, params);
+        }
+        // The button is off now and would take the focus with it.
+        self.focus();
     }
 
     fn download_then_run(self, ids: Vec<String>, params: JobRunParams) {

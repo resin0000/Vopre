@@ -24,6 +24,7 @@ mod sep_panel;
 mod sidebar;
 mod source_panel;
 mod status;
+mod tempo_redo;
 mod texts;
 
 use std::path::PathBuf;

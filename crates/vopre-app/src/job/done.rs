@@ -49,7 +49,13 @@ impl Screen {
                     )
                     .child(heading(result.song.clone())),
             )
-            .children(has_facts.then(|| facts(&result)))
+            .children(has_facts.then(|| {
+                col().gap_3().child(facts(&result)).child(self.tempo_redo(
+                    &result.song,
+                    &result.song_dir,
+                    &result.bpm,
+                ))
+            }))
             .child(self.song_actions(dir, true))
             .child(self.player_card())
             .child(
