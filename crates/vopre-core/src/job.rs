@@ -46,7 +46,7 @@ impl From<&Source> for SourceKind {
         match source {
             Source::File(_) => Self::File,
             Source::Url(_) => Self::Url,
-            Source::Song(_) => Self::Song,
+            Source::Song { .. } => Self::Song,
         }
     }
 }
@@ -540,7 +540,7 @@ impl JobModel {
             SourceKind::Song => form
                 .song
                 .clone()
-                .map(Source::Song)
+                .map(|name| Source::Song { name, dir: None })
                 .ok_or(SourceError::NeedSong),
         }
     }
@@ -579,7 +579,7 @@ impl JobModel {
     ) -> Result<JobRunParams, SourceError> {
         let mut params = self.params_for(catalog, form, self.source(form)?);
         // Redoing MIDI doesn't use the official instrumental, whatever its box holds.
-        if !matches!(params.source, Source::Song(_)) {
+        if !matches!(params.source, Source::Song { .. }) {
             params.inst_file = self.inst_file.clone();
             params.inst_url = self.inst_link(form)?;
             params.output_dir = self.effective_output_dir();
@@ -714,7 +714,7 @@ impl JobModel {
             fraction: 0.0,
             steps: JobSteps::from_plan(PlanSpec {
                 mode: params.mode,
-                cached_song: matches!(params.source, Source::Song(_)),
+                cached_song: matches!(params.source, Source::Song { .. }),
                 dereverb: params.dereverb.is_some(),
                 run_main_midi: params.run_main_midi,
                 run_backing_midi: params.run_backing_midi,
@@ -948,7 +948,7 @@ mod tests {
     /// The source as text, to compare it.
     fn source(job: &JobModel, form: &JobForm) -> Result<String, SourceError> {
         job.source(form).map(|source| match source {
-            Source::Url(text) | Source::Song(text) => text,
+            Source::Url(text) | Source::Song { name: text, .. } => text,
             Source::File(path) => path.display().to_string(),
         })
     }
@@ -1163,7 +1163,7 @@ mod tests {
             ..JobForm::default()
         };
         let params = job.checked_params(&catalog(), &form).unwrap();
-        assert!(matches!(params.source, Source::Song(name) if name == "Demo"));
+        assert!(matches!(params.source, Source::Song { name, .. } if name == "Demo"));
         assert_eq!(
             (params.inst_file, params.inst_url, params.output_dir),
             (None, None, None)
@@ -1263,7 +1263,14 @@ mod tests {
 
         job.missing = HashSet::from(["mbr.ckpt".to_string(), "unrelated".to_string()]);
         job.known_sizes = BTreeMap::from([("mbr.ckpt".to_string(), 100)]);
-        let missing = job.required_missing(&catalog, &form, &Source::Song("Demo".into()));
+        let missing = job.required_missing(
+            &catalog,
+            &form,
+            &Source::Song {
+                name: "Demo".into(),
+                dir: None,
+            },
+        );
         assert_eq!(missing.ids, ["mbr.ckpt"]);
         assert_eq!((missing.bytes, missing.unknown), (100, 0));
     }

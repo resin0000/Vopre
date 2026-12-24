@@ -67,7 +67,10 @@ pub fn run(root: &Path) {
                     .into_iter()
                     .flatten()
                     .flatten()
-                    .map(|dir| json!({ "name": dir.file_name().to_string_lossy(), "dir": dir.path() }))
+                    .map(|dir| {
+                        let name = dir.file_name().to_string_lossy().into_owned();
+                        json!({ "name": name, "dir": dir.path(), "can_redo": true })
+                    })
                     .collect();
                 reply(&id, json!({ "songs": all }));
             }

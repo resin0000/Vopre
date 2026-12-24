@@ -68,7 +68,14 @@ impl JobModel {
         song: &str,
         bpm: f64,
     ) -> JobRunParams {
-        let mut params = self.params_for(catalog, form, Source::Song(song.to_string()));
+        let mut params = self.params_for(
+            catalog,
+            form,
+            Source::Song {
+                name: song.to_string(),
+                dir: None,
+            },
+        );
         params.midi.manual_bpm = bpm;
         params.midi.remember_bpm = true;
         params
@@ -129,7 +136,7 @@ mod tests {
         assert!(!normal.midi.remember_bpm);
 
         let params = job.tempo_redo(&catalog(), &form, "Demo", 140.0);
-        assert!(matches!(&params.source, Source::Song(name) if name == "Demo"));
+        assert!(matches!(&params.source, Source::Song { name, .. } if name == "Demo"));
         assert_eq!(params.midi.manual_bpm, 140.0);
         assert!(params.midi.remember_bpm);
         assert!(params.run_main_midi && params.run_backing_midi);

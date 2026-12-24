@@ -74,7 +74,10 @@ impl Screen {
             return None;
         }
         let (engine, form) = (self.engine(), self.form());
-        let source = Source::Song(song.to_owned());
+        let source = Source::Song {
+            name: song.to_owned(),
+            dir: None,
+        };
         let missing = self.read(|model| model.required_missing(&engine.catalog, &form, &source));
         let mut body = vec![
             t!("job.tempo_redo.files"),

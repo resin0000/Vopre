@@ -93,7 +93,9 @@ impl Screen {
             };
             match result {
                 Ok(list) => {
-                    let names: Vec<String> = list.songs.into_iter().map(|song| song.name).collect();
+                    // The list is for redoing songs; those without cached stems can't be.
+                    let songs = list.songs.into_iter().filter(|song| song.can_redo);
+                    let names: Vec<String> = songs.map(|song| song.name).collect();
                     let kept = self
                         .song
                         .get_untracked()

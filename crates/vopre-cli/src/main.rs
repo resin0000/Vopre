@@ -495,7 +495,7 @@ fn run(cli: Cli) -> Result<()> {
             let source = match (source.file, source.url, source.song) {
                 (Some(f), _, _) => Source::File(std::path::absolute(f)?),
                 (_, Some(u), _) => Source::Url(u),
-                (_, _, Some(s)) => Source::Song(s),
+                (_, _, Some(name)) => Source::Song { name, dir: None },
                 _ => bail!("give --file, --url or --song"),
             };
             // Like the app: fetch what this job needs first, so it doesn't fail halfway.

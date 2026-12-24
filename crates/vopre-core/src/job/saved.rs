@@ -132,6 +132,7 @@ impl JobModel {
             id: self.info_id,
             params: SongsInfoParams {
                 name: name.to_string(),
+                dir: None,
             },
         })
     }
