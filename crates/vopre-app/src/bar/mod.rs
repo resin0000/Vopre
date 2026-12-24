@@ -284,7 +284,7 @@ impl Bar {
     // -- around it ----------------------------------------------------------------------
 
     /// There is something to show. Tracked.
-    pub fn is_shown(self) -> bool {
+    fn is_shown(self) -> bool {
         self.shape.with(|shape| *shape != Shape::Nothing)
     }
 

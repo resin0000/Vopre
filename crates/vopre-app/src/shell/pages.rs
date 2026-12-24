@@ -6,14 +6,14 @@ use std::time::Duration;
 use nsh_core::prelude::*;
 use vopre_core::bar::{BarInput, BarState, bar_state};
 use vopre_core::closing::Work;
-use vopre_core::job::JobModel;
+use vopre_core::job::{JobModel, StartPage};
 use vopre_core::library::Library;
 use vopre_protocol::{JobMode, Source};
 
 use super::page::Page;
 use crate::activity::Activity;
 use crate::bar::{Bar, BarEvent};
-use crate::create::Create;
+use crate::create::{Create, CreateEvent};
 use crate::job::{JobEvent, JobHandle, JobProps};
 use crate::models::{Models, ModelsProps};
 use crate::services::work;
@@ -41,11 +41,16 @@ pub(super) struct Pages {
 impl Pages {
     /// `page` is the one that shows, `settings` makes the props of the Settings page. Call it under
     /// the engine's owner.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "what to do on the events of each screen"
+    )]
     pub fn new(
         props: JobProps,
         page: ReadSignal<Page>,
         settings: impl FnOnce(JobHandle) -> SettingsProps,
         on_job: impl Fn(JobEvent) + 'static,
+        on_create: impl Fn(CreateEvent) + 'static,
         on_songs: impl Fn(SongsEvent) + 'static,
         on_settings: impl Fn(SettingsEvent) + 'static,
         on_bar: impl Fn(BarEvent) + 'static,
@@ -53,7 +58,7 @@ impl Pages {
         let (root, activity) = (element_ref(), props.activity);
         let job = JobHandle::new(props, on_job);
         let songs = Songs::new(job, root, on_songs);
-        let create = Create::new(job, root);
+        let create = Create::new(job, root, on_create);
         let models = signal_with(None, SignalEquals::Never);
         let start_page = move || page.get().start_page();
         let state = move || bar_of(job, create, models, activity, page.get());
@@ -131,6 +136,7 @@ impl Pages {
             Page::Song => self.songs.open_name(),
             Page::Redo(JobMode::Separate) => t!("songs.redo_midi"),
             Page::Redo(JobMode::Mmo) => t!("songs.make_mmo"),
+            Page::ChooseModels(_) => t!("create.models.title"),
             Page::Models => t!("nav.models"),
             Page::Settings => t!("nav.settings"),
         }
@@ -141,9 +147,12 @@ impl Pages {
         match page {
             Page::Stems => Some(t!("tabs.intro.separate")),
             Page::Mmo => Some(t!("tabs.intro.mmo")),
-            Page::Redo(_) => Some(self.songs.open_name()),
+            Page::Redo(_) | Page::ChooseModels(StartPage::Redo(_)) => Some(self.songs.open_name()),
             Page::Models => Some(self.models.get()?.count_text()),
-            Page::Songs | Page::Song | Page::Settings => None,
+            Page::Songs
+            | Page::Song
+            | Page::ChooseModels(StartPage::Create(_))
+            | Page::Settings => None,
         }
     }
 
@@ -170,6 +179,10 @@ impl Pages {
             Page::Redo(mode) => {
                 let scrolled = self.songs.redo_scrolled[usize::from(mode == JobMode::Mmo)];
                 let form = self.create.redo_form(mode, page.width(), scrolled);
+                form.into_element()
+            }
+            Page::ChooseModels(start) => {
+                let form = self.create.models_page(start, page.width());
                 form.into_element()
             }
             Page::Models => self.library().view(page.width()),

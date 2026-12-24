@@ -1,26 +1,40 @@
-//! The form of both Create pages, in one column: the source, the panels of the page's mode, what is
-//! written, and the models. Start is in the bottom bar.
+//! The form of both Create pages: groups of options in one column. Start is in the bottom bar.
 
 use nsh_core::prelude::*;
 use vopre_core::job::StartPage;
 use vopre_protocol::JobMode;
 
 use super::Create;
-use crate::ui::{BAR_ROOM, col, rem, scroll_from};
+use crate::t;
+use crate::ui::{BAR_ROOM, col, group, rem, scroll_from};
 
 impl Create {
     /// `width` rems wide at most; `scrolled` is where the form was.
     pub fn create_form(self, mode: JobMode, width: f32, scrolled: Stored<Points>) -> View {
         let page = StartPage::Create(mode);
-        let form = col()
-            .gap(rem(1.0))
-            .child(self.source_panel(mode))
-            .child(self.separation(mode))
-            .children(self.mode_cards(page))
-            // Project files also work without MIDI (just the three stems), so the box stays.
-            .children((mode == JobMode::Separate).then(|| self.export_box()))
-            .child(self.output_box())
-            .child(self.job_models(page));
+        let form = col().gap(rem(1.5)).child(self.song_group(mode));
+        let form = match mode {
+            JobMode::Separate => form
+                .child(self.separation_group())
+                .child(group(
+                    || t!("create.extras"),
+                    [self.midi_rows(), self.lyric_rows(page)],
+                ))
+                .child(self.files_group(true)),
+            JobMode::Mmo => form
+                .child(group(
+                    || t!("create.mix.title"),
+                    [
+                        self.level_row(),
+                        self.quality_row(page),
+                        self.models_row(page),
+                    ],
+                ))
+                .child(group(
+                    || t!("create.file.title"),
+                    [self.format_row(), self.save_to_row()],
+                )),
+        };
         self.scrolling(form, width, scrolled)
     }
 
@@ -31,6 +45,7 @@ impl Create {
             .w_full()
             .items_center()
             .px(rem(1.5))
+            .pt(rem(0.5))
             .pb(rem(BAR_ROOM));
         view()
             .flex_1()
@@ -44,17 +59,5 @@ impl Create {
             )
             .child(self.picker_dialog())
             .child(self.preset_name_dialog())
-    }
-
-    /// What only the kind of job of `page` has: the tempo, MIDI and lyrics, or the mix.
-    pub(super) fn mode_cards(self, page: StartPage) -> Vec<View> {
-        match page {
-            StartPage::Create(JobMode::Separate) | StartPage::Redo(JobMode::Separate) => {
-                vec![self.bpm_card(page), self.midi_card(), self.lyric_card(page)]
-            }
-            StartPage::Create(JobMode::Mmo) | StartPage::Redo(JobMode::Mmo) => {
-                vec![self.mmo_panel()]
-            }
-        }
     }
 }

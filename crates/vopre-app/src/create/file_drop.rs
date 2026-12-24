@@ -1,13 +1,13 @@
-//! Dropping an audio file anywhere in the window picks it as the source.
+//! Dropping an audio file anywhere in the window picks it as the source, also during a job.
 
 use std::path::PathBuf;
 
-use nsh_base::theme;
 use nsh_core::PointerEvents;
 use nsh_core::prelude::*;
-use vopre_core::job::{JobModel, local_paths};
+use vopre_core::job::local_paths;
 
-use super::Create;
+use super::{Create, Field};
+use crate::ui::accent;
 
 impl Create {
     /// Make `root`, the whole window, take dropped files, with a frame while they are over it.
@@ -16,7 +16,6 @@ impl Create {
     pub(crate) fn accept_files(self, root: View, show_form: impl Fn() + 'static) -> View {
         // Belongs to the view: if that goes during a drag, nobody hears the drag leave.
         let over = signal(false);
-        let framed = computed(move || over.get() && self.job.read_run(JobModel::takes_files));
         root.on_file_drag_enter(move |event: &FileDragEvent| {
             // Not for a link, nor for files in a network folder (`\\server\..`): nsh accepts the
             // drag but names no files, and doesn't report the drop.
@@ -26,29 +25,30 @@ impl Create {
         .on_file_drop(move |event: &FileDropEvent| {
             over.set(false);
             let paths = local_paths(&event.uris);
-            if !paths.is_empty() && self.job.model.with(|model| model.takes_files()) {
+            if !paths.is_empty() {
                 show_form();
-                self.drop_files(paths);
+                self.pick_dropped(paths);
             }
         })
-        .child(when(framed, || {
+        .child(when(over, || {
             view()
                 .absolute()
                 .inset_0()
                 .pointer_events(PointerEvents::None)
                 .border_2()
-                .border_color(|| theme().primary)
+                .border_color(accent)
         }))
     }
 
-    fn drop_files(self, paths: Vec<PathBuf>) {
+    fn pick_dropped(self, paths: Vec<PathBuf>) {
         let mut dropped = None;
         self.job.change(|model| {
-            dropped = model.drop_files(paths);
+            dropped = model.pick_dropped(paths);
             dropped.is_some()
         });
         if let Some(result) = dropped {
-            self.source_error.set(result.err());
+            let error = result.err().map(|error| (Field::Song, error));
+            self.source_error.set(error);
         }
     }
 }

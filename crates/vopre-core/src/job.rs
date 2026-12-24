@@ -94,6 +94,8 @@ pub enum SourceError {
     BadUrl,
     NeedSong,
     InstBadUrl,
+    /// The file picked as the official instrumental is gone.
+    InstFileGone,
     /// The picked file isn't audio we can read.
     Unsupported,
 }
@@ -613,6 +615,9 @@ impl JobModel {
         let mut params = self.form_params(mode, catalog, form, self.source(form)?);
         // Redoing MIDI doesn't use the official instrumental, whatever its box holds.
         if !matches!(params.source, Source::Song { .. }) {
+            if self.inst_file.as_ref().is_some_and(|path| !path.is_file()) {
+                return Err(SourceError::InstFileGone);
+            }
             params.inst_file = self.inst_file.clone();
             params.inst_url = self.inst_link(form)?;
             params.output_dir = self.effective_output_dir();
@@ -1201,10 +1206,17 @@ mod tests {
             job.pick_inst_file("inst.txt".into()),
             Err(SourceError::Unsupported)
         );
-        job.pick_inst_file("inst.wav".into()).unwrap();
+        let path = std::env::temp_dir().join(format!("vopre-core-inst-{}.wav", std::process::id()));
+        std::fs::write(&path, b"").unwrap();
+        job.pick_inst_file(path.clone()).unwrap();
         let params = job.checked_params(&catalog(), &form).unwrap();
         assert_eq!(params.inst_url, None);
-        assert_eq!(params.inst_file, Some("inst.wav".into()));
+        assert_eq!(params.inst_file.as_ref(), Some(&path));
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(
+            job.checked_params(&catalog(), &form).err(),
+            Some(SourceError::InstFileGone)
+        );
 
         // The song's own problem is reported first.
         job.inst_file = None;

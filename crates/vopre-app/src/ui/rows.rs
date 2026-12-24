@@ -3,8 +3,8 @@
 use nsh_core::PointerEvents;
 use nsh_core::prelude::*;
 
-use super::tokens::{card_fill, card_line, card_radius, divider_color};
-use super::{card_title, col, divider, label, muted, rem, row, secondary, tooltip};
+use super::tokens::{card_fill, card_line, card_radius};
+use super::{card_title, col, divider, label, muted, rem, secondary, tooltip};
 
 /// Options that belong together: their title above one card, whose rows ([`option_row`],
 /// [`sub_row`]) are parted by lines.
@@ -29,6 +29,15 @@ pub fn option_row(
     caption: Option<Reactive<SharedString>>,
     control: impl IntoElement,
 ) -> View {
+    let words = view()
+        .gap(rem(0.125))
+        .child(label(name))
+        .children(caption.map(secondary));
+    custom_row(words, control)
+}
+
+/// An [`option_row`] with more than a name and a caption at its start.
+pub fn custom_row(words: impl IntoElement, control: impl IntoElement) -> View {
     view()
         .flex_row()
         .items_center()
@@ -36,14 +45,7 @@ pub fn option_row(
         .min_h(rem(3.25))
         .px(rem(1.0))
         .py(rem(0.625))
-        .child(
-            view()
-                .flex_1()
-                .min_w_0()
-                .gap(rem(0.125))
-                .child(label(name))
-                .children(caption.map(secondary)),
-        )
+        .child(view().flex_1().min_w_0().child(words))
         .child(view().flex_none().child(control))
 }
 
@@ -90,25 +92,6 @@ pub fn with_placeholder(
                 .pointer_events(PointerEvents::None)
                 .child(hint().number_of_lines(1_u32))
         }))
-}
-
-/// A slider's row: what it sets, the slider, its value.
-pub fn slider_row(
-    name: impl IntoElement,
-    slider: impl IntoElement,
-    value_width: f32,
-    value: Text,
-) -> View {
-    row()
-        .gap(rem(0.75))
-        .child(view().flex_none().child(name))
-        .child(view().flex_1().min_w_0().child(slider))
-        .child(view().flex_none().w(rem(value_width)).child(value))
-}
-
-/// The line above the next part of an opened card.
-pub fn ruled(part: View) -> View {
-    part.pt(rem(0.5)).border_t_1().border_color(divider_color)
 }
 
 /// The value beside a slider.

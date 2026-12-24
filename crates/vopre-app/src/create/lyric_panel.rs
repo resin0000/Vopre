@@ -1,64 +1,67 @@
-//! The lyrics card: off by default, with a part that opens for the language, romanization and the
-//! pasted lyrics. Works without MIDI too (then the lyrics are only saved as text).
+//! "Lyrics" in the extras, with a part that opens for the language, romanization and the pasted
+//! lyrics. Works without MIDI too (then the lyrics are only saved as text).
 
 use nsh_core::prelude::*;
 use vopre_core::job::StartPage;
 use vopre_protocol::LyricLanguage;
 
 use super::Create;
+use super::parts::{SUB, SUB_SUB, below, expander, hinted, more_rows, words};
 use crate::t;
-use crate::ui::{
-    Choice, card, checkbox, collapsible, disclosure_button, rem, row, ruled, secondary, segments,
-    text_area, with_hint,
-};
+use crate::ui::{Choice, custom_row, option_row, rem, secondary, segments, switch, text_area};
 
 /// The box grows with the lyrics between these.
 const LINES: (f32, f32) = (4.0, 8.0);
 
 impl Create {
-    pub(super) fn lyric_card(self, page: StartPage) -> View {
-        card()
-            .child(
-                row()
-                    .child(with_hint(
-                        checkbox(
-                            move || self.job.option(|o| o.lyric_enabled),
-                            || t!("job.lyric.enable"),
-                            self.job.busy,
-                            move |on| {
-                                if on {
-                                    self.show_lyrics.set(true);
-                                }
-                                self.job.update_options(|o| o.lyric_enabled = on);
-                            },
-                        ),
-                        || t!("job.lyric.hint"),
-                    ))
-                    .child(view().flex_1())
-                    .child(disclosure_button(self.show_lyrics, || {
-                        t!("job.lyric.drawer_tooltip")
-                    })),
-            )
-            .child(collapsible(self.show_lyrics, move || {
-                self.lyric_details(page)
-            }))
-    }
-
-    fn lyric_details(self, page: StartPage) -> View {
-        let lyrics = computed(move || self.lyrics(page));
+    pub(super) fn lyric_rows(self, page: StartPage) -> View {
+        let on = computed(move || self.job.option(|o| o.lyric_enabled));
         let text_only = computed(move || {
             self.job
                 .option(|o| o.lyric_enabled && !o.effective_main_midi())
         });
-        let off = computed(move || self.job.busy.get() || !self.job.option(|o| o.lyric_enabled));
-        let lines = move || {
-            let lines = lyrics.with(|text| text.split('\n').count());
-            (lines as f32).clamp(LINES.0, LINES.1)
+        let caption = move || {
+            if text_only.get() {
+                t!("job.lyric.text_only")
+            } else {
+                t!("create.lyrics.caption")
+            }
         };
-        ruled(view().gap_3())
-            .child(when(text_only, || secondary(|| t!("job.lyric.text_only"))))
-            .child(segments(
-                || t!("job.lyric.title"),
+        let master = custom_row(
+            words(
+                hinted(|| t!("create.lyrics.title"), || t!("job.lyric.hint")),
+                secondary(caption),
+            ),
+            switch(on, "", false, move |on| {
+                if on {
+                    self.show_lyrics.set(true);
+                }
+                self.job.update_options(|o| o.lyric_enabled = on);
+            })
+            .accessibility_label(|| Some(t!("create.lyrics.title").into())),
+        );
+        view().child(master).child(when(on, move || {
+            below(expander(
+                || t!("create.lyrics.details"),
+                self.show_lyrics,
+                SUB,
+            ))
+            .child(more_rows(self.show_lyrics, move || {
+                vec![
+                    self.language_row(),
+                    self.romanization_row(),
+                    self.lyric_text(page),
+                ]
+            }))
+        }))
+    }
+
+    fn language_row(self) -> View {
+        option_row(
+            || t!("create.lyrics.language"),
+            None,
+            segments(
+                || t!("create.lyrics.language"),
                 move || self.job.option(|o| o.lyric_language),
                 LyricLanguage::ALL.map(|language| {
                     Choice::new(language, move || match language {
@@ -66,25 +69,43 @@ impl Create {
                         LyricLanguage::Zh => t!("job.lyric.zh"),
                     })
                 }),
-                off,
+                false,
                 move |language| self.job.update_options(|o| o.lyric_language = language),
-            ))
-            .child(row().child(checkbox(
+            ),
+        )
+        .pl(rem(SUB_SUB))
+    }
+
+    fn romanization_row(self) -> View {
+        option_row(
+            || t!("job.lyric.romanization"),
+            None,
+            switch(
                 move || self.job.option(|o| o.lyric_romanization),
-                || t!("job.lyric.romanization"),
-                off,
+                "",
+                false,
                 move |on| self.job.update_options(|o| o.lyric_romanization = on),
-            )))
-            .child(
-                text_area(
-                    || t!("job.lyric.title"),
-                    LINES.0,
-                    lyrics,
-                    move |text| self.set_lyrics(page, text),
-                )
-                .h(move || rem(lines() * 1.25 + 1.0)())
-                .placeholder(|| t!("job.lyric.placeholder"))
-                .disabled(off),
             )
+            .accessibility_label(|| Some(t!("job.lyric.romanization").into())),
+        )
+        .pl(rem(SUB_SUB))
+    }
+
+    fn lyric_text(self, page: StartPage) -> View {
+        let lyrics = computed(move || self.lyrics(page));
+        let lines = move || {
+            let lines = lyrics.with(|text| text.split('\n').count());
+            (lines as f32).clamp(LINES.0, LINES.1)
+        };
+        view().pl(rem(SUB_SUB)).pr(rem(1.0)).py(rem(0.75)).child(
+            text_area(
+                || t!("create.lyrics.title"),
+                LINES.0,
+                lyrics,
+                move |text| self.set_lyrics(page, text),
+            )
+            .h(move || rem(lines() * 1.25 + 1.0)())
+            .placeholder(|| t!("job.lyric.placeholder")),
+        )
     }
 }

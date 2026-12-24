@@ -2569,6 +2569,325 @@ job:
       ja: "曲を削除できませんでした。%{error}"
       ko: "곡을 삭제하지 못했습니다. %{error}"
 
+create:
+  song:
+    title:
+      en: "Song"
+      zh-TW: "歌曲"
+      zh-CN: "歌曲"
+      ja: "曲"
+      ko: "곡"
+    drop:
+      en: "Drop a WAV, FLAC or MP3 file here"
+      zh-TW: "把 WAV、FLAC 或 MP3 檔拖曳到這裡"
+      zh-CN: "把 WAV、FLAC 或 MP3 文件拖到这里"
+      ja: "WAV・FLAC・MP3 ファイルをここにドロップ"
+      ko: "WAV, FLAC 또는 MP3 파일을 여기에 끌어다 놓으세요"
+    choose:
+      en: "Choose file…"
+      zh-TW: "選擇檔案…"
+      zh-CN: "选择文件…"
+      ja: "ファイルを選択…"
+      ko: "파일 선택…"
+    change:
+      en: "Change…"
+      zh-TW: "更換…"
+      zh-CN: "更换…"
+      ja: "変更…"
+      ko: "변경…"
+    link_hint:
+      en: "The audio is downloaded, then processed. Right-click the box to paste."
+      zh-TW: "會先下載音訊再處理。在框內按右鍵可直接貼上。"
+      zh-CN: "会先下载音频再处理。在框内右键可直接粘贴。"
+      ja: "音声をダウンロードしてから処理します。枠内を右クリックすると貼り付けられます。"
+      ko: "오디오를 다운로드한 뒤 처리합니다. 칸을 오른쪽 클릭하면 바로 붙여 넣습니다."
+  instrumental:
+    title:
+      en: "Official instrumental"
+      zh-TW: "官方伴奏"
+      zh-CN: "官方伴奏"
+      ja: "公式オフボーカル"
+      ko: "공식 반주"
+    caption:
+      en: "Optional. Used instead of the separated one."
+      zh-TW: "選用。取代分離出的伴奏。"
+      zh-CN: "可选。取代分离出的伴奏。"
+      ja: "任意。分離した伴奏の代わりに使います。"
+      ko: "선택 사항. 분리한 반주 대신 사용합니다."
+    add:
+      en: "Add…"
+      zh-TW: "加入…"
+      zh-CN: "添加…"
+      ja: "追加…"
+      ko: "추가…"
+    remove:
+      en: "Remove the official instrumental"
+      zh-TW: "移除官方伴奏"
+      zh-CN: "移除官方伴奏"
+      ja: "公式オフボーカルを外す"
+      ko: "공식 반주 제거"
+    placeholder:
+      en: "YouTube link"
+      zh-TW: "YouTube 連結"
+      zh-CN: "YouTube 链接"
+      ja: "YouTube のリンク"
+      ko: "YouTube 링크"
+    gone:
+      en: "This file no longer exists. Choose it again or remove it."
+      zh-TW: "這個檔案已不存在，請重新選擇或移除。"
+      zh-CN: "这个文件已不存在，请重新选择或移除。"
+      ja: "このファイルは見つかりません。選び直すか、外してください。"
+      ko: "이 파일이 더 이상 없습니다. 다시 선택하거나 제거하세요."
+  video:
+    title:
+      en: "Keep the video"
+      zh-TW: "保留影片"
+      zh-CN: "保留视频"
+      ja: "動画も保存"
+      ko: "영상 저장"
+    caption:
+      en: "Saves it without sound. YouTube links only."
+      zh-TW: "儲存無聲影片。僅限 YouTube 連結。"
+      zh-CN: "保存无声视频。仅限 YouTube 链接。"
+      ja: "音声なしで保存します。YouTube のリンクのみ。"
+      ko: "소리 없이 저장합니다. YouTube 링크만 해당됩니다."
+  separation:
+    en: "Separation"
+    zh-TW: "分離"
+    zh-CN: "分离"
+    ja: "分離"
+    ko: "분리"
+  quality:
+    title:
+      en: "Quality"
+      zh-TW: "品質"
+      zh-CN: "品质"
+      ja: "品質"
+      ko: "품질"
+    models:
+      en: "Uses %{count} models"
+      zh-TW: "使用 %{count} 個模型"
+      zh-CN: "使用 %{count} 个模型"
+      ja: "モデルを %{count} 個使用"
+      ko: "모델 %{count}개 사용"
+    by_you:
+      en: "Models chosen by you"
+      zh-TW: "使用你選的模型"
+      zh-CN: "使用你选的模型"
+      ja: "自分で選んだモデル"
+      ko: "직접 선택한 모델"
+  tempo:
+    title:
+      en: "Tempo"
+      zh-TW: "速度"
+      zh-CN: "速度"
+      ja: "テンポ"
+      ko: "템포"
+    caption:
+      en: "In BPM. Automatic unless you set one."
+      zh-TW: "以 BPM 計。沒有設定時自動判斷。"
+      zh-CN: "以 BPM 计。不设置时自动判断。"
+      ja: "BPM で指定します。指定しなければ自動です。"
+      ko: "BPM 단위입니다. 지정하지 않으면 자동입니다."
+    too_slow:
+      en: "Under %{min} BPM counts as automatic."
+      zh-TW: "低於 %{min} BPM 會視為自動。"
+      zh-CN: "低于 %{min} BPM 会视为自动。"
+      ja: "%{min} BPM 未満は自動として扱います。"
+      ko: "%{min} BPM 미만은 자동으로 처리합니다."
+    auto:
+      en: "Auto"
+      zh-TW: "自動"
+      zh-CN: "自动"
+      ja: "自動"
+      ko: "자동"
+    hint:
+      en: "The tempo of the MIDI and the project files. Automatic uses the tempo you corrected with ×2 or ÷2 for this song. Without one, it is detected while making MIDI; without MIDI, a tempo detected earlier for this song is used, or 120."
+      zh-TW: "MIDI 與專案檔使用的速度。自動時，會使用你為這首歌以 ×2 或 ÷2 修正過的速度；沒有修正過時，轉 MIDI 會自動偵測，不轉 MIDI 則沿用這首歌之前偵測過的速度，沒有則用 120。"
+      zh-CN: "MIDI 与工程文件使用的速度。自动时，会使用你为这首歌以 ×2 或 ÷2 修正过的速度；没有修正过时，转 MIDI 会自动检测，不转 MIDI 则沿用这首歌之前检测过的速度，没有则用 120。"
+      ja: "MIDI とプロジェクトファイルのテンポです。自動では、この曲で ×2 か ÷2 を使って修正したテンポを使います。修正していなければ MIDI 変換時に自動検出し、MIDI を作らない場合は以前検出したテンポ、なければ 120 を使います。"
+      ko: "MIDI와 프로젝트 파일에 쓰는 템포입니다. 자동이면 이 곡에서 ×2 또는 ÷2로 수정한 템포를 씁니다. 수정한 적이 없으면 MIDI 변환 시 자동 감지하고, MIDI를 만들지 않을 때는 이전에 감지한 템포, 없으면 120을 씁니다."
+  extras:
+    en: "Extras"
+    zh-TW: "其他輸出"
+    zh-CN: "其他输出"
+    ja: "追加で作るもの"
+    ko: "추가 항목"
+  midi:
+    title:
+      en: "Vocals to MIDI"
+      zh-TW: "人聲轉 MIDI"
+      zh-CN: "人声转 MIDI"
+      ja: "ボーカルを MIDI に変換"
+      ko: "보컬을 MIDI로 변환"
+    nothing:
+      en: "Turn on at least one of these, or no MIDI is made."
+      zh-TW: "請至少開啟下列其中一項，否則不會產生 MIDI。"
+      zh-CN: "请至少开启以下其中一项，否则不会生成 MIDI。"
+      ja: "下のどちらかをオンにしないと、MIDI は作られません。"
+      ko: "아래 항목 중 하나 이상을 켜야 MIDI가 만들어집니다."
+    lead:
+      en: "Lead vocal"
+      zh-TW: "主唱"
+      zh-CN: "主唱"
+      ja: "メインボーカル"
+      ko: "리드 보컬"
+    lead_caption:
+      en: "One melody line"
+      zh-TW: "單一旋律線"
+      zh-CN: "单一旋律线"
+      ja: "単旋律"
+      ko: "단일 멜로디 라인"
+    backing:
+      en: "Backing vocals"
+      zh-TW: "和聲"
+      zh-CN: "和声"
+      ja: "ハモリ"
+      ko: "화음 보컬"
+    backing_caption:
+      en: "Experimental"
+      zh-TW: "實驗性功能"
+      zh-CN: "实验性功能"
+      ja: "実験的機能"
+      ko: "실험적 기능"
+    details:
+      en: "MIDI details"
+      zh-TW: "MIDI 詳細設定"
+      zh-CN: "MIDI 详细设置"
+      ja: "MIDI の詳細設定"
+      ko: "MIDI 세부 설정"
+    dereverb_caption:
+      en: "Only for the MIDI"
+      zh-TW: "只影響 MIDI"
+      zh-CN: "只影响 MIDI"
+      ja: "MIDI にのみ影響します"
+      ko: "MIDI에만 적용됩니다"
+  lyrics:
+    title:
+      en: "Lyrics"
+      zh-TW: "歌詞"
+      zh-CN: "歌词"
+      ja: "歌詞"
+      ko: "가사"
+    caption:
+      en: "Saved as 08_Lyrics.txt"
+      zh-TW: "儲存為 08_Lyrics.txt"
+      zh-CN: "保存为 08_Lyrics.txt"
+      ja: "08_Lyrics.txt として保存します"
+      ko: "08_Lyrics.txt로 저장합니다"
+    details:
+      en: "Text and language"
+      zh-TW: "歌詞內容與語言"
+      zh-CN: "歌词内容与语言"
+      ja: "歌詞の内容と言語"
+      ko: "가사 내용과 언어"
+    language:
+      en: "Language"
+      zh-TW: "語言"
+      zh-CN: "语言"
+      ja: "言語"
+      ko: "언어"
+  files:
+    title:
+      en: "Files"
+      zh-TW: "檔案"
+      zh-CN: "文件"
+      ja: "ファイル"
+      ko: "파일"
+    score_caption:
+      en: "Made from the MIDI of the lead vocal"
+      zh-TW: "由主唱的 MIDI 產生"
+      zh-CN: "由主唱的 MIDI 生成"
+      ja: "メインボーカルの MIDI から作ります"
+      ko: "리드 보컬의 MIDI로 만듭니다"
+    save_to:
+      en: "Save to"
+      zh-TW: "儲存位置"
+      zh-CN: "保存位置"
+      ja: "保存先"
+      ko: "저장 위치"
+    note:
+      en: "Stems and MIDI are always saved. Logic, Ableton and FL Studio have no project file here: drag the stems and MIDI into your project together and they line up."
+      zh-TW: "分軌音檔與 MIDI 一律會儲存。Logic、Ableton、FL Studio 沒有對應的專案檔：將分軌音檔與 MIDI 一起拖入專案，即會自動對齊。"
+      zh-CN: "分轨音频与 MIDI 始终会保存。Logic、Ableton、FL Studio 没有对应的工程文件：将分轨音频与 MIDI 一起拖入工程，即会自动对齐。"
+      ja: "ステムと MIDI は常に保存されます。Logic・Ableton・FL Studio 用のプロジェクトファイルはありません。ステムと MIDI をまとめてプロジェクトにドラッグすると、自動でそろいます。"
+      ko: "스템과 MIDI는 항상 저장됩니다. Logic, Ableton, FL Studio용 프로젝트 파일은 없습니다. 스템과 MIDI를 함께 프로젝트로 끌어다 놓으면 자동으로 정렬됩니다."
+  mix:
+    title:
+      en: "Mix"
+      zh-TW: "混音"
+      zh-CN: "混音"
+      ja: "ミックス"
+      ko: "믹스"
+    level_caption:
+      en: "The lead vocal is left out."
+      zh-TW: "不包含主唱。"
+      zh-CN: "不包含主唱。"
+      ja: "メインボーカルは入りません。"
+      ko: "리드 보컬은 들어가지 않습니다."
+  file:
+    title:
+      en: "File"
+      zh-TW: "檔案"
+      zh-CN: "文件"
+      ja: "ファイル"
+      ko: "파일"
+    format:
+      en: "Format"
+      zh-TW: "格式"
+      zh-CN: "格式"
+      ja: "形式"
+      ko: "형식"
+  models:
+    title:
+      en: "Choose models"
+      zh-TW: "選擇模型"
+      zh-CN: "选择模型"
+      ja: "モデルを選択"
+      ko: "모델 선택"
+    yourself:
+      en: "Choose models yourself"
+      zh-TW: "自己選擇模型"
+      zh-CN: "自己选择模型"
+      ja: "モデルを自分で選ぶ"
+      ko: "모델 직접 선택"
+    by_quality:
+      en: "The models of the “%{quality}” quality are used."
+      zh-TW: "使用「%{quality}」品質的模型。"
+      zh-CN: "使用“%{quality}”品质的模型。"
+      ja: "品質「%{quality}」のモデルを使います。"
+      ko: "‘%{quality}’ 품질의 모델을 사용합니다."
+    by_step:
+      en: "Every step uses the model you choose for it."
+      zh-TW: "每個步驟使用你選的模型。"
+      zh-CN: "每个步骤使用你选的模型。"
+      ja: "各ステップで、選んだモデルを使います。"
+      ko: "각 단계에서 선택한 모델을 사용합니다."
+    steps:
+      en: "Steps"
+      zh-TW: "步驟"
+      zh-CN: "步骤"
+      ja: "ステップ"
+      ko: "단계"
+    none:
+      en: "No model chosen"
+      zh-TW: "尚未選擇模型"
+      zh-CN: "尚未选择模型"
+      ja: "モデルが選択されていません"
+      ko: "선택된 모델 없음"
+    filter:
+      en: "Which models to show"
+      zh-TW: "要顯示的模型"
+      zh-CN: "要显示的模型"
+      ja: "表示するモデル"
+      ko: "표시할 모델"
+    save_preset:
+      en: "Save…"
+      zh-TW: "儲存…"
+      zh-CN: "保存…"
+      ja: "保存…"
+      ko: "저장…"
+
 songs:
   processing:
     en: "This song is being processed."
@@ -2701,11 +3020,11 @@ picker:
     ja: "モデルを選択・%{step}"
     ko: "모델 선택 · %{step}"
   summary:
-    en: "%{total} models, %{installed} downloaded. One that isn't is downloaded when you press Start"
-    zh-TW: "共 %{total} 個，已下載 %{installed} 個；選用尚未下載的模型時，將於「開始處理」時先行下載"
-    zh-CN: "共 %{total} 个，已下载 %{installed} 个；选用未下载的模型时，将在点击“开始处理”后先行下载"
-    ja: "全 %{total} 個、ダウンロード済み %{installed} 個。未ダウンロードのものは開始時にダウンロードされます"
-    ko: "총 %{total}개, 다운로드됨 %{installed}개. 미설치 모델은 시작 시 자동으로 다운로드됩니다"
+    en: "%{total} models, %{installed} downloaded. One that isn't is downloaded before the job starts"
+    zh-TW: "共 %{total} 個，已下載 %{installed} 個；選用尚未下載的模型時，會在處理前先下載"
+    zh-CN: "共 %{total} 个，已下载 %{installed} 个；选用未下载的模型时，会在处理前先下载"
+    ja: "全 %{total} 個、ダウンロード済み %{installed} 個。未ダウンロードのものは処理の前にダウンロードされます"
+    ko: "총 %{total}개, 다운로드됨 %{installed}개. 없는 모델은 작업 전에 다운로드됩니다"
   search:
     en: "Search by name, author or architecture…"
     zh-TW: "搜尋名稱、作者或架構…"

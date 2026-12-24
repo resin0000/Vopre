@@ -57,7 +57,13 @@ impl Shell {
             .child(dynamic(move || {
                 let page = self.page.get();
                 self.bind_keys(pages, page);
-                pages.view(page)
+                // nsh would make one page out of another that is built alike, and leave it scrolled as
+                // that one was.
+                view()
+                    .key(format!("{page:?}"))
+                    .flex_1()
+                    .min_h_0()
+                    .child(pages.view(page))
             }));
         let content = view()
             .flex_1()
@@ -81,9 +87,12 @@ impl Shell {
             .child(self.sidebar(pages, narrow))
             .child(content);
         pages.create.accept_files(all, move || {
-            if self.page.get_untracked().mode().is_none() {
-                self.go(Page::Stems);
-            }
+            let page = self.page.get_untracked().in_sidebar();
+            self.go(if page.mode().is_some() {
+                page
+            } else {
+                Page::Stems
+            });
         })
     }
 

@@ -23,9 +23,9 @@ All screens have the same form:
 | `Pages` (`shell/pages.rs`) | as long as the engine | `switch title caption action view unfinished` | those of the next ones |
 | ├ `JobHandle` | as long as the engine | `start request_cancel dismiss unfinished set_sound set_default_output_dir on_progress on_engine_exited` | `OptionsChanged`, `ComputeChanged`, `Ended` |
 | ├ `Songs` | as long as the engine | `list_page song_page open_name open_result start_redo redo_again show_player load_songs` | `Show`, `Redo`, `Deleted` |
-| ├ `Create` | as long as the engine | `create_form redo_form form redo_params start submit show_missing_model accept_files` | – |
 | ├ `Models` | from first opening, as long as the engine | `show hide count_text search read cancel_download dismiss_outcome unfinished view` | `on_download_end` |
-| ├ `Bar` | as long as the engine | `view is_open close is_shown covers` | see `BarEvent` |
+| ├ `Create` | as long as the engine | `create_form redo_form models_page form redo_params start submit show_missing_model accept_files` | `ChooseModels` |
+| ├ `Bar` | as long as the engine | `view is_open close covers` | see `BarEvent` |
 | └ `SettingsScreen` | as long as the engine | `scan_cache_size unfinished view` | see `SettingsEvent` |
 
 Pages:
@@ -50,6 +50,13 @@ Pages:
 - `Page::Redo(mode)` makes things from the open song again: `Separate` its MIDI and lyrics, `Mmo` a
   backing track. It shows the cards of `create` (`create/redo.rs`), which take a `StartPage` to
   know whose tempo and lyrics they edit: those typed on Redo are in the model's `RedoForm`.
+- `Page::ChooseModels(start_page)` belongs to the page that opened it, goes back there and shows only
+  the steps which that page's job runs (`create/choose_models.rs`).
+- The form can be changed while a job runs: the job has its own copy of what it was started with.
+- Every page has its own `.key(..)` in `shell/view.rs`. Without one, nsh makes the new page out of the
+  views of the old one where they are alike, and it stays scrolled as far as that was.
+- To focus something on a page you just went to: `scope.run(|| after_answer(move || control.focus()))`.
+  Timers without a delay (`work::after`) run before its views are there.
 - The player exists only while the Song page shows, so leaving it stops the player.
 - What scrolls on a page ends with `pb(rem(ui::BAR_ROOM))`: the bar floats over its last rows.
 
@@ -153,11 +160,12 @@ changes. Cancelling a task stops its callbacks, not blocking work, which needs a
 
 See them all with `--gallery`; `src/demo/gallery.rs` is the example code.
 
-- **Layout**: `page(max_width, content)`, `card`, `row`, `col`, `field_box`, `divider`,
-  `view_of_width`, `rem(n)`. Text: `heading`, `card_title`, `label`, `body_text`, `secondary`,
-  `muted`, `code`, `full_text_on_hover(text, look)`.
+- **Layout**: `page(max_width, content)`, `card`, `row`, `col`, `divider`,
+  `view_of_width`, `rem(n)`. Rows of settings: `group`, `option_row`, `custom_row`, `sub_row`.
+  Text: `heading`, `card_title`, `label`, `body_text`, `secondary`, `muted`, `code`,
+  `full_text_on_hover(text, look)`.
 - **Buttons**: `button(text)`, `icon_button(icon, name)`; then `.primary() .ghost() .danger()
-  .danger_outline() .info()`, `.small() .xsmall() .grow()`, `.icon(..) .icon_from(..) .disabled(..)
+  .danger_outline() .info()`, `.small() .xsmall()`, `.icon(..) .icon_from(..) .disabled(..)
   .loading(..) .selected(..) .tooltip(..) .element_ref(..) .on_press(..)`. A loading button can't be
   pressed.
 - **Choices**: `segments`, `radio_group` (both with `Choice::new(value, text)`), `select`,

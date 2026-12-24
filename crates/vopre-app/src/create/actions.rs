@@ -8,7 +8,7 @@ use vopre_core::job::{JobForm, JobModel, SourceError, StartBlocker, StartPage};
 use vopre_core::settings::MAX_BPM;
 use vopre_protocol::{JobMode, JobRunParams, SepStep};
 
-use super::Create;
+use super::{Create, Field};
 use crate::services::{files, work};
 use crate::t;
 
@@ -78,32 +78,37 @@ impl Create {
 
     /// Scroll to what is wrong with the source, and have it take the focus.
     fn show_source_error(self, err: SourceError) {
-        self.source_error.set(Some(err));
+        let (field, control) = match err {
+            SourceError::NeedUrl | SourceError::BadUrl => (Field::Song, self.url_box),
+            SourceError::InstBadUrl => (Field::Instrumental, self.inst_url_box),
+            SourceError::InstFileGone => (Field::Instrumental, self.inst_button),
+            _ => (Field::Song, self.file_button),
+        };
+        self.source_error.set(Some((field, err)));
         // The source comes first in the form.
         self.form.scroll_to_offset(px(0.0), false);
-        let field = match err {
-            SourceError::NeedUrl | SourceError::BadUrl => self.url_box,
-            SourceError::InstBadUrl => self.inst_url_box,
-            _ => self.file_button,
-        };
-        work::after(self.job.scope, Duration::ZERO, move || field.focus());
+        work::after(self.job.scope, Duration::ZERO, move || control.focus());
     }
 
-    /// Go to the first step of `page` that has no model yet.
+    /// On the page "Choose models" of `page`, which may only be made in this update: go to the
+    /// first step without a model, or to the switch that lets one be chosen.
     pub fn show_missing_model(self, page: StartPage) {
         let engine = self.job.engine();
         let missing = untracked(|| {
             let steps = self.manual_steps(page).iter();
             self.job.option(|o| {
                 steps
-                    .filter(|step| **step != SepStep::Dereverb || o.manual.dereverb)
+                    .filter(|step| **step != SepStep::Dereverb || o.dereverb_on())
                     .find(|step| o.sep_model(&engine.catalog, **step).is_none())
                     .copied()
+                    .filter(|_| o.is_manual())
             })
         });
-        if let Some(step) = missing {
-            self.step_button(step).focus();
-        }
+        let control = missing.map_or(self.manual_switch, |step| self.step_button(step));
+        // Not `work::after`: its timers run before the page is there, the bar's among them, which gives
+        // the focus of its link to the window.
+        let scope = self.job.scope;
+        scope.run(|| after_answer(move || control.focus()));
     }
 
     /// The "Change…" button of a step.
@@ -122,26 +127,19 @@ impl Create {
     // The options are the same on all pages, but for these two: on the Redo pages they belong to
     // the open song.
 
-    /// `None` while the box is empty, which counts as 0: automatic. Tracked.
+    /// `None` while it is 0: automatic. Tracked.
     pub(super) fn bpm(self, page: StartPage) -> Option<f64> {
-        match page {
-            StartPage::Create(_) => self.bpm.get(),
-            StartPage::Redo(_) => {
-                let bpm = self
-                    .job
-                    .read(|model| model.redo_form().map(|redo| redo.bpm));
-                bpm.filter(|bpm| *bpm > 0.0)
-            }
-        }
+        let bpm = self.job.read(|model| match page {
+            StartPage::Create(_) => Some(model.options.bpm),
+            StartPage::Redo(_) => model.redo_form().map(|redo| redo.bpm),
+        });
+        bpm.filter(|bpm| *bpm > 0.0)
     }
 
     pub(super) fn set_bpm(self, page: StartPage, typed: Option<f64>) {
         let bpm = typed.unwrap_or(0.0).clamp(0.0, MAX_BPM);
         match page {
-            StartPage::Create(_) => {
-                self.bpm.set(typed);
-                self.job.update_options(|o| o.bpm = bpm);
-            }
+            StartPage::Create(_) => self.job.update_options(|o| o.bpm = bpm),
             StartPage::Redo(_) => {
                 self.job
                     .change(|model| model.edit_redo(|redo| redo.bpm = bpm));
@@ -176,15 +174,18 @@ impl Create {
     // -- source -------------------------------------------------------------------------
 
     pub(super) fn choose_file(self) {
-        self.choose_audio(t!("job.source.choose_prompt"), JobModel::pick_file);
+        let prompt = t!("job.source.choose_prompt");
+        self.choose_audio(Field::Song, prompt, JobModel::pick_file);
     }
 
     pub(super) fn choose_inst_file(self) {
-        self.choose_audio(t!("job.source.inst_prompt"), JobModel::pick_inst_file);
+        let prompt = t!("job.source.inst_prompt");
+        self.choose_audio(Field::Instrumental, prompt, JobModel::pick_inst_file);
     }
 
     fn choose_audio(
         self,
+        field: Field,
         prompt: String,
         pick: fn(&mut JobModel, PathBuf) -> Result<(), SourceError>,
     ) {
@@ -195,7 +196,7 @@ impl Create {
                     error = pick(model, path).err();
                     true
                 });
-                self.source_error.set(error);
+                self.source_error.set(error.map(|error| (field, error)));
             }
         });
     }

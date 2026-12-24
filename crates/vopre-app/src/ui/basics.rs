@@ -94,11 +94,6 @@ pub fn card_title(content: impl IntoReactive<SharedString>) -> Text {
     label(content).font_weight(FontWeight::SEMIBOLD)
 }
 
-/// The title of a small card or of a part of one.
-pub fn small_title(content: impl IntoReactive<SharedString>) -> Text {
-    text(content).text_xs().font_weight(FontWeight::SEMIBOLD)
-}
-
 /// The title of a page or dialog.
 pub fn heading(content: impl IntoReactive<SharedString>) -> Text {
     text(content).text_xl().font_weight(FontWeight::SEMIBOLD)

@@ -15,6 +15,8 @@ pub(super) enum Page {
     Song,
     /// The open song again: its MIDI and lyrics, or a backing track.
     Redo(JobMode),
+    /// The models for the job of a Create or Redo page.
+    ChooseModels(StartPage),
     Models,
     Settings,
 }
@@ -25,6 +27,9 @@ impl Page {
         match self {
             Self::Song => Some(Self::Songs),
             Self::Redo(_) => Some(Self::Song),
+            Self::ChooseModels(StartPage::Create(JobMode::Separate)) => Some(Self::Stems),
+            Self::ChooseModels(StartPage::Create(JobMode::Mmo)) => Some(Self::Mmo),
+            Self::ChooseModels(StartPage::Redo(mode)) => Some(Self::Redo(mode)),
             _ => None,
         }
     }
@@ -32,6 +37,11 @@ impl Page {
     /// The page that is selected in the sidebar: a subpage isn't in it.
     pub fn in_sidebar(self) -> Self {
         self.parent().map_or(self, Self::in_sidebar)
+    }
+
+    /// It is about the open song, and makes no sense without one.
+    pub fn needs_open_song(self) -> bool {
+        self == Self::Song || self.parent().is_some_and(Self::needs_open_song)
     }
 
     /// The job a Create page makes.
@@ -88,6 +98,36 @@ mod tests {
         ] {
             assert_eq!(page.parent(), None, "{page:?}");
             assert_eq!(page.in_sidebar(), page);
+        }
+    }
+
+    #[test]
+    fn choosing_models_goes_back_to_the_page_it_is_for() {
+        for page in [
+            Page::Stems,
+            Page::Mmo,
+            Page::Redo(JobMode::Separate),
+            Page::Redo(JobMode::Mmo),
+        ] {
+            let models = Page::ChooseModels(page.start_page().unwrap());
+            assert_eq!(models.parent(), Some(page));
+            assert_eq!(models.in_sidebar(), page.in_sidebar());
+            assert_eq!(models.start_page(), None, "Start stays on the page itself");
+            assert_eq!(models.needs_open_song(), page.needs_open_song());
+        }
+    }
+
+    #[test]
+    fn only_pages_about_the_open_song_need_it() {
+        let redo = Page::Redo(JobMode::Separate);
+        for (page, needs) in [
+            (Page::Song, true),
+            (redo, true),
+            (Page::Songs, false),
+            (Page::Stems, false),
+            (Page::Models, false),
+        ] {
+            assert_eq!(page.needs_open_song(), needs, "{page:?}");
         }
     }
 

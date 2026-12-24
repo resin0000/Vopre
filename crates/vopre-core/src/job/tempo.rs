@@ -195,13 +195,14 @@ mod tests {
         let mut job = with_midi(model());
         job.options.bpm = 99.0;
         job.options.keep_video = true;
-        job.inst_file = Some("inst.wav".into());
         job.output_dir_override = Some("out".into());
         let mut form = url_form();
         form.song = Some("Another".into());
         let normal = job.checked_params(&catalog(), &form).unwrap();
         assert!(!normal.midi.remember_bpm);
 
+        // Gone, which would stop any other job.
+        job.inst_file = Some("inst.wav".into());
         let params = job.tempo_redo(&catalog(), &form, "Demo", 140.0);
         assert!(matches!(&params.source, Source::Song { name, .. } if name == "Demo"));
         assert_eq!(params.midi.manual_bpm, 140.0);

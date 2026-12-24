@@ -22,8 +22,7 @@ mod tooltip;
 pub use self::{
     basics::{
         BAR_ROOM, MONO, body_text, card, card_title, code, col, divider, heading, label, muted,
-        page, rem, row, scale, scroll_from, secondary, set_scale, small_title, surface,
-        view_of_width,
+        page, rem, row, scale, scroll_from, secondary, set_scale, surface, view_of_width,
     },
     button::{Button, button, icon_button},
     choice::{
@@ -38,9 +37,7 @@ pub use self::{
     icons::{Icon, icon},
     input::{number_input, search_input, text_area, text_input},
     list::{collapsible, disclosure_button, virtual_list},
-    rows::{
-        group, name_with_path, option_row, ruled, slider_row, sub_row, value_text, with_placeholder,
-    },
+    rows::{custom_row, group, name_with_path, option_row, sub_row, value_text, with_placeholder},
     toast::{ToastKind, toast, toast_host},
     tokens::{
         accent, accent_text, bar_radius, card_fill, card_line, card_radius, content_layer,

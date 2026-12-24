@@ -48,7 +48,9 @@ impl Shell {
             let (name, icon): (fn() -> String, _) = match page {
                 Page::Stems => (|| t!("nav.stems"), Icon::Layers),
                 Page::Mmo => (|| t!("nav.mmo"), Icon::MicOff),
-                Page::Songs | Page::Song | Page::Redo(_) => (|| t!("nav.songs"), Icon::Music),
+                Page::Songs | Page::Song | Page::Redo(_) | Page::ChooseModels(_) => {
+                    (|| t!("nav.songs"), Icon::Music)
+                }
                 Page::Models => (|| t!("nav.models"), Icon::HardDrive),
                 Page::Settings => (|| t!("nav.settings"), Icon::Settings),
             };

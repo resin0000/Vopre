@@ -1,98 +1,106 @@
-//! The "Vocal to MIDI" card (what to transcribe, and a part that opens with de-reverb, harmony
-//! and quantize) and the BPM card, which project files without MIDI use too.
+//! "Vocals to MIDI" in the extras: what to transcribe, and "MIDI details" with de-reverb, harmony
+//! and quantize.
 
-use nsh_base::theme;
 use nsh_core::prelude::*;
-use vopre_core::job::StartPage;
-use vopre_core::settings::{DereverbLevel, MAX_BPM, MAX_HARMONY_VOICES, MAX_QUANTIZE};
+use vopre_core::settings::{DereverbLevel, MAX_HARMONY_VOICES, MAX_QUANTIZE};
 use vopre_protocol::{QuantizeGrid, QuantizeMode};
 
 use super::Create;
+use super::parts::{SUB, SUB_SUB, below, expander, hinted, more_rows, words};
 use crate::t;
 use crate::ui::{
-    Choice, card, checkbox, col, collapsible, disclosure_button, label, muted, number_input, rem,
-    row, ruled, secondary, segments, slider, slider_row, small_title, switch, value_text,
-    with_hint,
+    Choice, custom_row, label, option_row, rem, row, secondary, segments, slider, sub_row, switch,
+    value_text, view_of_width,
 };
 
+/// The width of a slider in a row, in rems.
+pub(super) const SLIDER: f32 = 12.5;
+
 impl Create {
-    pub(super) fn midi_card(self) -> View {
-        let off = move || self.job.busy.get() || !self.job.option(|o| o.midi_enabled);
-        card()
-            .child(
-                row()
-                    .child(checkbox(
-                        move || self.job.option(|o| o.midi_enabled),
-                        || t!("job.midi.master"),
-                        self.job.busy,
-                        move |on| {
-                            self.job.update_options(|o| {
-                                o.midi_enabled = on;
-                                if on && !o.run_main_midi && !o.run_backing_midi {
-                                    o.run_main_midi = true;
-                                    o.run_backing_midi = true;
-                                }
-                            });
-                        },
-                    ))
-                    .child(view().flex_1())
-                    .child(disclosure_button(self.show_midi, || {
-                        t!("job.midi.drawer_tooltip")
-                    })),
+    pub(super) fn midi_rows(self) -> View {
+        let on = computed(move || self.job.option(|o| o.midi_enabled));
+        let any = computed(move || self.job.option(|o| o.any_midi()));
+        let master = custom_row(
+            words(
+                label(|| t!("create.midi.title")),
+                when(
+                    move || on.get() && !any.get(),
+                    || secondary(|| t!("create.midi.nothing")),
+                ),
+            ),
+            switch(on, "", false, move |on| {
+                self.job.update_options(|o| {
+                    o.midi_enabled = on;
+                    if on && !o.run_main_midi && !o.run_backing_midi {
+                        o.run_main_midi = true;
+                        o.run_backing_midi = true;
+                    }
+                });
+            })
+            .accessibility_label(|| Some(t!("create.midi.title").into())),
+        );
+        view()
+            .child(master)
+            .child(more_rows(on, move || {
+                vec![self.lead_row(), self.backing_row()]
+            }))
+            .child(when(any, move || {
+                below(expander(|| t!("create.midi.details"), self.show_midi, SUB))
+                    .child(when(self.show_midi, move || self.midi_details()))
+            }))
+    }
+
+    fn lead_row(self) -> View {
+        custom_row(
+            words(
+                hinted(|| t!("create.midi.lead"), || t!("job.midi.main_sub_hint")),
+                secondary(|| t!("create.midi.lead_caption")),
+            ),
+            switch(
+                move || self.job.option(|o| o.run_main_midi),
+                "",
+                false,
+                move |on| self.job.update_options(|o| o.run_main_midi = on),
             )
-            .child(
-                col()
-                    .ml_2()
-                    .pl_3()
-                    .border_l_1()
-                    .border_color(|| theme().border)
-                    .child(with_hint(
-                        checkbox(
-                            move || self.job.option(|o| o.run_main_midi),
-                            || t!("job.midi.main_sub"),
-                            off,
-                            move |on| self.job.update_options(|o| o.run_main_midi = on),
-                        ),
-                        || t!("job.midi.main_sub_hint"),
-                    ))
-                    .child(row().child(checkbox(
-                        move || self.job.option(|o| o.run_backing_midi),
-                        || t!("job.midi.backing_sub"),
-                        off,
-                        move |on| self.job.update_options(|o| o.run_backing_midi = on),
-                    ))),
+            .accessibility_label(|| Some(t!("create.midi.lead").into())),
+        )
+        .pl(rem(SUB))
+    }
+
+    fn backing_row(self) -> View {
+        sub_row(
+            || t!("create.midi.backing"),
+            Some((|| t!("create.midi.backing_caption")).into_reactive()),
+            switch(
+                move || self.job.option(|o| o.run_backing_midi),
+                "",
+                false,
+                move |on| self.job.update_options(|o| o.run_backing_midi = on),
             )
-            .child(collapsible(self.show_midi, move || self.midi_details()))
+            .accessibility_label(|| Some(t!("create.midi.backing").into())),
+        )
     }
 
     fn midi_details(self) -> View {
         // By hand, de-reverb is one of the steps.
-        let dereverb = computed(move || {
+        let dereverb = move || {
             self.job
                 .option(|o| !o.is_manual() && o.effective_main_midi())
-        });
-        let harmony = computed(move || self.job.option(|o| o.effective_backing_midi()));
-        let any = computed(move || self.job.option(|o| o.any_midi()));
-        ruled(view().gap_3())
-            // Quantize always follows these two.
-            .child(when(dereverb, move || underlined(self.dereverb_level())))
-            .child(when(harmony, move || underlined(self.harmony())))
-            .child(
-                when(any, move || self.quantize())
-                    .otherwise(|| muted(|| t!("job.midi.disabled_hint"))),
-            )
+        };
+        let harmony = move || self.job.option(|o| o.effective_backing_midi());
+        view()
+            .child(more_rows(dereverb, move || vec![self.dereverb_row()]))
+            .child(more_rows(harmony, move || vec![self.harmony_rows()]))
+            .child(below(self.strength_row()))
+            .child(below(self.method_row()))
+            .child(below(self.grid_row()))
     }
 
-    fn dereverb_level(self) -> View {
-        col()
-            .gap(px(6.0))
-            .child(
-                row()
-                    .gap_1()
-                    .child(small_title(|| t!("job.dereverb.title")))
-                    .child(secondary(|| t!("job.dereverb.only_midi"))),
-            )
-            .child(segments(
+    fn dereverb_row(self) -> View {
+        option_row(
+            || t!("job.dereverb.title"),
+            Some((|| t!("create.midi.dereverb_caption")).into_reactive()),
+            segments(
                 || t!("job.dereverb.title"),
                 move || self.job.option(|o| o.dereverb_level),
                 DereverbLevel::ALL.map(|level| {
@@ -107,46 +115,58 @@ impl Create {
                         DereverbLevel::Heavy => t!("job.dereverb.heavy_hint"),
                     })
                 }),
-                self.job.busy,
+                false,
                 move |level| self.job.update_options(|o| o.dereverb_level = level),
-            ))
+            ),
+        )
+        .pl(rem(SUB_SUB))
     }
 
-    fn harmony(self) -> View {
+    fn harmony_rows(self) -> View {
         let auto = computed(move || self.job.option(|o| o.auto_harmony));
-        col()
-            .child(row().child(switch(
-                auto,
-                || t!("job.harmony.auto"),
-                self.job.busy,
-                move |on| self.job.update_options(|o| o.auto_harmony = on),
-            )))
-            .child(slider_row(
-                label(|| t!("job.harmony.voices")),
-                slider(
-                    || t!("job.harmony.voices"),
-                    move || self.job.option(|o| f64::from(o.harmony_voices)),
-                    (0.0, f64::from(MAX_HARMONY_VOICES), 1.0),
-                    move || self.job.busy.get() || auto.get(),
-                    move |v| {
-                        self.job
-                            .update_options(|o| o.harmony_voices = v.round().max(0.0) as u32)
-                    },
-                ),
-                3.5,
-                value_text(move || {
-                    if auto.get() {
-                        t!("job.harmony.auto_value")
-                    } else {
-                        self.job.option(|o| o.harmony_voices.to_string())
-                    }
-                }),
+        let voices = move || self.job.option(|o| o.harmony_voices);
+        view()
+            .child(
+                option_row(
+                    || t!("job.harmony.auto"),
+                    None,
+                    switch(auto, "", false, move |on| {
+                        self.job.update_options(|o| o.auto_harmony = on);
+                    })
+                    .accessibility_label(|| Some(t!("job.harmony.auto").into())),
+                )
+                .pl(rem(SUB_SUB)),
+            )
+            .child(more_rows(
+                move || !auto.get(),
+                move || {
+                    let slider = slider(
+                        || t!("job.harmony.voices"),
+                        move || f64::from(voices()),
+                        (0.0, f64::from(MAX_HARMONY_VOICES), 1.0),
+                        false,
+                        move |v| {
+                            self.job
+                                .update_options(|o| o.harmony_voices = v.round().max(0.0) as u32);
+                        },
+                    );
+                    let value = value_text(move || voices().to_string());
+                    let row = option_row(
+                        || t!("job.harmony.voices"),
+                        None,
+                        with_value(slider, value, 2.0),
+                    );
+                    vec![row.pl(rem(SUB_SUB))]
+                },
             ))
     }
 
-    fn quantize(self) -> View {
+    fn quantizes(self) -> bool {
+        self.job.option(|o| o.quantize > 0.0)
+    }
+
+    fn strength_row(self) -> View {
         let strength = move || self.job.option(|o| o.quantize);
-        let off = computed(move || self.job.busy.get() || strength() <= 0.0);
         // The choices are off while quantizing is, so each is described next to the strength.
         let hint = || {
             format!(
@@ -158,82 +178,71 @@ impl Create {
                 t!("job.quantize.soft_hint"),
             )
         };
-        let choice = |name: fn() -> String| {
-            row()
-                .gap_3()
-                .child(view().w(rem(4.5)).flex_none().child(label(name)))
-        };
-        col()
-            .gap_3()
-            .child(slider_row(
-                with_hint(label(|| t!("job.quantize.label")), hint),
-                slider(
-                    || t!("job.quantize.label"),
-                    strength,
-                    (0.0, MAX_QUANTIZE, 0.1),
-                    self.job.busy,
-                    move |v| {
-                        self.job
-                            .update_options(|o| o.quantize = (v * 10.0).round() / 10.0)
-                    },
-                ),
-                3.5,
-                value_text(move || {
-                    if strength() <= 0.0 {
-                        t!("job.quantize.off")
-                    } else {
-                        format!("{:.1}", strength())
-                    }
-                }),
-            ))
-            .child(
-                choice(|| t!("job.quantize.mode")).child(view().flex_1().min_w_0().child(
-                    segments(
-                        || t!("job.quantize.mode"),
-                        move || self.job.option(|o| o.quantize_mode),
-                        QuantizeMode::ALL.map(|mode| {
-                            Choice::new(mode, move || match mode {
-                                QuantizeMode::Smart => t!("job.quantize.smart"),
-                                QuantizeMode::Soft => t!("job.quantize.soft"),
-                            })
-                        }),
-                        off,
-                        move |mode| self.job.update_options(|o| o.quantize_mode = mode),
-                    ),
-                )),
-            )
-            .child(
-                choice(|| t!("job.quantize.grid")).child(
-                    view().flex_1().min_w_0().child(segments(
-                        || t!("job.quantize.grid"),
-                        move || self.job.option(|o| o.quantize_grid),
-                        QuantizeGrid::ALL
-                            .map(|grid| Choice::new(grid, format!("1/{}", grid.per_beat() * 4))),
-                        off,
-                        move |grid| self.job.update_options(|o| o.quantize_grid = grid),
-                    )),
-                ),
-            )
+        let slider = slider(
+            || t!("job.quantize.label"),
+            strength,
+            (0.0, MAX_QUANTIZE, 0.1),
+            false,
+            move |v| {
+                self.job
+                    .update_options(|o| o.quantize = (v * 10.0).round() / 10.0);
+            },
+        );
+        let value = value_text(move || {
+            if self.quantizes() {
+                format!("{:.1}", strength())
+            } else {
+                t!("job.quantize.off")
+            }
+        });
+        custom_row(
+            hinted(|| t!("job.quantize.label"), hint),
+            with_value(slider, value, 2.0),
+        )
+        .pl(rem(SUB_SUB))
     }
 
-    pub(super) fn bpm_card(self, page: StartPage) -> View {
-        card().child(
-            row()
-                .child(with_hint(label(|| t!("job.bpm.label")), || {
-                    t!("job.bpm.tooltip")
-                }))
-                .child(number_input(
-                    || t!("job.bpm.label"),
-                    move || self.bpm(page),
-                    (0.0, MAX_BPM, 1.0),
-                    self.job.busy,
-                    move |bpm| self.set_bpm(page, bpm),
-                ))
-                .child(secondary(|| t!("job.bpm.hint")).flex_1()),
+    fn method_row(self) -> View {
+        option_row(
+            || t!("job.quantize.mode"),
+            None,
+            segments(
+                || t!("job.quantize.mode"),
+                move || self.job.option(|o| o.quantize_mode),
+                QuantizeMode::ALL.map(|mode| {
+                    Choice::new(mode, move || match mode {
+                        QuantizeMode::Smart => t!("job.quantize.smart"),
+                        QuantizeMode::Soft => t!("job.quantize.soft"),
+                    })
+                }),
+                move || !self.quantizes(),
+                move |mode| self.job.update_options(|o| o.quantize_mode = mode),
+            ),
         )
+        .pl(rem(SUB_SUB))
+    }
+
+    fn grid_row(self) -> View {
+        option_row(
+            || t!("job.quantize.grid"),
+            None,
+            segments(
+                || t!("job.quantize.grid"),
+                move || self.job.option(|o| o.quantize_grid),
+                QuantizeGrid::ALL
+                    .map(|grid| Choice::new(grid, format!("1/{}", grid.per_beat() * 4))),
+                move || !self.quantizes(),
+                move |grid| self.job.update_options(|o| o.quantize_grid = grid),
+            ),
+        )
+        .pl(rem(SUB_SUB))
     }
 }
 
-fn underlined(part: View) -> View {
-    part.pb_3().border_b_1().border_color(|| theme().border)
+/// A slider at the end of a row, with its value in `width` rems.
+pub(super) fn with_value(slider: impl IntoElement, value: Text, width: f32) -> View {
+    row()
+        .gap(rem(0.75))
+        .child(view_of_width(SLIDER).child(slider))
+        .child(view_of_width(width).items_end().child(value))
 }

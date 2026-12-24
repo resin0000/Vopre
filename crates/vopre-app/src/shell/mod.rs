@@ -32,6 +32,7 @@ use self::pages::Pages;
 use crate::Launch;
 use crate::activity::Activity;
 use crate::bar::BarEvent;
+use crate::create::CreateEvent;
 use crate::first_run::{FirstRun, FirstRunEvent, FirstRunProps};
 use crate::i18n;
 use crate::job::{JobEvent, JobProps};
@@ -322,6 +323,7 @@ impl Shell {
                         update: self.update.read_only(),
                     },
                     emit,
+                    self.emitter(self.turn.get(), Self::on_create_event),
                     self.emitter(self.turn.get(), Self::on_songs_event),
                     self.emitter(self.turn.get(), Self::on_settings_event),
                     self.emitter(self.turn.get(), Self::on_bar_event),
@@ -342,7 +344,8 @@ impl Shell {
     }
 
     /// Show another page. Any of them can be opened at any time, but [`Page::Song`] and
-    /// [`Page::Redo`] only when `Songs` asks for them: they are about the open song.
+    /// [`Page::Redo`] only when `Songs` asks for them: they are about the open song. So is
+    /// [`Page::ChooseModels`] of a redo, which is opened from there.
     fn go(self, page: Page) {
         self.root.run(|| {
             untracked(|| {
@@ -372,6 +375,12 @@ impl Shell {
         }
     }
 
+    fn on_create_event(self, event: CreateEvent) {
+        match event {
+            CreateEvent::ChooseModels(page) => self.go(Page::ChooseModels(page)),
+        }
+    }
+
     fn on_songs_event(self, event: SongsEvent) {
         let Some(pages) = self.pages() else {
             return;
@@ -382,7 +391,7 @@ impl Shell {
                 // Another song may have been opened meanwhile.
                 let is_open = pages.job.model.with(|model| model.open_song().is_some());
                 let page = self.page.get_untracked();
-                if !is_open && matches!(page, Page::Song | Page::Redo(_)) {
+                if !is_open && page.needs_open_song() {
                     self.go(Page::Songs);
                 }
             }
@@ -424,6 +433,7 @@ impl Shell {
             BarEvent::ShowModels => self.go(Page::Models),
             BarEvent::ChooseModel => {
                 if let Some(page) = page.start_page() {
+                    self.go(Page::ChooseModels(page));
                     pages.create.show_missing_model(page);
                 }
             }

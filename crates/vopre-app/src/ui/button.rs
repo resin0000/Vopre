@@ -69,7 +69,6 @@ pub struct Button {
     icon_only: bool,
     look: Reactive<Look>,
     height: Height,
-    grow: bool,
     disabled: Reactive<bool>,
     loading: Reactive<bool>,
     selected: Option<Reactive<bool>>,
@@ -86,7 +85,6 @@ pub fn button(text: impl IntoReactive<SharedString>) -> Button {
         icon_only: false,
         look: Reactive::Static(Look::Standard),
         height: Height::Normal,
-        grow: false,
         disabled: Reactive::Static(false),
         loading: Reactive::Static(false),
         selected: None,
@@ -161,12 +159,6 @@ impl Button {
         self
     }
 
-    /// Takes the free width of its row.
-    pub fn grow(mut self) -> Self {
-        self.grow = true;
-        self
-    }
-
     /// Shown before the text.
     pub fn icon(mut self, icon: Icon) -> Self {
         self.icon = Some(Reactive::Static(icon));
@@ -231,7 +223,6 @@ impl IntoElement for Button {
             icon_only,
             look,
             height,
-            grow,
             disabled,
             loading,
             selected,
@@ -289,9 +280,6 @@ impl IntoElement for Button {
             el = el.w(rem(tall));
         } else {
             el = el.px(rem(pad));
-        }
-        if grow {
-            el = el.flex_1().min_w_0();
         }
         if let Some(selected) = selected {
             el = el.selected(selected);
