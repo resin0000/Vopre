@@ -11,6 +11,7 @@ flume = "0.12.0"
 log = "0.4.35"
 serde = { version = "1.0.230", features = ["derive"] }
 toml = "0.9"
+url = "2.5"
 vopre-env = { version = "1.0.0", path = "../vopre-env" }
 vopre-protocol = { version = "1.0.0", path = "../vopre-protocol" }
 vopre-sidecar = { version = "1.0.0", path = "../vopre-sidecar" }
