@@ -7,6 +7,7 @@ use nsh_core::prelude::*;
 use super::Shell;
 use super::page::Page;
 use super::pages::Pages;
+use crate::songs::PlayerOn;
 use crate::ui::{confirming, select_open};
 
 impl Shell {
@@ -31,12 +32,19 @@ impl Shell {
             });
         }
         let in_options = signal(false);
-        if page.mode().is_some() {
+        let start = move || match (page, page.mode()) {
+            (Page::Redo(mode), _) => pages.start_redo(mode),
+            (_, Some(mode)) => create.start(mode),
+            _ => {}
+        };
+        if page.mode().is_some() || matches!(page, Page::Redo(_)) {
             effect(move || {
                 if free.get() {
-                    on_key_with("ctrl+enter", anywhere, move |_| create.start());
+                    on_key_with("ctrl+enter", anywhere, move |_| start());
                 }
             });
+        }
+        if page.mode().is_some() {
             effect(move || {
                 if free.get() && job.busy.get() {
                     on_key_with("escape", anywhere, move |_| job.request_cancel());
@@ -49,7 +57,7 @@ impl Shell {
                 .options_area
                 .on_focus_out(move || in_options.set(false));
         }
-        if page.has_player() {
+        if page.player_on() != PlayerOn::Nothing {
             // A closed question gives the focus back to the delete button, which Space would press
             // again: take it from there.
             let asked = stored(false);

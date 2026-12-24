@@ -3,7 +3,7 @@
 
 use nsh_base::theme;
 use nsh_core::prelude::*;
-use vopre_core::job::SourceKind;
+use vopre_core::job::{StartBlocker, StartPage};
 use vopre_protocol::JobMode;
 
 use super::Create;
@@ -16,14 +16,9 @@ use crate::ui::{Icon, button, col, divider_color, icon, kbd, muted, rem, row, sc
 const LOW: f32 = 560.0;
 
 impl Create {
-    /// `song_list` makes the choice of a processed song; `scrolled` is where the form was.
-    pub(crate) fn sidebar(
-        self,
-        song_list: impl Fn() -> View + 'static,
-        scrolled: Stored<Points>,
-    ) -> View {
-        let mmo = computed(move || self.job.mode() == JobMode::Mmo);
-        let from_song = computed(move || self.source_is_song());
+    /// `scrolled` is where the form was.
+    pub(crate) fn sidebar(self, mode: JobMode, scrolled: Stored<Points>) -> View {
+        let page = StartPage::Create(mode);
         let low = computed(|| nsh_core::element::window().height.0 / scale() < LOW);
         view()
             .element_ref(&self.options_area)
@@ -42,66 +37,71 @@ impl Create {
                         .pr(rem(1.0))
                         .pb(rem(1.0))
                         .gap_4()
-                        .child(self.source_panel(song_list))
-                        // A processed song reuses its stems, so there is nothing to separate.
-                        .child(when(move || !from_song.get(), move || self.separation()))
-                        .child(when(mmo, move || self.mmo_panel()).otherwise(move || {
-                            col()
-                                .gap_4()
-                                .child(when(
-                                    move || from_song.get() && self.redo_has_steps(),
-                                    move || self.manual(),
-                                ))
-                                .child(self.bpm_card())
-                                .child(self.midi_card())
-                                .child(self.lyric_card())
-                        }))
-                        .child(when(low, move || self.output_options(mmo, from_song))),
+                        .child(self.source_panel(mode))
+                        .child(self.separation(mode))
+                        .children(self.mode_cards(page))
+                        .child(when(low, move || self.output_options(mode))),
                 ),
             )
-            .child(self.start_area(mmo, from_song, low))
+            .child(self.start_area(mode, low))
     }
 
-    /// The source is a processed song. Tracked.
-    fn source_is_song(self) -> bool {
-        self.job
-            .read(|model| model.source_kind() == SourceKind::Song)
+    /// What only the kind of job of `page` has: the tempo, MIDI and lyrics, or the mix.
+    pub(super) fn mode_cards(self, page: StartPage) -> Vec<View> {
+        match page {
+            StartPage::Create(JobMode::Separate) | StartPage::Redo(JobMode::Separate) => {
+                vec![self.bpm_card(page), self.midi_card(), self.lyric_card(page)]
+            }
+            StartPage::Create(JobMode::Mmo) | StartPage::Redo(JobMode::Mmo) => {
+                vec![self.mmo_panel()]
+            }
+        }
     }
 
-    /// Redoing MIDI still runs the de-reverb and transcription models chosen by hand. Tracked.
-    fn redo_has_steps(self) -> bool {
-        self.job
-            .option(|o| o.is_manual() && o.effective_main_midi())
-    }
-
-    fn output_options(self, mmo: Memo<bool>, from_song: Memo<bool>) -> View {
+    fn output_options(self, mode: JobMode) -> View {
         col()
             // Project files also work without MIDI (just the three stems), so the box stays.
-            .child(when(move || !mmo.get(), move || self.export_box()))
-            .child(when(move || !from_song.get(), move || self.output_box()))
-            .child(self.job_models())
+            .children((mode == JobMode::Separate).then(|| self.export_box()))
+            .child(self.output_box())
+            .child(self.job_models(StartPage::Create(mode)))
     }
 
-    fn start_area(self, mmo: Memo<bool>, from_song: Memo<bool>, low: Memo<bool>) -> View {
-        let blocker = computed(move || {
-            if self.job.busy.get() {
-                None
-            } else {
-                self.start_blocker()
-            }
-        });
-        let blocked = computed(move || blocker.with(Option::is_some));
-        col()
+    fn start_area(self, mode: JobMode, low: Memo<bool>) -> View {
+        let name = move || match mode {
+            JobMode::Separate => t!("job.start"),
+            JobMode::Mmo => t!("job.mmo.start"),
+        };
+        view()
             .flex_none()
             .pl(rem(1.5))
             .pr(rem(1.0))
             .py(rem(1.0))
             .border_t_1()
             .border_color(|| theme().border)
-            .child(when(
-                move || !low.get(),
-                move || self.output_options(mmo, from_song),
-            ))
+            .child(
+                col()
+                    .child(when(move || !low.get(), move || self.output_options(mode)))
+                    .child(
+                        self.start_button(StartPage::Create(mode), name, move || self.start(mode)),
+                    ),
+            )
+    }
+
+    /// Start, under what keeps it off.
+    pub(super) fn start_button(
+        self,
+        page: StartPage,
+        name: impl Fn() -> String + 'static,
+        start: impl Fn() + 'static,
+    ) -> View {
+        // The Create pages show the job at work beside the button.
+        let beside = matches!(page, StartPage::Create(_));
+        let blocker = computed(move || {
+            let blocker = self.start_blocker(page);
+            blocker.filter(|blocker| !(beside && *blocker == StartBlocker::JobRunning))
+        });
+        let blocked = computed(move || blocker.with(Option::is_some));
+        col()
             .child(when(blocked, move || {
                 row()
                     .gap_1()
@@ -113,21 +113,13 @@ impl Create {
             }))
             .child(
                 row().child(
-                    button(move || {
-                        if mmo.get() {
-                            t!("job.mmo.start")
-                        } else if from_song.get() {
-                            t!("job.start_redo")
-                        } else {
-                            t!("job.start")
-                        }
-                    })
-                    .primary()
-                    .grow()
-                    .icon(Icon::Play)
-                    .loading(self.job.busy)
-                    .disabled(blocked)
-                    .on_press(move || self.start()),
+                    button(name)
+                        .primary()
+                        .grow()
+                        .icon(Icon::Play)
+                        .loading(self.job.busy)
+                        .disabled(blocked)
+                        .on_press(start),
                 ),
             )
             .child(

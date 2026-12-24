@@ -1,32 +1,37 @@
-//! "Delete this song", finished or saved: confirm, then have the sidecar (which knows what it
-//! wrote where) remove the song's outputs and cache.
+//! "Delete this song", the open one or the last result: confirm, then have the sidecar
+//! (which knows what it wrote where) remove the song's outputs and cache.
 
 use std::time::Duration;
 
 use vopre_core::{cache_prune, units};
 use vopre_protocol::{SongsDelete, SongsDeleteParams, SongsDeleteResult};
 
+use super::done::ToDelete;
 use super::{Songs, SongsEvent};
 use crate::services::work;
 use crate::t;
 use crate::ui::{Confirm, ToastKind, confirm, toast};
 
 impl Songs {
-    pub(super) fn confirm_delete_song(self) {
-        let Some(song) = self.job.model.with(|model| model.song_to_delete()) else {
+    /// `cached`: the cache of this name is this song's, so it is deleted too.
+    pub(super) fn confirm_delete_song(self, to_delete: ToDelete, cached: bool) {
+        let Some(song) = self.job.model.with(|model| to_delete(model)) else {
             return;
         };
-        let cache = self.job.engine().data().song_cache().join(&song.name);
-        let cache_size = units::bytes(cache_prune::dir_size(&cache));
+        let cache = cached.then(|| {
+            let cache = self.job.engine().data().song_cache().join(&song.name);
+            let size = units::bytes(cache_prune::dir_size(&cache));
+            t!("job.delete.cache", size = size)
+        });
+        let body = [
+            Some(t!("job.delete.body")),
+            Some(t!("job.delete.output", path = song.dir.display())),
+            cache,
+            Some(t!("job.delete.after")),
+        ];
         let question = Confirm {
             title: t!("job.delete.title", name = song.name.as_str()),
-            body: [
-                t!("job.delete.body"),
-                t!("job.delete.output", path = song.dir.display()),
-                t!("job.delete.cache", size = cache_size),
-                t!("job.delete.after"),
-            ]
-            .join("\n"),
+            body: body.into_iter().flatten().collect::<Vec<_>>().join("\n"),
             action: t!("job.delete.confirm"),
             keep: None,
             danger: true,
@@ -35,7 +40,7 @@ impl Songs {
     }
 
     fn delete_song(self, song: SongsDeleteParams) {
-        if !self.job.model.with(|model| model.begin_delete(&song.name)) {
+        if !self.job.model.with(|model| model.begin_delete_song(&song)) {
             return;
         }
         let player = self.take_player();
@@ -59,10 +64,10 @@ impl Songs {
 
     fn on_song_deleted(self, name: &str, result: Result<SongsDeleteResult, vopre_sidecar::Error>) {
         let result = self.job.model.with(|model| model.finish_delete(result));
-        self.restore_form();
         // After a failure the player opens again.
         self.job.on_run_changed();
         self.reload_songs();
+        self.reread_open();
         match result {
             Ok(kept) => {
                 self.send(SongsEvent::Deleted);

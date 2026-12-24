@@ -1,4 +1,4 @@
-//! The MMO (Music Minus One) tab's own card: what the file holds, the backing level and the
+//! The card of a backing track (Music Minus One): what the file holds, the backing level and the
 //! format. The main vocal and MIDI are never saved.
 
 use nsh_core::prelude::*;

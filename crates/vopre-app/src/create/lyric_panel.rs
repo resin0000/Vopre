@@ -2,6 +2,7 @@
 //! pasted lyrics. Works without MIDI too (then the lyrics are only saved as text).
 
 use nsh_core::prelude::*;
+use vopre_core::job::StartPage;
 use vopre_protocol::LyricLanguage;
 
 use super::Create;
@@ -15,7 +16,7 @@ use crate::ui::{
 const LINES: (f32, f32) = (4.0, 8.0);
 
 impl Create {
-    pub(super) fn lyric_card(self) -> View {
+    pub(super) fn lyric_card(self, page: StartPage) -> View {
         card()
             .child(
                 row()
@@ -38,17 +39,20 @@ impl Create {
                         t!("job.lyric.drawer_tooltip")
                     })),
             )
-            .child(collapsible(self.show_lyrics, move || self.lyric_details()))
+            .child(collapsible(self.show_lyrics, move || {
+                self.lyric_details(page)
+            }))
     }
 
-    fn lyric_details(self) -> View {
+    fn lyric_details(self, page: StartPage) -> View {
+        let lyrics = computed(move || self.lyrics(page));
         let text_only = computed(move || {
             self.job
                 .option(|o| o.lyric_enabled && !o.effective_main_midi())
         });
         let off = computed(move || self.job.busy.get() || !self.job.option(|o| o.lyric_enabled));
         let lines = move || {
-            let lines = self.lyrics.with(|text| text.split('\n').count());
+            let lines = lyrics.with(|text| text.split('\n').count());
             (lines as f32).clamp(LINES.0, LINES.1)
         };
         ruled(view().gap_3())
@@ -75,8 +79,8 @@ impl Create {
                 text_area(
                     || t!("job.lyric.title"),
                     LINES.0,
-                    self.lyrics,
-                    move |text| self.lyrics.set(text.to_owned()),
+                    lyrics,
+                    move |text| self.set_lyrics(page, text),
                 )
                 .h(move || rem(lines() * 1.25 + 1.0)())
                 .placeholder(|| t!("job.lyric.placeholder"))

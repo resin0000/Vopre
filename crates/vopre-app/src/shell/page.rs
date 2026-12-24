@@ -2,6 +2,8 @@
 
 use vopre_protocol::JobMode;
 
+use crate::songs::PlayerOn;
+
 /// What the content shows while the engine runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Page {
@@ -10,8 +12,10 @@ pub(super) enum Page {
     /// A backing track (Music Minus One).
     Mmo,
     Songs,
-    /// One song, opened from [`Page::Songs`].
+    /// The open song.
     Song,
+    /// The open song again: its MIDI and lyrics, or a backing track.
+    Redo(JobMode),
     Models,
     Settings,
 }
@@ -21,6 +25,7 @@ impl Page {
     pub fn parent(self) -> Option<Self> {
         match self {
             Self::Song => Some(Self::Songs),
+            Self::Redo(_) => Some(Self::Song),
             _ => None,
         }
     }
@@ -39,9 +44,13 @@ impl Page {
         }
     }
 
-    /// It shows a song that is done, with the player.
-    pub fn has_player(self) -> bool {
-        self == Self::Song || self.mode().is_some()
+    /// What the player on it plays.
+    pub fn player_on(self) -> PlayerOn {
+        match self {
+            Self::Song => PlayerOn::OpenSong,
+            Self::Stems | Self::Mmo => PlayerOn::Result,
+            _ => PlayerOn::Nothing,
+        }
     }
 
     /// The most its content takes, in rems.
@@ -66,6 +75,11 @@ mod tests {
     fn a_subpage_goes_back_to_what_is_selected_in_the_sidebar() {
         assert_eq!(Page::Song.parent(), Some(Page::Songs));
         assert_eq!(Page::Song.in_sidebar(), Page::Songs);
+        for mode in [JobMode::Separate, JobMode::Mmo] {
+            assert_eq!(Page::Redo(mode).parent(), Some(Page::Song));
+            assert_eq!(Page::Redo(mode).in_sidebar(), Page::Songs);
+            assert_eq!(Page::Redo(mode).mode(), None);
+        }
         for page in [
             Page::Stems,
             Page::Mmo,

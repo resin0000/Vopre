@@ -1,6 +1,9 @@
-//! The form a job is made from: the source, the options, the models and Start.
+//! The form a job is made from: the source, the options, the models and Start. The Redo pages of an
+//! open song have some of the same cards; a [`StartPage`] tells a card which page it is on.
 //!
 //! The options are in the job's model; this has what the user typed or picked besides them.
+//!
+//! [`StartPage`]: vopre_core::job::StartPage
 
 mod actions;
 mod export_panel;
@@ -10,39 +13,29 @@ mod midi_panel;
 mod mmo_panel;
 mod models_panel;
 mod presets;
+mod redo;
 mod sep_panel;
 mod sidebar;
 mod source_panel;
 mod texts;
 
-use std::rc::Rc;
 use std::time::Duration;
 
 use nsh_core::prelude::*;
-use vopre_core::job::{SourceError, SourceKind};
+use vopre_core::job::SourceError;
 use vopre_protocol::SepStep;
 
 use self::presets::PresetDialog;
 use crate::job::JobHandle;
 use crate::services::work;
 
-pub struct CreateProps {
-    pub job: JobHandle,
-    /// Takes the keyboard focus when a control that had it goes.
-    pub root: ElementRef,
-    /// The processed song that is picked in the list.
-    pub picked_song: ReadSignal<Option<String>>,
-}
-
 /// Lives as long as the engine; its views come and go with the pages. It also owns the dialogs of
 /// the model picker and the presets.
 #[derive(Clone, Copy)]
 pub struct Create {
     job: JobHandle,
+    /// Takes the keyboard focus when a control that had it goes.
     root: ElementRef,
-    picked_song: ReadSignal<Option<String>>,
-    /// Another kind of source was chosen.
-    pick_kind: Stored<Rc<dyn Fn(SourceKind)>>,
 
     // What the user typed or picked; the options are in the job's model.
     url: Signal<String>,
@@ -68,19 +61,11 @@ pub struct Create {
 }
 
 impl Create {
-    /// `pick_kind` hears which kind of source was chosen, and changes it in the job's model.
-    pub fn new(props: CreateProps, pick_kind: impl Fn(SourceKind) + 'static) -> Self {
-        let CreateProps {
-            job,
-            root,
-            picked_song,
-        } = props;
+    pub fn new(job: JobHandle, root: ElementRef) -> Self {
         let bpm = job.model.with(|model| model.options.bpm);
         Self {
             job,
             root,
-            picked_song,
-            pick_kind: stored(Rc::new(pick_kind)),
             url: signal(String::new()),
             inst_url: signal(String::new()),
             lyrics: signal(String::new()),
@@ -95,11 +80,6 @@ impl Create {
             url_box: element_ref(),
             inst_url_box: element_ref(),
         }
-    }
-
-    /// The source was changed from outside, so what was wrong with the one before is over.
-    pub fn clear_source_error(self) {
-        self.source_error.set(None);
     }
 
     /// One of the form's dialogs is open. Tracked.

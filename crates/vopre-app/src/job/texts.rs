@@ -19,14 +19,13 @@ pub fn start_blocker(blocker: StartBlocker) -> String {
     match blocker {
         StartBlocker::LibraryBusy => t!("job.blocked_by_library"),
         StartBlocker::NeedModel => t!("job.need_model"),
-        // Only `JobModel::page_blocker` gives these, which no screen asks yet.
-        StartBlocker::EngineStopped
-        | StartBlocker::JobRunning
-        | StartBlocker::Deleting
-        | StartBlocker::CleaningCache
-        | StartBlocker::SongNotRead
-        | StartBlocker::StemsGone
-        | StartBlocker::MidiOff
-        | StartBlocker::NothingToRedo => String::new(),
+        StartBlocker::EngineStopped => t!("job.blocked.engine_stopped"),
+        StartBlocker::JobRunning => t!("job.blocked.job_running"),
+        StartBlocker::Deleting => t!("job.blocked.deleting"),
+        StartBlocker::CleaningCache => t!("job.blocked.cleaning"),
+        StartBlocker::SongNotRead => t!("job.blocked.song_not_read"),
+        StartBlocker::StemsGone => t!("job.blocked.stems_gone"),
+        StartBlocker::MidiOff => t!("job.blocked.midi_off"),
+        StartBlocker::NothingToRedo => t!("job.blocked.nothing_to_redo"),
     }
 }

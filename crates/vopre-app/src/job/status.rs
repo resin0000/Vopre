@@ -25,7 +25,7 @@ pub enum Phase {
 }
 
 impl Phase {
-    pub(super) fn of(run: &Run) -> Self {
+    pub fn of(run: &Run) -> Self {
         match run {
             Run::Idle => Self::Idle,
             Run::Downloading { .. } => Self::Downloading,

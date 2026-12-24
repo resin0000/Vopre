@@ -338,8 +338,8 @@ impl Shell {
         }
     }
 
-    /// Show another page. Any of them can be opened at any time, but [`Page::Song`] only after
-    /// `Songs::open`.
+    /// Show another page. Any of them can be opened at any time, but [`Page::Song`] and
+    /// [`Page::Redo`] only when `Songs` asks for them: they are about the open song.
     fn go(self, page: Page) {
         self.root.run(|| {
             untracked(|| {
@@ -376,20 +376,15 @@ impl Shell {
         match event {
             SongsEvent::Deleted => {
                 pages.settings.scan_cache_size();
-                self.leave_song();
+                // Another song may have been opened meanwhile.
+                let is_open = pages.job.model.with(|model| model.open_song().is_some());
+                let page = self.page.get_untracked();
+                if !is_open && matches!(page, Page::Song | Page::Redo(_)) {
+                    self.go(Page::Songs);
+                }
             }
-            SongsEvent::Gone => self.leave_song(),
-            SongsEvent::Open(name) => batch(|| {
-                pages.songs.open(name);
-                self.go(Page::Song);
-            }),
-        }
-    }
-
-    /// The song whose page shows, if one does, is gone.
-    fn leave_song(self) {
-        if self.page.get_untracked() == Page::Song {
-            self.go(Page::Songs);
+            SongsEvent::Show => self.go(Page::Song),
+            SongsEvent::Redo(mode) => self.go(Page::Redo(mode)),
         }
     }
 

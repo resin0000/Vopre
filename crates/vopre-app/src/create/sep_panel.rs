@@ -3,7 +3,7 @@
 
 use nsh_base::theme;
 use nsh_core::prelude::*;
-use vopre_core::job::SourceKind;
+use vopre_core::job::StartPage;
 use vopre_core::settings::{GameChoice, SepMethod, Tier};
 use vopre_protocol::{GameSize, JobMode, SepStep};
 
@@ -17,11 +17,11 @@ use crate::ui::{
 };
 
 impl Create {
-    pub(super) fn separation(self) -> View {
-        let mmo = computed(move || self.job.mode() == JobMode::Mmo);
+    pub(super) fn separation(self, mode: JobMode) -> View {
+        let mmo = mode == JobMode::Mmo;
         let manual = computed(move || self.job.option(|o| o.is_manual()));
         let title = move || {
-            if mmo.get() {
+            if mmo {
                 t!("job.mmo.tier_title")
             } else {
                 t!("job.sep.title")
@@ -29,11 +29,11 @@ impl Create {
         };
         col()
             .gap_3()
-            .child(
-                when(mmo, move || card_title(title)).otherwise(move || {
-                    with_hint(card_title(title), || t!("job.sep.three_stems_hint"))
-                }),
-            )
+            .child(if mmo {
+                card_title(title).into_element()
+            } else {
+                with_hint(card_title(title), || t!("job.sep.three_stems_hint")).into_element()
+            })
             .child(segments(
                 title,
                 move || self.job.option(|o| o.method),
@@ -44,7 +44,10 @@ impl Create {
                 self.job.busy,
                 move |method| self.job.update_options(|o| o.method = method),
             ))
-            .child(when(manual, move || self.manual()).otherwise(move || self.tiers()))
+            .child(
+                when(manual, move || self.manual(StartPage::Create(mode)))
+                    .otherwise(move || self.tiers()),
+            )
     }
 
     fn tiers(self) -> impl IntoElement {
@@ -59,40 +62,39 @@ impl Create {
         )
     }
 
-    /// The steps to choose a model for. Tracked.
-    fn manual_steps(self) -> &'static [SepStep] {
-        self.job.read(|model| -> &'static [SepStep] {
-            let main_midi = model.options.effective_main_midi();
-            if model.source_kind() == SourceKind::Song {
-                if main_midi { &[SepStep::Dereverb] } else { &[] }
-            } else if model.mode == JobMode::Separate && main_midi {
-                &SepStep::ALL
-            } else {
-                &[SepStep::Vocals, SepStep::Karaoke]
-            }
-        })
+    /// Whether a job of `page` makes MIDI of the main vocal, which takes the de-reverb and
+    /// transcription models. Tracked.
+    pub(super) fn transcribes(self, page: StartPage) -> bool {
+        let (StartPage::Create(mode) | StartPage::Redo(mode)) = page;
+        mode == JobMode::Separate && self.job.option(|o| o.effective_main_midi())
     }
 
-    pub(super) fn manual(self) -> View {
-        let transcribes = computed(move || {
-            self.job.read(|model| {
-                model.mode == JobMode::Separate && model.options.effective_main_midi()
-            })
-        });
+    /// The steps to choose a model for: an open song is separated already. Tracked.
+    fn manual_steps(self, page: StartPage) -> &'static [SepStep] {
+        match (page, self.transcribes(page)) {
+            (StartPage::Create(_), true) => &SepStep::ALL,
+            (StartPage::Create(_), false) => &[SepStep::Vocals, SepStep::Karaoke],
+            (StartPage::Redo(_), true) => &[SepStep::Dereverb],
+            (StartPage::Redo(_), false) => &[],
+        }
+    }
+
+    pub(super) fn manual(self, page: StartPage) -> View {
+        let transcribes = computed(move || self.transcribes(page));
         col()
             .gap_3()
             .child(self.presets())
             .child(view().child(each(
-                move || self.manual_steps().to_vec(),
+                move || self.manual_steps(page).to_vec(),
                 |step| *step,
-                move |step, _| self.manual_step(step.get_untracked()),
+                move |step, _| self.manual_step(step.get_untracked(), page),
             )))
             .child(when(transcribes, move || self.transcription()))
     }
 
     /// One step on the rail: its title, the model with "Change…", a note and the install state.
-    fn manual_step(self, step: SepStep) -> View {
-        let last = computed(move || self.manual_steps().last() == Some(&step));
+    fn manual_step(self, step: SepStep, page: StartPage) -> View {
+        let last = computed(move || self.manual_steps(page).last() == Some(&step));
         let enabled =
             computed(move || step != SepStep::Dereverb || self.job.option(|o| o.manual.dereverb));
         let id = computed(move || {

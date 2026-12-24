@@ -23,7 +23,7 @@ use vopre_core::closing::Work;
 use vopre_core::engine::Engine;
 use vopre_core::job::JobModel;
 use vopre_core::settings::JobOptions;
-use vopre_protocol::{JobMode, JobProgress};
+use vopre_protocol::JobProgress;
 
 pub use self::status::Phase;
 use crate::activity::Activity;
@@ -50,8 +50,8 @@ pub enum JobEvent {
 /// What [`JobHandle::follow`] hears.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RunChange {
-    /// The run, the saved song or a deletion got into a new state. Comes before the views hear of
-    /// it, in the same update.
+    /// The run, the open song, a deletion or a cleanup got into a new state. Comes before the views
+    /// hear of it, in the same update.
     State,
     /// A job ended, however it did, and may have written a song's files. Once per job, after its
     /// `State` and [`JobEvent::Ended`].
@@ -80,6 +80,7 @@ pub struct JobHandle {
     /// A job runs or a song is being deleted: the source and the song list are off.
     pub source_locked: Signal<bool>,
     show_error_detail: Signal<bool>,
+    clearing: Stored<bool>,
     /// The download or the run under way.
     task: Stored<Option<Spawned<()>>>,
     ticker: Stored<Option<Spawned<()>>>,
@@ -110,6 +111,7 @@ impl JobHandle {
             busy: signal(false),
             source_locked: signal(false),
             show_error_detail: signal(false),
+            clearing: stored(false),
             task: stored(None),
             ticker: stored(None),
         };
@@ -136,16 +138,6 @@ impl JobHandle {
         self.read_run(JobModel::unfinished)
     }
 
-    /// Which Create page the form is for. A running job keeps its own mode. Tracked.
-    pub fn mode(self) -> JobMode {
-        self.read(|model| model.mode)
-    }
-
-    /// Another Create page is about to show, also during a job.
-    pub fn set_mode(self, mode: JobMode) {
-        self.change(|model| model.set_mode(mode));
-    }
-
     /// Settings changed one of these: take it over without emitting `OptionsChanged`, the shell
     /// saves it.
     pub fn set_sound(self, sound: bool) {
@@ -161,7 +153,8 @@ impl JobHandle {
     pub fn on_progress(self, progress: &JobProgress) {
         let now = Instant::now();
         if self.model.with(|model| model.on_progress(progress, now)) {
-            self.touch_run();
+            // It may have named the open song, whose files the player closes then.
+            self.on_run_changed();
         }
     }
 
@@ -173,6 +166,9 @@ impl JobHandle {
                 task.cancel();
             }
             self.on_job_ended();
+        } else {
+            // Nothing can start any more.
+            self.on_run_changed();
         }
     }
 

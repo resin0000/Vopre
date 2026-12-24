@@ -1,7 +1,8 @@
-//! "Models for this job": every model the tab and its options need, in a card that opens.
+//! "Models for this job": every model the page and its options need, in a card that opens.
 
 use nsh_base::theme;
 use nsh_core::prelude::*;
+use vopre_core::job::StartPage;
 use vopre_core::units;
 
 use super::Create;
@@ -12,12 +13,12 @@ use crate::ui::{
 };
 
 impl Create {
-    pub(super) fn job_models(self) -> View {
+    pub(super) fn job_models(self, page: StartPage) -> View {
         let models = computed(move || {
             let (engine, form) = (self.job.engine(), self.form());
             let models = self
                 .job
-                .read(|model| model.job_models(&engine.catalog, &form));
+                .read(|model| model.page_models(page, &engine.catalog, &form));
             models
                 .into_iter()
                 .map(|(id, role)| ModelRow {

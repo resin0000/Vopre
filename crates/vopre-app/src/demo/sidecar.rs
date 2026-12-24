@@ -3,7 +3,7 @@
 
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::{TcpListener, TcpStream};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -29,17 +29,37 @@ const TRACKS: [(&str, f32); 4] = [
     ("main_vocal", 440.0),
     ("backing_vocal", 550.0),
 ];
-/// Stands for the tempo in the MIDI files of a pretend song.
+/// Stands for the tempo in the MIDI files of a pretend song. A song without it has no MIDI.
 const TEMPO_FILE: &str = "tempo.txt";
+/// In a song's cache: the folder of the song it belongs to.
+const OWNER_FILE: &str = "owner.txt";
+/// A second folder with songs, like another output folder.
+const ELSEWHERE: &str = "elsewhere";
+/// The folder, name and tempo of the songs that are there from the start, and whether they are
+/// cached. Two share a name, so only one of them has the cache.
+const SONGS: [(&str, &str, Option<&str>, bool); 4] = [
+    ("songs", "First song", Some("70"), true),
+    (ELSEWHERE, "First song", Some("96"), false),
+    ("songs", "Cache cleaned up", Some("120"), false),
+    ("songs", "No MIDI", None, true),
+];
+/// A job at this tempo fails, to see what that looks like.
+const FAILING_BPM: f64 = 66.0;
 
 pub fn run(root: &Path) {
     let server = serve_models();
     let songs = root.join("songs");
-    // Only the first has something to play.
-    for name in ["First song", "二番目の曲"] {
-        std::fs::create_dir_all(songs.join(name)).expect("songs can be written");
+    for (folder, name, bpm, cached) in SONGS {
+        let dir = root.join(folder).join(name);
+        write_song(&dir, bpm);
+        if cached {
+            write_cache(root, &dir);
+        }
     }
-    write_song(&songs.join("First song"), "70");
+    // Nothing to play.
+    let empty = songs.join("二番目の曲");
+    std::fs::create_dir_all(&empty).expect("songs can be written");
+    write_cache(root, &empty);
     // The request a `$/cancel` was sent for.
     let cancelled = Arc::new(AtomicU64::new(0));
     for line in std::io::stdin().lock().lines() {
@@ -62,39 +82,50 @@ pub fn run(root: &Path) {
             ),
             "models.catalog" => reply(&id, catalog(root, server)),
             "songs.list" => {
-                let all: Vec<Value> = songs
-                    .read_dir()
-                    .into_iter()
+                let all: Vec<Value> = [songs.clone(), root.join(ELSEWHERE)]
+                    .iter()
+                    .filter_map(|folder| folder.read_dir().ok())
                     .flatten()
                     .flatten()
                     .map(|dir| {
-                        let name = dir.file_name().to_string_lossy().into_owned();
-                        json!({ "name": name, "dir": dir.path(), "can_redo": true })
+                        let (name, dir) = (dir.file_name(), dir.path());
+                        json!({
+                            "name": name.to_string_lossy(), "can_redo": has_cache(root, &dir),
+                            "has_midi": dir.join(TEMPO_FILE).exists(), "dir": dir,
+                        })
                     })
                     .collect();
                 reply(&id, json!({ "songs": all }));
             }
             "songs.info" => {
-                let dir = songs.join(params["name"].as_str().unwrap_or("-"));
+                let dir = song_dir(&songs, &params["name"], &params["dir"]);
+                let bpm = std::fs::read_to_string(dir.join(TEMPO_FILE)).ok();
                 reply(
                     &id,
                     json!({
-                        "bpm": std::fs::read_to_string(dir.join(TEMPO_FILE)).unwrap_or_default(),
-                        "preview": preview(&dir), "can_delete": true, "dir": dir,
+                        "can_redo": has_cache(root, &dir), "can_delete": true,
+                        "has_midi": bpm.is_some(), "has_main_midi": bpm.is_some(),
+                        "has_backing_midi": bpm.is_some(), "bpm": bpm.unwrap_or_default(),
+                        "lead_in_sec": 0.0, "key": { "en": "A minor" }, "backing_voices": 2,
+                        "preview": preview(&dir), "dir": dir,
                     }),
                 );
             }
             "songs.delete" => {
                 // Only what `run_job` or the start of the demo made.
-                let dir = songs.join(params["name"].as_str().unwrap_or("-"));
-                if dir.parent() == Some(songs.as_path()) {
+                let dir = song_dir(&songs, &params["name"], &params["dir"]);
+                let known = [songs.clone(), root.join(ELSEWHERE)];
+                if known.iter().any(|folder| dir.parent() == Some(folder)) {
+                    if has_cache(root, &dir) {
+                        let _ = std::fs::remove_dir_all(cache_of(root, &dir));
+                    }
                     let _ = std::fs::remove_dir_all(dir);
                 }
                 reply(&id, json!({ "kept": [] }));
             }
             "job.run" => {
-                let (songs, cancelled) = (songs.clone(), cancelled.clone());
-                std::thread::spawn(move || run_job(&id, &params, &songs, &cancelled));
+                let (root, cancelled) = (root.to_path_buf(), cancelled.clone());
+                std::thread::spawn(move || run_job(&id, &params, &root, &cancelled));
             }
             "$/cancel" => {
                 cancelled.store(params["id"].as_u64().unwrap_or(0), Ordering::SeqCst);
@@ -119,7 +150,36 @@ fn reply(id: &Value, result: Value) {
     send(json!({ "jsonrpc": "2.0", "id": id, "result": result }));
 }
 
-fn run_job(id: &Value, params: &Value, songs: &Path, cancelled: &AtomicU64) {
+/// The folder of the song that a request names; `dir` tells two of one name apart.
+fn song_dir(songs: &Path, name: &Value, dir: &Value) -> PathBuf {
+    match dir.as_str() {
+        Some(dir) => dir.into(),
+        None => songs.join(name.as_str().unwrap_or("-")),
+    }
+}
+
+/// As the engine does it: the cache is found by the song's name alone.
+fn cache_of(root: &Path, dir: &Path) -> PathBuf {
+    let caches = root.join("cache").join("songs");
+    caches.join(dir.file_name().unwrap_or_default())
+}
+
+fn has_cache(root: &Path, dir: &Path) -> bool {
+    let owner = std::fs::read_to_string(cache_of(root, dir).join(OWNER_FILE));
+    owner.is_ok_and(|owner| Path::new(&owner) == dir)
+}
+
+fn write_cache(root: &Path, dir: &Path) {
+    let cache = cache_of(root, dir);
+    std::fs::create_dir_all(&cache).expect("the cache can be written");
+    std::fs::write(cache.join(OWNER_FILE), dir.to_string_lossy().as_bytes())
+        .expect("the cache can be written");
+}
+
+fn run_job(id: &Value, params: &Value, root: &Path, cancelled: &AtomicU64) {
+    let picked = params["source"]["song"].as_str();
+    let song = picked.unwrap_or("Demo song");
+    let dir = song_dir(&root.join("songs"), &json!(song), &params["source"]["dir"]);
     let mut stages = vec!["probe_source", "prepare_audio", "sep_vocals", "sep_karaoke"];
     if !params["dereverb"].is_null() {
         stages.push("dereverb");
@@ -147,25 +207,38 @@ fn run_job(id: &Value, params: &Value, songs: &Path, cancelled: &AtomicU64) {
                 }));
                 return;
             }
+            let bpm = params["midi"]["manual_bpm"].as_f64();
+            if ix == 3 && bpm == Some(FAILING_BPM) {
+                send(json!({
+                    "jsonrpc": "2.0", "id": id,
+                    "error": {
+                        "code": -32603, "message": "This tempo always fails here.",
+                        "data": { "traceback": "Traceback of the pretend engine" },
+                    },
+                }));
+                return;
+            }
             let inside = f64::from(step) / 10.0;
-            send(json!({
-                "jsonrpc": "2.0", "method": "job.progress",
-                "params": {
-                    "request": id, "stage": stage, "step_fraction": inside,
-                    "fraction": (ix as f64 + inside) / stages.len() as f64,
-                },
-            }));
+            let mut progress = json!({
+                "request": id, "stage": stage, "step_fraction": inside,
+                "fraction": (ix as f64 + inside) / stages.len() as f64,
+            });
+            // The name of a new song is only known after a look at the source.
+            if picked.is_some() || ix > 0 {
+                progress["song"] = json!(song);
+                progress["song_dir"] = json!(dir);
+            }
+            send(json!({ "jsonrpc": "2.0", "method": "job.progress", "params": progress }));
             std::thread::sleep(Duration::from_millis(120));
         }
     }
-    let picked = params["source"]["song"].as_str();
-    let song = picked.unwrap_or("Demo song");
     let bpm = match params["midi"]["manual_bpm"].as_f64() {
         Some(bpm) if bpm >= 20.0 => format_bpm(bpm),
         _ => "128".into(),
     };
-    let dir = songs.join(song);
-    write_song(&dir, &bpm);
+    let made_midi = params["run_main_midi"] == true || params["run_backing_midi"] == true;
+    write_song(&dir, made_midi.then_some(bpm.as_str()));
+    write_cache(root, &dir);
     reply(
         id,
         json!({
@@ -183,9 +256,12 @@ fn run_job(id: &Value, params: &Value, songs: &Path, cancelled: &AtomicU64) {
     );
 }
 
-fn write_song(dir: &Path, bpm: &str) {
+/// Without `bpm` the MIDI stays as it was.
+fn write_song(dir: &Path, bpm: Option<&str>) {
     std::fs::create_dir_all(dir).expect("songs can be written");
-    std::fs::write(dir.join(TEMPO_FILE), bpm).expect("songs can be written");
+    if let Some(bpm) = bpm {
+        std::fs::write(dir.join(TEMPO_FILE), bpm).expect("songs can be written");
+    }
     for (kind, pitch) in TRACKS {
         let path = dir.join(format!("{kind}.wav"));
         std::fs::write(path, tone(pitch, 20)).expect("songs can be written");

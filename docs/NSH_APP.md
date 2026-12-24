@@ -21,9 +21,9 @@ All screens have the same form:
 | `FirstRun` | until a folder is chosen | `view` | `Language`, `Chosen` |
 | `Setup` | until the engine is ready | `unfinished stop_installer view` | `TierChosen`, `Ready` (last), `ChangeFolder` |
 | `Pages` (`shell/pages.rs`) | as long as the engine | `switch title caption action view unfinished` | those of the next ones |
-| ├ `JobHandle` | as long as the engine | `unfinished mode set_mode set_sound set_default_output_dir on_progress on_engine_exited` | `OptionsChanged`, `ComputeChanged`, `Ended` |
-| ├ `Songs` | as long as the engine | `open close show_player load_songs list_page` | `Open`, `Gone`, `Deleted` |
-| ├ `Create` | as long as the engine | `accept_files` | – |
+| ├ `JobHandle` | as long as the engine | `unfinished set_sound set_default_output_dir on_progress on_engine_exited` | `OptionsChanged`, `ComputeChanged`, `Ended` |
+| ├ `Songs` | as long as the engine | `list_page song_page open_name start_redo show_player load_songs` | `Show`, `Redo`, `Deleted` |
+| ├ `Create` | as long as the engine | `sidebar redo_form redo_params start accept_files` | – |
 | ├ `Models` | from first opening, as long as the engine | `show hide count_text unfinished view` | – |
 | └ `SettingsScreen` | as long as the engine | `scan_cache_size unfinished view` | see `SettingsEvent` |
 
@@ -40,14 +40,18 @@ Pages:
 - `Material` (`window.rs`) says what is behind the window. Windows before 11 22H2 has nothing there,
   so `ui::content_layer`, `sidebar_layer` and `card_fill` are solid. See it on a newer Windows with
   `VOPRE_PREVIEW_BUILD=22000` (debug builds).
-- An open song still goes through the source `SourceKind::Song` of the form: `Songs::open` remembers
-  what was picked there and `close` puts it back, or `restore_form` once a job or deletion ended.
-- The player exists only while a page shows it (`Page::has_player`), so leaving one stops it.
+- The open song is `JobModel::open_song`, a name **and** a folder: two songs can share a name. It
+  stays open when its page is left, and has nothing to do with the Create form. `Page::Song` shows it,
+  or the job, deletion or cleanup that has its files (`open_use`).
+- `Page::Redo(mode)` makes things from the open song again: `Separate` its MIDI and lyrics, `Mmo` a
+  backing track. It shows the cards of `create` (`create/redo.rs`), which take a `StartPage` to
+  know whose tempo and lyrics they edit: those typed on Redo are in the model's `RedoForm`.
+- The player exists only while a page shows it (`Page::player_on`), so leaving one stops it.
 
 Between screens:
 
 - **`job`, `create`, `songs`**: `job` has the engine, the model and the run, and knows neither of the
-  others. `Create` (the form) and `Songs` (the list, the picked song, the player) each hold a copy of
+  others. `Create` (the form) and `Songs` (the list, the open song, the player) each hold a copy of
   the `JobHandle` and don't import each other; `Pages` puts them together. `Songs` hears of the
   run through `JobHandle::follow`, in the same update as the views: with an effect, the result page
   would be built before its player. Never call `on_run_changed` while `model` is borrowed.
@@ -56,10 +60,14 @@ Between screens:
   the player's signals: take its view away first (set the signal holding it to `None`), then close.
 - **Create → ModelPicker**: made inside the content of a `ui::dialog` that the form owns; the
   example is in `models/picker.rs`. It reports `Chosen` or `Cancelled` and the form closes the dialog.
-- **The Song page and the right column of the Create pages** show the run or a song processed earlier, as `JobModel::saved_in_view`
-  says. Call `on_run_changed` after a transition of the model: the player follows the song in view.
-  Start and the tempo buttons (`songs/tempo_redo.rs`) both go through `run_with_models`, which
-  downloads missing models first.
+- **Starting a job**: only `JobHandle::start`, which downloads missing models first. A job on the open
+  song goes through `Songs::start_redo`: it closes the player, starts in the next update and shows the
+  Song page. A Create job that turns out to be about the open song closes the player when
+  `job.progress` names the song.
+- **After a job or a deletion** `Songs` reads the list and the open song again. Call `on_run_changed`
+  after a transition of the model: the player follows what the page plays.
+- **Cleaning the cache** is between `JobHandle::begin_cleaning` and `finish_cleaning`. `Clear` takes the
+  files of every song; `Trim` leaves the open one, whose name goes to `storage::auto_clean`.
 - **`Activity`** (`Copy`): `JobHandle` sets `job_busy`, the library sets `library_busy`. Whoever
   installs or deletes a model calls `models_changed()`; the others follow `models_revision()`.
 - **Engine**: an `Arc<Engine>` in the props. Await its requests in a `work::spawn_in` task; run what
@@ -215,6 +223,9 @@ Bind in `view()`, so that the key lives as long as the view: `on_key("escape", m
 cargo run -p vopre-app --locked -- --demo --data-dir <new folder>      # with a pretend engine
 cargo run -p vopre-app --locked -- --gallery --data-dir <new folder>   # every control
 ```
+
+The demo has two songs of one name, one whose cache is gone, one without MIDI and one with nothing to
+play. A job at 66 BPM fails.
 
 Both are only in debug builds. Without `--data-dir` the app uses the real data folder. Setup with
 invented steps: set `VOPRE_PREVIEW_SETUP` (see `setup/preview.rs`).

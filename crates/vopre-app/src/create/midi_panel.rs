@@ -3,6 +3,7 @@
 
 use nsh_base::theme;
 use nsh_core::prelude::*;
+use vopre_core::job::StartPage;
 use vopre_core::settings::{DereverbLevel, MAX_BPM, MAX_HARMONY_VOICES, MAX_QUANTIZE};
 use vopre_protocol::{QuantizeGrid, QuantizeMode};
 
@@ -215,7 +216,7 @@ impl Create {
             )
     }
 
-    pub(super) fn bpm_card(self) -> View {
+    pub(super) fn bpm_card(self, page: StartPage) -> View {
         card().child(
             row()
                 .child(with_hint(label(|| t!("job.bpm.label")), || {
@@ -223,14 +224,10 @@ impl Create {
                 }))
                 .child(number_input(
                     || t!("job.bpm.label"),
-                    self.bpm,
+                    move || self.bpm(page),
                     (0.0, MAX_BPM, 1.0),
                     self.job.busy,
-                    move |bpm| {
-                        self.bpm.set(bpm);
-                        self.job
-                            .update_options(|o| o.bpm = bpm.unwrap_or(0.0).clamp(0.0, MAX_BPM));
-                    },
+                    move |bpm| self.set_bpm(page, bpm),
                 ))
                 .child(secondary(|| t!("job.bpm.hint")).flex_1()),
         )

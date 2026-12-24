@@ -2,6 +2,7 @@
 
 use nsh_core::prelude::*;
 use vopre_core::cache_prune::{CACHE_LIMIT_CHOICES_MB, limit_label};
+use vopre_core::job::Cleaning;
 use vopre_core::{storage, units};
 
 use super::parts::{name_with_hint, name_with_state, path_box, setting};
@@ -120,7 +121,8 @@ impl SettingsScreen {
                 .danger_outline()
                 .loading(self.clearing_cache)
                 .disabled(move || {
-                    self.activity.is_job_busy() || self.cache_bytes.get().unwrap_or(0) == 0
+                    // Off while a song is being deleted, too.
+                    self.job.source_locked.get() || self.cache_bytes.get().unwrap_or(0) == 0
                 })
                 .on_press(move || self.confirm_clear_cache()),
         )
@@ -178,19 +180,24 @@ impl SettingsScreen {
 
     /// Trim the song cache to the size limit, then measure it.
     pub(super) fn auto_clean_cache(self, limit_mb: u32) {
-        if self.begin_clearing() {
+        if self.begin_clearing(Cleaning::Trim) {
             self.run_auto_clean(limit_mb, false);
         }
     }
 
-    /// `clearing_cache` is set already.
+    /// After [`Self::begin_clearing`], in the same step.
     pub(super) fn run_auto_clean(self, limit_mb: u32, clear_tmp: bool) {
         let data = self.engine.with(|engine| engine.data().clone());
+        // The model counts on this song's files being left alone.
+        let keep = self
+            .job
+            .model
+            .with(|model| model.open_song().map(|song| song.name.clone()));
         work::run(
             self.scope,
-            move || storage::auto_clean(&data, limit_mb, clear_tmp, None),
+            move || storage::auto_clean(&data, limit_mb, clear_tmp, keep.as_deref()),
             move |(removed, remaining)| {
-                self.clearing_cache.set(false);
+                self.end_clearing();
                 self.cache_bytes.set(Some(remaining));
                 if removed > 0 {
                     log::info!("auto-cleaned {removed} cached song(s)");
@@ -216,7 +223,8 @@ impl SettingsScreen {
     }
 
     fn clear_cache(self) {
-        if !self.begin_clearing() {
+        // The player of a song closed when its page was left, and none opens until the end.
+        if !self.begin_clearing(Cleaning::Clear) {
             return;
         }
         let data = self.engine.with(|engine| engine.data().clone());
@@ -224,20 +232,25 @@ impl SettingsScreen {
             self.scope,
             move || storage::clear_cache(&data),
             move |remaining| {
-                self.clearing_cache.set(false);
+                self.end_clearing();
                 self.cache_bytes.set(Some(remaining));
                 self.emit(SettingsEvent::CacheCleared);
             },
         );
     }
 
-    /// `false` while the cache is being cleaned or a job uses it.
-    fn begin_clearing(self) -> bool {
-        if untracked(|| self.clearing_cache.get() || self.activity.is_job_busy()) {
+    /// `false` while the cache is being cleaned, a job uses it or a song is being deleted.
+    pub(super) fn begin_clearing(self, how: Cleaning) -> bool {
+        if !self.job.begin_cleaning(how) {
             return false;
         }
         self.replace_cache_scan(None);
         self.clearing_cache.set(true);
         true
+    }
+
+    fn end_clearing(self) {
+        self.clearing_cache.set(false);
+        self.job.finish_cleaning();
     }
 }

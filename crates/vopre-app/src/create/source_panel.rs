@@ -1,5 +1,5 @@
-//! Where the song comes from (a file, a YouTube link or a processed song) and the optional
-//! official instrumental; both tabs share it.
+//! Where a new song comes from (a file or a YouTube link) and the optional official instrumental;
+//! both Create pages share it.
 
 use std::path::{Path, PathBuf};
 
@@ -7,6 +7,7 @@ use nsh_base::theme;
 use nsh_core::element::clipboard_text;
 use nsh_core::prelude::*;
 use vopre_core::job::{JobModel, SourceKind};
+use vopre_protocol::JobMode;
 
 use super::{Create, texts};
 use crate::services::work;
@@ -21,21 +22,20 @@ const CHOOSE_BUTTON: f32 = 7.5;
 const INST_ROW: f32 = 1.5;
 const KEEP_VIDEO_ROW: f32 = 1.25;
 /// The tallest source body (YouTube: the link, the instrumental, "keep the video", and two gaps).
-/// The others reserve it too, so switching the source doesn't move what's below.
+/// A file reserves it too, so switching the source doesn't move what's below.
 const SOURCE_BODY: f32 = 2.0 + 0.5 + INST_ROW + 0.5 + KEEP_VIDEO_ROW;
 
 impl Create {
-    pub(super) fn source_panel(self, song_list: impl Fn() -> View + 'static) -> View {
+    /// Enter in the link's box starts a job of `mode`.
+    pub(super) fn source_panel(self, mode: JobMode) -> View {
         let kind = computed(move || self.job.read(JobModel::source_kind));
         let hint = || {
             format!(
-                "{}: {}\n{}: {}\n{}: {}",
+                "{}: {}\n{}: {}",
                 t!("job.source.file"),
                 t!("job.source.file_hint"),
                 t!("job.source.url"),
                 t!("job.source.url_hint"),
-                t!("job.source.song"),
-                t!("job.source.song_hint"),
             )
         };
         col()
@@ -43,28 +43,24 @@ impl Create {
             .child(segments(
                 || t!("job.source.title"),
                 kind,
-                SourceKind::ALL.map(|kind| {
-                    Choice::new(kind, move || match kind {
-                        SourceKind::File => t!("job.source.file"),
-                        SourceKind::Url => t!("job.source.url"),
-                        SourceKind::Song => t!("job.source.song"),
-                    })
-                }),
+                [
+                    Choice::new(SourceKind::File, || t!("job.source.file")),
+                    Choice::new(SourceKind::Url, || t!("job.source.url")),
+                ],
                 self.job.source_locked,
                 move |kind| {
-                    let pick_kind = self.pick_kind.get();
-                    pick_kind(kind);
+                    self.job.change(|model| model.choose_source(kind));
                     self.source_error.set(None);
                 },
             ))
             .child(
-                view()
-                    .min_h(rem(SOURCE_BODY))
-                    .child(dynamic(move || match kind.get() {
-                        SourceKind::File => self.file_source(),
-                        SourceKind::Url => self.url_source(),
-                        SourceKind::Song => song_list(),
-                    })),
+                view().min_h(rem(SOURCE_BODY)).child(
+                    when(
+                        move || kind.get() == SourceKind::File,
+                        move || self.file_source(),
+                    )
+                    .otherwise(move || self.url_source(mode)),
+                ),
             )
             .child(when(
                 move || self.source_error.with(Option::is_some),
@@ -118,12 +114,12 @@ impl Create {
             .child(self.inst_row())
     }
 
-    fn url_source(self) -> View {
+    fn url_source(self, mode: JobMode) -> View {
         col()
             .child(
                 self.link_box(|| t!("job.source.url"), self.url, self.url_box)
                     .placeholder("https://www.youtube.com/watch?v=…")
-                    .on_submit(move |_: &str| self.start()),
+                    .on_submit(move |_: &str| self.start(mode)),
             )
             .child(self.inst_row())
             // Only a YouTube source has a video to keep.
@@ -202,7 +198,10 @@ impl Create {
             .xsmall()
             .disabled(self.job.source_locked)
             .on_press(move || {
-                self.job.change(|model| file(model).take().is_some());
+                self.job.change(|model| {
+                    model.form_changed();
+                    file(model).take().is_some()
+                });
                 self.source_error.set(None);
                 // The button goes and would take the focus with it.
                 self.focus();
@@ -214,6 +213,7 @@ impl Create {
     fn link_box(self, name: fn() -> String, value: Signal<String>, field: ElementRef) -> Input {
         text_input(name, value, move |link| {
             value.set(link.to_owned());
+            self.typed();
             self.source_error.set(None);
         })
         .element_ref(&field)
@@ -229,6 +229,7 @@ impl Create {
                     return;
                 }
                 value.set(link);
+                self.typed();
                 field.focus();
                 self.source_error.set(None);
             });

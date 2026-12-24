@@ -3,7 +3,9 @@
 use std::path::PathBuf;
 
 use nsh_core::prelude::*;
-use vopre_core::job::{JobForm, JobModel, SourceError, StartBlocker};
+use vopre_core::job::{JobForm, JobModel, SourceError, StartBlocker, StartPage};
+use vopre_core::settings::MAX_BPM;
+use vopre_protocol::{JobMode, JobRunParams};
 
 use super::Create;
 use crate::services::{files, work};
@@ -13,48 +15,117 @@ impl Create {
     // -- start --------------------------------------------------------------------------
 
     /// What the user typed, for the logic in `vopre_core::job`. Tracked.
-    pub fn form(self) -> JobForm {
+    pub(super) fn form(self) -> JobForm {
         JobForm {
             url: self.url.get(),
             inst_url: self.inst_url.get(),
             lyrics: self.lyrics.get(),
-            song: self.picked_song.get(),
+            ..JobForm::default()
         }
     }
 
-    /// Why Start can't be pressed right now. Tracked.
-    pub(super) fn start_blocker(self) -> Option<StartBlocker> {
-        let library_busy = self.job.activity.is_library_busy();
-        let engine = self.job.engine();
-        self.job
-            .read(|model| model.start_blocker(&engine.catalog, library_busy))
+    /// Something was typed that counts for the next job.
+    pub(super) fn typed(self) {
+        self.job.model.with(JobModel::form_changed);
     }
 
-    pub fn start(self) {
+    /// Why Start on `page` can't be pressed right now. Tracked.
+    pub(super) fn start_blocker(self, page: StartPage) -> Option<StartBlocker> {
+        let library_busy = self.job.activity.is_library_busy();
+        let engine = self.job.engine();
+        // A redo also depends on the open song.
+        self.job
+            .read_all(|model| model.page_blocker(page, &engine.catalog, library_busy))
+    }
+
+    /// The parameters of the job of `page`, or what is wrong with its source. `None` while it
+    /// can't start.
+    fn params(self, page: StartPage) -> Option<Result<JobRunParams, SourceError>> {
         untracked(|| {
-            let blocked = self
-                .job
-                .model
-                .with(|model| model.is_busy() || model.is_deleting());
-            if blocked || self.start_blocker().is_some() {
-                return;
+            if self.start_blocker(page).is_some() {
+                return None;
             }
             let (engine, form) = (self.job.engine(), self.form());
             let params = self
                 .job
                 .model
-                .with(|model| model.checked_params(&engine.catalog, &form));
-            let params = match params {
-                Ok(params) => params,
-                Err(err) => {
-                    self.source_error.set(Some(err));
-                    return;
-                }
-            };
-            self.job.run_with_models(params);
-            // The button is off now and would take the focus with it.
-            self.focus();
-        });
+                .with(|model| model.page_params(page, &engine.catalog, &form));
+            Some(params)
+        })
+    }
+
+    /// Start a new song.
+    pub fn start(self, mode: JobMode) {
+        match self.params(StartPage::Create(mode)) {
+            None => {}
+            Some(Err(err)) => self.source_error.set(Some(err)),
+            Some(Ok(params)) => {
+                self.job.start(params);
+                // The button is off now and would take the focus with it.
+                self.focus();
+            }
+        }
+    }
+
+    /// The job that Start on the Redo page makes of the open song. `None` while it can't start.
+    pub fn redo_params(self, mode: JobMode) -> Option<JobRunParams> {
+        self.params(StartPage::Redo(mode))?.ok()
+    }
+
+    // -- the tempo and the lyrics -------------------------------------------------------
+
+    // The options are the same on all pages, but for these two: on the Redo pages they belong to
+    // the open song.
+
+    /// `None` while the box is empty, which counts as 0: automatic. Tracked.
+    pub(super) fn bpm(self, page: StartPage) -> Option<f64> {
+        match page {
+            StartPage::Create(_) => self.bpm.get(),
+            StartPage::Redo(_) => {
+                let bpm = self
+                    .job
+                    .read(|model| model.redo_form().map(|redo| redo.bpm));
+                bpm.filter(|bpm| *bpm > 0.0)
+            }
+        }
+    }
+
+    pub(super) fn set_bpm(self, page: StartPage, typed: Option<f64>) {
+        let bpm = typed.unwrap_or(0.0).clamp(0.0, MAX_BPM);
+        match page {
+            StartPage::Create(_) => {
+                self.bpm.set(typed);
+                self.job.update_options(|o| o.bpm = bpm);
+            }
+            StartPage::Redo(_) => {
+                self.job
+                    .change(|model| model.edit_redo(|redo| redo.bpm = bpm));
+            }
+        }
+    }
+
+    /// Tracked.
+    pub(super) fn lyrics(self, page: StartPage) -> String {
+        match page {
+            StartPage::Create(_) => self.lyrics.get(),
+            StartPage::Redo(_) => {
+                let lyrics = |model: &JobModel| Some(model.redo_form()?.lyrics.clone());
+                self.job.read(lyrics).unwrap_or_default()
+            }
+        }
+    }
+
+    pub(super) fn set_lyrics(self, page: StartPage, text: &str) {
+        match page {
+            StartPage::Create(_) => {
+                self.lyrics.set(text.to_owned());
+                self.typed();
+            }
+            StartPage::Redo(_) => {
+                self.job
+                    .change(|model| model.edit_redo(|redo| redo.lyrics = text.to_owned()));
+            }
+        }
     }
 
     // -- source -------------------------------------------------------------------------
@@ -96,6 +167,7 @@ impl Create {
     pub(super) fn set_output_dir_once(self, dir: Option<PathBuf>) {
         self.job.change(|model| {
             model.output_dir_override = dir;
+            model.form_changed();
             true
         });
     }

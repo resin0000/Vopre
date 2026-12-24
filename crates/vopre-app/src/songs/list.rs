@@ -1,30 +1,34 @@
-//! The list of processed songs, the choice of one, and reading the picked one.
+//! The Songs page: reading the list, and its rows.
 
 use nsh_base::theme;
 use nsh_core::prelude::*;
-use vopre_core::job::{InfoRequest, JobModel, SourceKind};
-use vopre_protocol::{Empty, SongsInfo, SongsList};
+use vopre_core::job::OpenSong;
+use vopre_protocol::{Empty, Song, SongsList};
 
-use super::{Songs, SongsEvent};
+use super::Songs;
 use crate::services::work;
 use crate::t;
 use crate::ui::{
-    Icon, danger_color, icon_button, label, muted, rem, row, select, spinner, with_placeholder,
+    Button, Icon, Tone, alert, card_fill, card_line, card_radius, col, control_radius, divider,
+    focus_ring, icon, icon_button, label, rem, row, scroll_from, secondary, secondary_color,
+    spinner, subtle_color,
 };
 
 /// How far reading the list got.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum List {
     Loading,
-    /// The songs are in `song_names`.
+    /// The songs are in `Songs::songs`.
     Loaded,
     Failed(String),
 }
 
 impl Songs {
+    // -- reading ------------------------------------------------------------------------
+
     /// Read the list again (also when the cache was cleared).
     pub fn load_songs(self) {
-        self.songs.set(List::Loading);
+        self.list.set(List::Loading);
         self.request_songs();
     }
 
@@ -45,127 +49,141 @@ impl Songs {
             };
             match result {
                 Ok(list) => {
-                    // The list is for redoing songs; those without cached stems can't be.
-                    let songs = list.songs.into_iter().filter(|song| song.can_redo);
-                    let names: Vec<String> = songs.map(|song| song.name).collect();
-                    let open = self.is_open.get();
-                    if open
-                        && !self
-                            .song
-                            .with_untracked(|song| song.iter().any(|s| names.contains(s)))
-                    {
-                        self.send(SongsEvent::Gone);
-                    }
-                    let kept = self
-                        .song
-                        .get_untracked()
-                        .filter(|picked| names.contains(picked));
-                    self.song.set(kept.or_else(|| names.first().cloned()));
-                    self.song_names.set(names);
-                    self.songs.set(List::Loaded);
-                    self.load_saved(JobModel::songs_read);
+                    self.songs.set(list.songs);
+                    self.list.set(List::Loaded);
                 }
-                Err(err) => self.songs.set(List::Failed(err.to_string())),
+                Err(err) => self.list.set(List::Failed(err.to_string())),
             }
         });
         // Only the newest answer counts.
-        if let Some(old) = self.songs_task.replace(Some(task)) {
+        if let Some(old) = self.list_task.replace(Some(task)) {
             old.cancel();
         }
     }
 
-    /// Refresh, by the list: also the way back from how a job ended to the picked song.
-    pub(super) fn refresh_songs(self) {
-        self.load_songs();
-        self.load_saved(JobModel::show_saved);
+    // -- the page -----------------------------------------------------------------------
+
+    pub fn refresh_button(self) -> Button {
+        icon_button(|| Icon::RefreshCw, || t!("job.songs.refresh"))
+            .loading(move || self.list.get() == List::Loading)
+            .on_press(move || self.load_songs())
     }
 
-    /// Run a transition of `vopre_core::job::saved` with the picked song, show what it changed,
-    /// and ask the engine about the song when it says so.
-    pub(super) fn load_saved(
-        self,
-        transition: impl FnOnce(&mut JobModel, Option<&str>) -> Option<InfoRequest>,
-    ) {
-        let picked = self.song.get_untracked();
-        let mut request = None;
-        batch(|| {
-            self.job.change(|model| {
-                request = transition(model, picked.as_deref());
-                true
-            });
-            self.job.on_run_changed();
-        });
-        let Some(request) = request else {
-            return;
-        };
-        let engine = self.job.engine();
-        // Not cancelled by a newer one: the model ignores late answers.
-        work::spawn_in(self.job.scope, async move {
-            let result = match engine.sidecar.request::<SongsInfo>(&request.params) {
-                Ok(pending) => pending.wait_async().await,
-                Err(err) => Err(err),
-            };
-            if self
-                .job
-                .model
-                .with(|model| model.finish_info(request, result))
-            {
-                self.job.on_run_changed();
-            }
-        });
-    }
-
-    /// Another kind of source was chosen: show or hide the picked song.
-    pub fn set_source_kind(self, kind: SourceKind) {
-        self.load_saved(|model, picked| model.set_source_kind(kind, picked));
-    }
-
-    /// The choice of a processed song; `on_pick` runs when the user picks one.
-    pub fn song_choice(self, on_pick: impl Fn() + Copy + 'static) -> View {
-        row()
-            .min_h(rem(2.0))
-            .child(view().flex_1().min_w_0().child(dynamic(move || {
-                match self.songs.get() {
-                    List::Loading => row()
-                        .child(spinner(0.875))
-                        .child(label(|| t!("job.songs.loading")))
-                        .into_element(),
-                    List::Failed(error) => {
-                        label(move || t!("job.songs.failed", error = error.as_str()))
-                            .text_color(danger_color)
-                            .into_element()
-                    }
-                    List::Loaded if self.song_names.with(Vec::is_empty) => {
-                        label(|| t!("job.songs.empty"))
-                            .text_color(|| theme().muted_foreground)
-                            .into_element()
-                    }
-                    List::Loaded => with_placeholder(
-                        select(
-                            || t!("job.source.song"),
-                            self.song,
-                            move || {
-                                let all = self.song_names.get().into_iter();
-                                all.map(|name| (name.clone(), name)).collect()
-                            },
-                            self.job.source_locked,
-                            move |song| {
-                                self.song.set(Some(song));
-                                on_pick();
-                                self.load_saved(JobModel::show_saved);
-                            },
-                        ),
-                        move || self.song.with(Option::is_none),
-                        || muted(|| t!("job.songs.choose")),
-                    )
+    /// The list of songs, `width` rems wide at most.
+    pub fn list_page(self, width: f32) -> AnyElement {
+        let empty = computed(move || self.songs.with(Vec::is_empty));
+        // While the list is read again, the last one stays.
+        let state = move || match self.list.get() {
+            List::Loading if empty.get() => Some(
+                row()
+                    .child(spinner(0.875))
+                    .child(label(|| t!("job.songs.loading")))
                     .into_element(),
-                }
-            })))
+            ),
+            List::Loading => None,
+            List::Failed(error) => Some(
+                alert(Tone::Danger, move || {
+                    t!("job.songs.failed", error = error.as_str())
+                })
+                .into_element(),
+            ),
+            List::Loaded if empty.get() => Some(
+                label(|| t!("job.songs.empty"))
+                    .text_color(|| theme().muted_foreground)
+                    .into_element(),
+            ),
+            List::Loaded => None,
+        };
+        scroll_from(self.list_scrolled)
+            .flex_1()
+            .min_h_0()
             .child(
-                icon_button(|| Icon::RefreshCw, || t!("job.songs.refresh"))
-                    .small()
-                    .disabled(self.job.source_locked)
-                    .on_press(move || self.refresh_songs()),
+                view()
+                    .w_full()
+                    .items_center()
+                    .px(rem(1.5))
+                    .pt(rem(0.5))
+                    .pb(rem(1.5))
+                    .child(
+                        col()
+                            .w_full()
+                            .max_w(rem(width))
+                            .gap(rem(0.75))
+                            .child(dynamic(state))
+                            .child(when(move || !empty.get(), move || self.rows())),
+                    ),
             )
+            .into_element()
+    }
+
+    fn rows(self) -> View {
+        view()
+            .rounded(card_radius())
+            .border_1()
+            .border_color(card_line)
+            .bg(card_fill)
+            .child(each(
+                self.songs,
+                // Two songs can have one name.
+                |song| (song.name.clone(), song.dir.clone()),
+                move |song, at| {
+                    view()
+                        .child(when(move || at.get() > 0, || divider().mx(rem(1.0))))
+                        .child(self.song_row(song))
+                },
+            ))
+    }
+
+    fn song_row(self, song: ReadSignal<Song>) -> impl IntoElement {
+        let name = move || song.with(|song| song.name.clone());
+        let place = computed(move || song.with(|song| self.place(song)));
+        nsh_base::button()
+            .on_press(move || self.open(OpenSong::from(&song.get_untracked())))
+            .accessibility_label(move || {
+                let name = name();
+                Some(match place.get() {
+                    Some(place) => format!("{name}, {place}").into(),
+                    None => name.into(),
+                })
+            })
+            .flex_row()
+            .items_center()
+            .gap(rem(0.875))
+            .min_h(rem(3.25))
+            .px(rem(1.0))
+            .py(rem(0.5))
+            .rounded(card_radius())
+            .hover(|s| s.bg(subtle_color))
+            .focus_visible(focus_ring)
+            .child(
+                view()
+                    .size(rem(2.25))
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .rounded(control_radius())
+                    .bg(subtle_color)
+                    .child(icon(Icon::Music, 1.125).text_color(secondary_color)),
+            )
+            .child(
+                view()
+                    .flex_1()
+                    .min_w_0()
+                    .child(label(name).number_of_lines(1_u32))
+                    .child(when(
+                        move || place.with(Option::is_some),
+                        // The end of the folder is what differs, so it isn't cut off.
+                        move || secondary(move || place.get().unwrap_or_default()),
+                    )),
+            )
+            .child(icon(Icon::ChevronRight, 0.875).text_color(secondary_color))
+    }
+
+    /// The folder `song` is in, when another in the list has its name. Tracked.
+    fn place(self, song: &Song) -> Option<String> {
+        let named = |all: &Vec<Song>| all.iter().filter(|other| other.name == song.name).count();
+        let shared = self.songs.with(named) > 1;
+        let parent = song.dir.parent().filter(|_| shared)?;
+        Some(parent.display().to_string())
     }
 }

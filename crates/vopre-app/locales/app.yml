@@ -144,12 +144,6 @@ nav:
     zh-CN: "返回"
     ja: "戻る"
     ko: "뒤로"
-  songs_locked:
-    en: "Songs can't be opened while a song is being processed or deleted."
-    zh-TW: "處理或刪除歌曲時，無法開啟歌曲。"
-    zh-CN: "处理或删除歌曲时，无法打开歌曲。"
-    ja: "曲の処理中や削除中は、曲を開けません。"
-    ko: "곡을 처리하거나 삭제하는 동안에는 곡을 열 수 없습니다."
 
 common:
   cancel:
@@ -960,12 +954,6 @@ job:
       zh-CN: "YouTube 链接"
       ja: "YouTube のリンク"
       ko: "YouTube 링크"
-    song:
-      en: "Processed song"
-      zh-TW: "已處理的歌曲"
-      zh-CN: "已处理的歌曲"
-      ja: "処理済みの曲"
-      ko: "처리된 곡"
     no_file:
       en: "No file chosen"
       zh-TW: "尚未選擇音檔"
@@ -1062,12 +1050,6 @@ job:
       zh-CN: "将先下载音频再进行处理"
       ja: "音声をダウンロードしてから処理します"
       ko: "오디오를 다운로드한 뒤 처리합니다"
-    song_hint:
-      en: "Keeps the stems and redoes only the MIDI"
-      zh-TW: "沿用既有分軌，僅重新產生 MIDI"
-      zh-CN: "复用已有分轨，仅重新生成 MIDI"
-      ja: "分離はそのまま、MIDI だけ作り直します"
-      ko: "기존 스템을 유지하고 MIDI만 다시 생성합니다"
     unsupported:
       en: "Only WAV, FLAC and MP3 files are supported."
       zh-TW: "僅支援 WAV、FLAC 與 MP3 檔案。"
@@ -1123,12 +1105,6 @@ job:
       zh-CN: "暂无已处理的歌曲"
       ja: "処理済みの曲はまだありません"
       ko: "아직 처리된 곡이 없습니다"
-    choose:
-      en: "Choose a song"
-      zh-TW: "選擇曲目"
-      zh-CN: "选择曲目"
-      ja: "曲を選択"
-      ko: "곡 선택"
     refresh:
       en: "Refresh"
       zh-TW: "重新整理"
@@ -1581,6 +1557,55 @@ job:
     zh-CN: "正在下载或删除模型，完成后才能开始处理。"
     ja: "モデルをダウンロード・削除しています。終わると開始できます。"
     ko: "모델을 다운로드하거나 삭제하는 중입니다. 완료 후 시작할 수 있습니다."
+  blocked:
+    engine_stopped:
+      en: "The engine has stopped. Restart it to go on."
+      zh-TW: "引擎已停止，請重新啟動後再繼續。"
+      zh-CN: "引擎已停止，请重新启动后再继续。"
+      ja: "エンジンが停止しています。再起動すると続けられます。"
+      ko: "엔진이 중지되었습니다. 계속하려면 다시 시작하세요."
+    job_running:
+      en: "A song is being processed."
+      zh-TW: "正在處理歌曲。"
+      zh-CN: "正在处理歌曲。"
+      ja: "曲を処理しています。"
+      ko: "곡을 처리하는 중입니다."
+    deleting:
+      en: "A song is being deleted."
+      zh-TW: "正在刪除歌曲。"
+      zh-CN: "正在删除歌曲。"
+      ja: "曲を削除しています。"
+      ko: "곡을 삭제하는 중입니다."
+    cleaning:
+      en: "The cache is being cleaned up."
+      zh-TW: "正在清理快取。"
+      zh-CN: "正在清理缓存。"
+      ja: "キャッシュを整理しています。"
+      ko: "캐시를 정리하는 중입니다."
+    song_not_read:
+      en: "The song isn't loaded."
+      zh-TW: "尚未載入這首歌。"
+      zh-CN: "尚未加载这首歌。"
+      ja: "曲が読み込まれていません。"
+      ko: "곡을 불러오지 않았습니다."
+    stems_gone:
+      en: "The separated stems were cleaned up. Separate the song again to change it."
+      zh-TW: "分離好的音軌已被清理。要修改這首歌，請重新分離。"
+      zh-CN: "分离好的音轨已被清理。要修改这首歌，请重新分离。"
+      ja: "分離したステムは整理されました。変更するには、もう一度曲を分離してください。"
+      ko: "분리된 스템이 정리되었습니다. 변경하려면 곡을 다시 분리하세요."
+    midi_off:
+      en: "Turn on vocals to MIDI. Without it, the MIDI this song has no longer fits its stems."
+      zh-TW: "請開啟人聲轉 MIDI，否則這首歌現有的 MIDI 會和分軌對不齊。"
+      zh-CN: "请开启人声转 MIDI，否则这首歌现有的 MIDI 会和分轨对不齐。"
+      ja: "ボーカルの MIDI 変換をオンにしてください。オフのままだと、この曲の MIDI がステムとずれます。"
+      ko: "보컬 MIDI 변환을 켜세요. 끄면 이 곡의 기존 MIDI가 스템과 어긋납니다."
+    nothing_to_redo:
+      en: "Turn on MIDI or lyrics first."
+      zh-TW: "請先開啟 MIDI 或歌詞。"
+      zh-CN: "请先开启 MIDI 或歌词。"
+      ja: "先に MIDI か歌詞をオンにしてください。"
+      ko: "먼저 MIDI나 가사를 켜세요."
   midi:
     title:
       en: "Vocal MIDI"
@@ -2125,12 +2150,6 @@ job:
     zh-CN: "开始处理"
     ja: "処理を開始"
     ko: "시작"
-  start_redo:
-    en: "Redo MIDI"
-    zh-TW: "只重做 MIDI"
-    zh-CN: "仅重做 MIDI"
-    ja: "MIDI だけ作り直す"
-    ko: "MIDI 다시 만들기"
   start_shortcut:
     en: "to start"
     zh-TW: "開始"
@@ -2379,11 +2398,11 @@ job:
       ja: "最初の小節の前の無音の長さが変わることがあります。その場合、すでにプロジェクトに配置したステムの位置がずれます。"
       ko: "첫 마디 앞의 무음 길이가 달라질 수 있습니다. 그러면 이미 프로젝트에 넣은 스템의 위치가 어긋납니다."
     settings:
-      en: "The settings and lyrics on the Separate stems page are used. Files you haven't ticked there stay at the old tempo."
-      zh-TW: "會使用「分離音軌」頁面的設定與歌詞；那裡沒有勾選的檔案會維持原本的速度。"
-      zh-CN: "会使用“分离音轨”页面的设置与歌词；那里没有勾选的文件会保持原来的速度。"
-      ja: "「トラック分離」ページの設定と歌詞を使います。そこで選んでいないファイルは、元のテンポのまま残ります。"
-      ko: "트랙 분리 페이지의 설정과 가사를 사용합니다. 거기에서 선택하지 않은 파일은 이전 템포 그대로 남습니다."
+      en: "The other settings are those on the Separate stems page. Project files you haven't ticked there stay at the old tempo. Lyrics are made again only if they are on and you typed them on this song's “Redo MIDI and lyrics” page."
+      zh-TW: "其他設定與「分離音軌」頁面相同；那裡沒有勾選的專案檔會維持原本的速度。只有開啟歌詞，並在這首歌的「重做 MIDI 與歌詞」頁面輸入歌詞時，才會重做歌詞。"
+      zh-CN: "其他设置与“分离音轨”页面相同；那里没有勾选的工程文件会保持原来的速度。只有开启歌词，并在这首歌的“重做 MIDI 与歌词”页面输入歌词时，才会重做歌词。"
+      ja: "ほかの設定は「トラック分離」ページのものを使います。そこで選んでいないプロジェクトファイルは、元のテンポのまま残ります。歌詞は、オンになっていて、この曲の「MIDI と歌詞を作り直す」ページに入力した場合だけ作り直します。"
+      ko: "다른 설정은 ‘트랙 분리’ 페이지의 것을 사용합니다. 거기에서 선택하지 않은 프로젝트 파일은 이전 템포 그대로 남습니다. 가사는 켜져 있고 이 곡의 ‘MIDI와 가사 다시 만들기’ 페이지에 입력한 경우에만 다시 만듭니다."
     video:
       en: "The video may be downloaded and made again. If that fails, it is removed."
       zh-TW: "影片可能會重新下載並製作；如果失敗，影片會被移除。"
@@ -2469,6 +2488,51 @@ job:
       zh-CN: "无法删除这首歌。%{error}"
       ja: "曲を削除できませんでした。%{error}"
       ko: "곡을 삭제하지 못했습니다. %{error}"
+
+songs:
+  change:
+    en: "Change this song"
+    zh-TW: "修改這首歌"
+    zh-CN: "修改这首歌"
+    ja: "この曲を変更"
+    ko: "이 곡 변경"
+  redo_midi:
+    en: "Redo MIDI and lyrics"
+    zh-TW: "重做 MIDI 與歌詞"
+    zh-CN: "重做 MIDI 与歌词"
+    ja: "MIDI と歌詞を作り直す"
+    ko: "MIDI와 가사 다시 만들기"
+  make_mmo:
+    en: "Make a backing track"
+    zh-TW: "製作伴奏音檔"
+    zh-CN: "制作伴奏音频"
+    ja: "伴奏トラックを作る"
+    ko: "반주 트랙 만들기"
+  start_redo:
+    en: "Redo"
+    zh-TW: "重做"
+    zh-CN: "重做"
+    ja: "作り直す"
+    ko: "다시 만들기"
+  start_mmo:
+    en: "Make track"
+    zh-TW: "製作"
+    zh-CN: "制作"
+    ja: "作成"
+    ko: "만들기"
+  open_result:
+    en: "Open song"
+    zh-TW: "開啟歌曲"
+    zh-CN: "打开歌曲"
+    ja: "曲を開く"
+    ko: "곡 열기"
+  deleting:
+    en: "Deleting the song…"
+    zh-TW: "正在刪除歌曲…"
+    zh-CN: "正在删除歌曲…"
+    ja: "曲を削除しています…"
+    ko: "곡 삭제 중…"
+
 player:
   title:
     en: "Preview"

@@ -1,14 +1,12 @@
 //! The two columns of a Create page as they always were, until the bottom bar and the new form
-//! replace them and this file goes: the form on the left, the run or a song processed earlier on
-//! the right.
+//! replace them and this file goes: the form on the left, the run on the right.
 
 use nsh_base::theme;
 use nsh_core::prelude::*;
-use vopre_core::job::Saved;
 use vopre_protocol::JobMode;
 
-use super::page::Page;
 use super::pages::Pages;
+use crate::job::Phase;
 use crate::t;
 use crate::ui::{
     Icon, Tone, body_text, card, icon, muted, rem, row, scroll_from, small_title, tag,
@@ -16,31 +14,27 @@ use crate::ui::{
 
 impl Pages {
     /// Both pages show the job, whichever of them started it.
-    pub(super) fn two_columns(self, page: Page) -> AnyElement {
-        let [form, side] = self.scrolled[usize::from(page == Page::Mmo)];
-        let song_list = move || {
-            self.songs
-                .song_choice(move || self.create.clear_source_error())
-        };
+    pub(super) fn two_columns(self, mode: JobMode) -> AnyElement {
+        let [form, side] = self.scrolled[usize::from(mode == JobMode::Mmo)];
         view()
             .flex_1()
             .min_h_0()
             .flex_row()
-            .child(self.create.sidebar(song_list, form))
-            .child(self.right_side(side))
+            .child(self.create.sidebar(mode, form))
+            .child(self.right_side(mode, side))
             .child(self.create.picker_dialog())
             .child(self.create.preset_name_dialog())
             .into_element()
     }
 
-    fn right_side(self, scrolled: Stored<Points>) -> View {
-        let saved = self.saved();
-        let form = self.form_reader();
-        let content = dynamic(move || match saved.get() {
-            Saved::None => self
-                .run(self.job.phase.get(), &form, true)
-                .unwrap_or_else(|| self.idle()),
-            saved => self.songs.saved_song(saved, form.clone(), true),
+    fn right_side(self, mode: JobMode, scrolled: Stored<Points>) -> View {
+        let content = dynamic(move || match self.job.phase.get() {
+            Phase::Idle => self.idle(mode),
+            Phase::Downloading => self.job.downloading(true),
+            Phase::Running => self.job.running(true),
+            Phase::Done => self.songs.done(),
+            Phase::Cancelled => self.job.cancelled(),
+            Phase::Failed => self.job.failed(),
         });
         view().flex_1().min_w_0().child(
             scroll_from(scrolled).flex_1().min_h_0().child(
@@ -57,8 +51,8 @@ impl Pages {
         )
     }
 
-    fn idle(self) -> View {
-        let mmo = computed(move || self.job.mode() == JobMode::Mmo);
+    fn idle(self, mode: JobMode) -> View {
+        let mmo = mode == JobMode::Mmo;
         view()
             .flex_grow(1.0)
             .items_center()
@@ -67,7 +61,7 @@ impl Pages {
             .child(icon(Icon::Inbox, 2.5).text_color(|| theme().muted_foreground))
             .child(
                 text(move || {
-                    if mmo.get() {
+                    if mmo {
                         t!("job.mmo.idle_title")
                     } else {
                         t!("job.idle.title")
@@ -79,7 +73,7 @@ impl Pages {
             )
             .child(
                 body_text(move || {
-                    if mmo.get() {
+                    if mmo {
                         t!("job.mmo.idle_body")
                     } else {
                         t!("job.idle.body")
@@ -93,7 +87,11 @@ impl Pages {
                     .max_w(rem(28.0))
                     .pt_2()
                     .gap_3()
-                    .child(when(mmo, flow_mmo).otherwise(move || self.flow_separate())),
+                    .child(if mmo {
+                        flow_mmo()
+                    } else {
+                        self.flow_separate()
+                    }),
             )
     }
 

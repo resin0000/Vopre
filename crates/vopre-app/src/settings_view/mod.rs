@@ -15,6 +15,7 @@ use nsh_core::prelude::*;
 use vopre_core::closing::Work;
 use vopre_core::engine::Engine;
 use vopre_core::installed::InstalledModels;
+use vopre_core::job::Cleaning;
 use vopre_core::settings::Settings;
 use vopre_core::update::UpdateState;
 use vopre_env::ReleaseUpdate;
@@ -28,7 +29,7 @@ use crate::ui::{col, rem, scroll_from};
 pub struct SettingsProps {
     pub engine: Arc<Engine>,
     pub activity: Activity,
-    /// Has the compute device.
+    /// Has the compute device, and knows when the song cache can be cleaned.
     pub job: JobHandle,
     /// The app's settings as they are now, whoever changed them. Read-only: ask for a change with
     /// an event, and the new value comes back here.
@@ -96,8 +97,7 @@ impl SettingsScreen {
             settings,
             emit: stored(Box::new(on_event)),
             cache_bytes: signal(None),
-            // The cleanup started below.
-            clearing_cache: signal(true),
+            clearing_cache: signal(false),
             cache_scan: stored(None),
             installed: Watched::new(InstalledModels::default()),
             installed_scan: stored(None),
@@ -107,7 +107,9 @@ impl SettingsScreen {
             scrolled: stored(px(0.0)),
         };
         // No job is running yet, so leftovers in tmp are from an interrupted run.
-        this.run_auto_clean(settings.with_untracked(|s| s.cache_limit_mb), true);
+        if this.begin_clearing(Cleaning::Trim) {
+            this.run_auto_clean(settings.with_untracked(|s| s.cache_limit_mb), true);
+        }
 
         let was_busy = stored(false);
         effect(move || {

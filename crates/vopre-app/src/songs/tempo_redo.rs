@@ -1,14 +1,11 @@
-//! "The tempo came out half (or double)": the buttons under a song's tempo, finished or saved, and
-//! the question before the job that redoes the song at the other one.
-
-use std::path::Path;
+//! "The tempo came out half (or double)": the buttons on the page of the open song, and the
+//! question before the job that redoes it at the other tempo.
 
 use nsh_core::prelude::*;
-use vopre_core::job::{TempoFactor, format_bpm, tempo_choices};
+use vopre_core::job::{OpenSong, StartBlocker, TempoChoice, TempoFactor, format_bpm};
 use vopre_core::units;
-use vopre_protocol::Source;
 
-use super::{FormReader, Songs};
+use super::Songs;
 use crate::t;
 use crate::ui::{Confirm, button, confirm_while, row};
 
@@ -16,91 +13,62 @@ use crate::ui::{Confirm, button, confirm_while, row};
 const VIDEO_FILE: &str = "00_Video.mp4";
 
 impl Songs {
-    /// Twice and half the tempo `bpm` of `song`, whose files are in `dir`. Nothing where MIDI is
-    /// off or there is no tempo.
-    pub(super) fn tempo_redo(
-        self,
-        song: &str,
-        dir: &Path,
-        bpm: &str,
-        form: FormReader,
-    ) -> AnyElement {
-        let choices = tempo_choices(bpm);
-        let (song, dir) = (stored(song.to_owned()), stored(dir.to_owned()));
-        let any = !choices.is_empty();
-        let offered = computed(move || any && self.offers_tempo_redo());
-        let can = computed(move || song.with(|song| self.can_redo_tempo(song)));
-        when(offered, move || {
-            let buttons = choices.clone().into_iter().map(|choice| {
-                let form = form.clone();
-                let factor = match choice.factor {
-                    TempoFactor::Double => "×2",
-                    TempoFactor::Half => "÷2",
-                };
-                button(format!("BPM {factor} → {}", format_bpm(choice.bpm)))
-                    .small()
-                    .tooltip(|| t!("job.tempo_redo.hint"))
-                    .disabled(move || !can.get())
-                    .on_press(move || {
-                        self.ask_tempo_redo(song.get(), &dir.get(), choice.bpm, &form)
-                    })
-            });
-            row().flex_wrap().children(buttons)
-        })
-        .into_element()
+    pub(super) fn tempo_redo(self, choices: Vec<TempoChoice>) -> View {
+        let off = computed(move || self.tempo_blocker().is_some());
+        let buttons = choices.into_iter().map(|choice| {
+            let factor = match choice.factor {
+                TempoFactor::Double => "×2",
+                TempoFactor::Half => "÷2",
+            };
+            button(format!("BPM {factor} → {}", format_bpm(choice.bpm)))
+                .small()
+                .tooltip(|| t!("job.tempo_redo.hint"))
+                .disabled(off)
+                .on_press(move || self.ask_tempo_redo(choice.bpm))
+        });
+        row().flex_wrap().children(buttons)
     }
 
-    /// Tracked.
-    pub(super) fn offers_tempo_redo(self) -> bool {
-        self.job.read(|model| model.offers_tempo_redo())
-    }
-
-    /// Tracked.
-    fn can_redo_tempo(self, song: &str) -> bool {
+    /// Why the open song can't be redone at another tempo now. Tracked.
+    pub(super) fn tempo_blocker(self) -> Option<StartBlocker> {
         let engine = self.job.engine();
         let library_busy = self.job.activity.is_library_busy();
-        let listed = self
-            .song_names
-            .with(|names| names.iter().any(|name| name == song));
         // Both the options and the run count.
         self.job
-            .read_all(|model| model.can_redo_tempo(&engine.catalog, library_busy, listed))
+            .read_all(|model| model.open_tempo_blocker(&engine.catalog, library_busy))
     }
 
-    fn ask_tempo_redo(self, song: String, dir: &Path, bpm: f64, form: &FormReader) {
+    fn ask_tempo_redo(self, bpm: f64) {
+        let Some(song) = self.job.model.with(|model| model.open_song().cloned()) else {
+            return;
+        };
         self.job.refresh_models();
         // Looked up here, as the question is read many times.
-        let has_video = dir.join(VIDEO_FILE).exists();
-        let name = song.clone();
-        let (asked, form) = (form.clone(), form.clone());
-        let question = move || self.tempo_question(&name, bpm, has_video, &asked);
+        let has_video = song.dir.join(VIDEO_FILE).exists();
+        let question = move || self.tempo_question(&song, bpm, has_video);
         confirm_while(self.job.scope, question, move || {
-            self.redo_at(&song, bpm, &form)
+            let engine = self.job.engine();
+            let params = self
+                .job
+                .model
+                .with(|model| model.open_tempo_params(&engine.catalog, bpm));
+            if let Some(params) = params {
+                self.start_redo(params);
+            }
         });
     }
 
-    /// `None` once the song can't be redone or is no longer in view. Tracked.
-    fn tempo_question(
-        self,
-        song: &str,
-        bpm: f64,
-        has_video: bool,
-        form: &FormReader,
-    ) -> Option<Confirm> {
-        let in_view = self
-            .job
-            .read_run(|model| model.song_in_view() == Some(song));
-        if !in_view || !self.can_redo_tempo(song) {
+    /// `None` once the song can't be redone or another is open. Tracked.
+    fn tempo_question(self, song: &OpenSong, bpm: f64, has_video: bool) -> Option<Confirm> {
+        if self.tempo_blocker().is_some() {
             return None;
         }
-        let (engine, form) = (self.job.engine(), form());
-        let source = Source::Song {
-            name: song.to_owned(),
-            dir: None,
-        };
-        let missing = self
-            .job
-            .read(|model| model.required_missing(&engine.catalog, &form, &source));
+        let engine = self.job.engine();
+        let missing = self.job.read_all(|model| {
+            model.open_song().filter(|open| *open == song)?;
+            let params = model.open_tempo_params(&engine.catalog, bpm)?;
+            Some(model.missing_for(&engine.catalog, &params))
+        })?;
         let mut body = vec![
             t!("job.tempo_redo.files"),
             t!("job.tempo_redo.lead_in"),
@@ -116,24 +84,15 @@ impl Songs {
             body.push(t!("job.tempo_redo.download", size = size));
         }
         Some(Confirm {
-            title: t!("job.tempo_redo.title", name = song, bpm = format_bpm(bpm)),
+            title: t!(
+                "job.tempo_redo.title",
+                name = song.name,
+                bpm = format_bpm(bpm)
+            ),
             body: body.join("\n\n"),
             action: t!("job.tempo_redo.action"),
             keep: None,
             danger: false,
         })
-    }
-
-    fn redo_at(self, song: &str, bpm: f64, form: &FormReader) {
-        untracked(|| {
-            let (engine, form) = (self.job.engine(), form());
-            let params = self
-                .job
-                .model
-                .with(|model| model.tempo_redo(&engine.catalog, &form, song, bpm));
-            self.job.run_with_models(params);
-            // The button is off now and would take the focus with it.
-            self.focus();
-        });
     }
 }

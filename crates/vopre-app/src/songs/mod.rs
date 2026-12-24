@@ -1,5 +1,5 @@
-//! What was made: the list of processed songs, a finished or saved song with its player, another
-//! tempo, and deleting it.
+//! What was made: the list of songs, the page of the open one with its player, another tempo,
+//! deleting it, and the result of a job on the Create pages.
 
 mod delete_song;
 mod done;
@@ -7,59 +7,52 @@ mod follow;
 mod keys;
 mod list;
 mod page;
-mod saved_song;
 mod tempo_redo;
 
-use std::rc::Rc;
 use std::time::Duration;
 
 use nsh_core::prelude::*;
-use vopre_core::job::JobForm;
-use vopre_protocol::PreviewTrack;
+use vopre_core::job::{InfoRequest, JobModel, OpenSong};
+use vopre_protocol::{JobMode, JobRunParams, PreviewTrack, Song};
 
+pub use self::follow::PlayerOn;
 use self::list::List;
-use self::page::Before;
 use crate::job::{JobHandle, RunChange};
 use crate::player::Player;
 use crate::services::work;
 
 pub enum SongsEvent {
-    /// A song's files are gone: the shell has Settings measure the cache again.
+    /// A song's files are gone: the shell has Settings measure the cache again, and leaves the
+    /// page of that song.
     Deleted,
-    /// A song was picked on the Songs page: call [`Songs::open`] and show its page.
-    Open(String),
-    /// The open song isn't in the list any more: leave its page.
-    Gone,
+    /// Show the page of the open song: one was opened, or a job on it started.
+    Show,
+    /// Show the Redo page of the open song that makes this.
+    Redo(JobMode),
 }
 
-/// Reads what the user typed, tracked: another tempo takes the lyrics from there.
-pub type FormReader = Rc<dyn Fn() -> JobForm>;
-
 /// Lives as long as the engine; its views come and go with the pages. It follows the run: the
-/// player has the song in view, and the list is read again when a job ended.
+/// player closes when a job needs its files, and the list and the open song are read again when a
+/// job ended.
 #[derive(Clone, Copy)]
 pub struct Songs {
     job: JobHandle,
     /// Takes the keyboard focus when a control that had it goes.
     root: ElementRef,
     emit: Stored<Box<dyn Fn(SongsEvent)>>,
-    /// The one picked in the list.
-    song: Signal<Option<String>>,
-    songs: Signal<List>,
+    list: Signal<List>,
     /// The last list that was read. It stays while the songs are read again or that fails.
-    song_names: Signal<Vec<String>>,
-    songs_task: Stored<Option<Spawned<()>>>,
-    /// Plays the song in view, finished or saved.
+    songs: Signal<Vec<Song>>,
+    list_task: Stored<Option<Spawned<()>>>,
     player: Signal<Option<Player>>,
     /// What `player` was opened with; empty without one.
     player_tracks: Stored<Vec<PreviewTrack>>,
-    /// The page that shows has the player on it.
-    player_shown: Stored<bool>,
-    /// The page of one song shows.
-    is_open: Stored<bool>,
-    before: Stored<Option<Before>>,
+    /// What the page that shows plays.
+    player_on: Stored<PlayerOn>,
     list_scrolled: Stored<Points>,
-    pub song_scrolled: Stored<Points>,
+    song_scrolled: Stored<Points>,
+    /// The two Redo pages of the open song.
+    pub redo_scrolled: [Stored<Points>; 2],
 }
 
 impl Songs {
@@ -69,32 +62,100 @@ impl Songs {
             job,
             root,
             emit: stored(Box::new(on_event)),
-            song: signal(None),
-            songs: signal(List::Loading),
-            song_names: signal(Vec::new()),
-            songs_task: stored(None),
+            list: signal(List::Loading),
+            songs: signal(Vec::new()),
+            list_task: stored(None),
             player: signal_with(None, SignalEquals::Never),
             player_tracks: stored(Vec::new()),
-            player_shown: stored(true),
-            is_open: stored(false),
-            before: stored(None),
+            player_on: stored(PlayerOn::Result),
             list_scrolled: stored(px(0.0)),
             song_scrolled: stored(px(0.0)),
+            redo_scrolled: [stored(px(0.0)), stored(px(0.0))],
         };
         job.follow(move |change| match change {
             RunChange::State => this.update_player(),
             RunChange::Ended => {
-                this.restore_form();
                 this.reload_songs();
+                this.reread_open();
             }
         });
         this.request_songs();
         this
     }
 
-    /// The song picked in the list.
-    pub fn picked(self) -> ReadSignal<Option<String>> {
-        self.song.read_only()
+    // -- the open song ------------------------------------------------------------------
+
+    /// Open `song` and show its page.
+    fn open(self, song: OpenSong) {
+        self.open_with(move |model| Some(model.open(song)));
+    }
+
+    /// Open the song of the job that is done, which dismisses its result.
+    fn open_result(self) {
+        self.open_with(JobModel::open_result);
+    }
+
+    fn open_with(self, open: impl FnOnce(&mut JobModel) -> Option<InfoRequest>) {
+        batch(|| {
+            if self.ask_for_song(open) {
+                let [midi, mmo] = self.redo_scrolled;
+                for scrolled in [self.song_scrolled, midi, mmo] {
+                    scrolled.replace(px(0.0));
+                }
+                self.send(SongsEvent::Show);
+            }
+        });
+    }
+
+    /// Read the open song again: its files changed, or reading it failed.
+    fn reread_open(self) {
+        self.ask_for_song(JobModel::reread_open);
+    }
+
+    /// `transition` changes the open song; ask the engine about it. `false` without a song.
+    fn ask_for_song(self, transition: impl FnOnce(&mut JobModel) -> Option<InfoRequest>) -> bool {
+        let mut request = None;
+        batch(|| {
+            // The Redo form belongs to the open song.
+            self.job.change(|model| {
+                request = transition(model);
+                request.is_some()
+            });
+            self.job.on_run_changed();
+        });
+        let asks = request.is_some();
+        if let Some(request) = request {
+            self.job.read_song(request);
+        }
+        asks
+    }
+
+    /// The name of the open song. Tracked.
+    pub fn open_name(self) -> String {
+        self.job.read_run(|model| {
+            let song = model.open_song();
+            song.map(|song| song.name.clone()).unwrap_or_default()
+        })
+    }
+
+    /// Start a job on the open song, and show its page, where the job can be seen. The engine
+    /// writes its files, so the player closes first.
+    pub fn start_redo(self, params: JobRunParams) {
+        let player = self.take_player();
+        // After this update, when the player's view is gone.
+        work::after(self.job.scope, Duration::ZERO, move || {
+            if let Some(player) = player {
+                player.close();
+            }
+            if self.job.start(params) {
+                self.send(SongsEvent::Show);
+                // The button is off now and would take the focus with it.
+                self.focus();
+            } else {
+                self.player_tracks.replace(Vec::new());
+                self.update_player();
+            }
+        });
     }
 
     fn send(self, event: SongsEvent) {
