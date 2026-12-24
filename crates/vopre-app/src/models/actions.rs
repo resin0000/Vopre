@@ -285,6 +285,7 @@ impl Models {
                 title: t!("models.delete.title", name = name),
                 body,
                 action: t!("models.delete.confirm"),
+                keep: None,
                 danger: true,
             },
             move || self.delete(id),

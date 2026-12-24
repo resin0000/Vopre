@@ -220,6 +220,7 @@ fn overlays() -> View {
                         title: "Delete this?".into(),
                         body: "It can't be undone.".into(),
                         action: "Delete".into(),
+                        keep: None,
                         danger: true,
                     },
                     || toast(ToastKind::Success, "Confirmed"),

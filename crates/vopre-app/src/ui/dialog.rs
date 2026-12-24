@@ -1,5 +1,8 @@
 //! Dialogs over the window, and the "are you sure?" one.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use nsh_base::theme;
 use nsh_core::element::ModalAnimation;
 use nsh_core::keymap::When;
@@ -20,7 +23,7 @@ pub fn dialog<E: IntoElement>(
     content: impl Fn() -> E + 'static,
 ) -> AnyElement {
     let title = title.into_reactive();
-    let on_close = std::rc::Rc::new(on_close);
+    let on_close = Rc::new(on_close);
     when(open, move || {
         let (spoken, title) = (title.clone(), title.clone());
         let (cancel, outside, close) = (on_close.clone(), on_close.clone(), on_close.clone());
@@ -104,85 +107,147 @@ fn panel(width: f32) -> View {
 }
 
 /// A question before something that can't be undone.
+#[derive(Clone, PartialEq)]
 pub struct Confirm {
     pub title: String,
     pub body: String,
     /// The text of the button that does it: a verb, not "OK".
     pub action: String,
-    /// It deletes something: the button is red.
+    /// The text of the button that changes nothing. `None` is "Cancel", which reads both ways
+    /// when the question is about cancelling something.
+    pub keep: Option<String>,
+    /// Something is lost: the button is red.
     pub danger: bool,
 }
 
+/// Names one asked question.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct QuestionId(u64);
+
 #[derive(Clone)]
 struct Asked {
-    question: std::rc::Rc<Confirm>,
+    id: QuestionId,
+    question: Rc<dyn Fn() -> Option<Confirm>>,
     scope: Owner,
     run: Answer,
 }
 
 /// What to do on yes; taken when it is done.
-type Answer = std::rc::Rc<std::cell::RefCell<Option<Box<dyn FnOnce()>>>>;
+type Answer = Rc<RefCell<Option<Box<dyn FnOnce()>>>>;
 
+/// The open questions, the topmost last.
 #[derive(Clone, Default)]
-struct Asking(Option<Asked>);
+struct Asking {
+    next: u64,
+    open: Vec<Asked>,
+}
 
 /// Ask, and run `on_confirm` under `scope` (the screen's) if the user agrees. Nothing happens if
 /// they don't, or if the screen is gone by then.
 pub fn confirm(scope: Owner, question: Confirm, on_confirm: impl FnOnce() + 'static) {
-    global::<Asking>().set(Asking(Some(Asked {
-        question: std::rc::Rc::new(question),
+    confirm_while(scope, move || Some(question.clone()), on_confirm);
+}
+
+/// [`confirm`] about something that may change or end by itself. `question` is read like a
+/// binding: its texts follow, and once it gives `None` the question goes, unanswered.
+///
+/// A question that is open already stays under the new one.
+pub fn confirm_while(
+    scope: Owner,
+    question: impl Fn() -> Option<Confirm> + 'static,
+    on_confirm: impl FnOnce() + 'static,
+) {
+    let asking = global::<Asking>();
+    let id = QuestionId(asking.with_untracked(|asking| asking.next));
+    let asked = Asked {
+        id,
+        question: Rc::new(question),
         scope,
-        run: std::rc::Rc::new(std::cell::RefCell::new(Some(Box::new(on_confirm)))),
-    })));
+        run: Rc::new(RefCell::new(Some(Box::new(on_confirm)))),
+    };
+    asking.update(|asking| {
+        asking.next += 1;
+        asking.open.push(asked);
+    });
 }
 
-/// Whether such a question is open. Tracked. For shortcuts, which nsh also fires under a dialog.
+/// Whether a question is open. Tracked. For shortcuts, which nsh also fires under a dialog.
 pub fn confirming() -> bool {
-    global::<Asking>().with(|asking| asking.0.is_some())
+    global::<Asking>().with(|asking| !asking.open.is_empty())
 }
 
-/// Shows the question asked with [`confirm`]. The shell has it once.
+/// Shows the questions asked with [`confirm`]. The shell has it once.
 pub fn confirm_host() -> AnyElement {
     let asking = global::<Asking>();
-    let close = move || asking.update(|asking| asking.0 = None);
-    dynamic(move || {
-        let question = asking.with(|asking| asking.0.as_ref().map(|asked| asked.question.clone()));
-        question.map(|question| {
-            close_on_escape(close);
-            let (title, body) = (question.title.clone(), question.body.clone());
-            let accept = button(question.action.clone()).on_press(move || {
-                let asked = asking.get_untracked().0;
-                close();
-                if let Some(asked) = asked.filter(|asked| asked.scope.is_live())
-                    && let Some(run) = asked.run.take()
-                {
-                    asked.scope.run(run);
-                }
-            });
-            nsh_base::dialog()
-                .animation(ModalAnimation::Fade)
-                .role(AccessibilityRole::AlertDialog)
-                .label(title.clone())
-                .accessibility_description(body.clone())
-                .on_cancel(close)
+    let ids = move || asking.with(|asking| asking.open.iter().map(|q| q.id).collect::<Vec<_>>());
+    each(
+        ids,
+        |id| *id,
+        move |id, _| {
+            let id = id.get_untracked();
+            let asked =
+                asking.with_untracked(|asking| asking.open.iter().find(|q| q.id == id).cloned());
+            asked.map(question_dialog)
+        },
+    )
+}
+
+fn question_dialog(asked: Asked) -> AnyElement {
+    let Asked {
+        id,
+        question,
+        scope,
+        run,
+    } = asked;
+    let close = move || {
+        global::<Asking>().update(|asking| asking.open.retain(|asked| asked.id != id));
+    };
+    let question = computed(move || scope.is_live().then(|| question()).flatten());
+    effect(move || {
+        if question.with(Option::is_none) {
+            untracked(close);
+        }
+    });
+    let text = move |of: fn(&Confirm) -> String| {
+        move || question.with(|question| question.as_ref().map(of).unwrap_or_default())
+    };
+    let title = text(|question| question.title.clone());
+    let body = text(|question| question.body.clone());
+    let keep = move || {
+        question
+            .with(|question| question.as_ref().and_then(|question| question.keep.clone()))
+            .unwrap_or_else(|| t!("common.cancel"))
+    };
+    let accept = button(text(|question| question.action.clone())).on_press(move || {
+        let stands = scope.is_live() && question.with_untracked(Option::is_some);
+        close();
+        if stands && let Some(run) = run.take() {
+            scope.run(run);
+        }
+    });
+    let danger = question.with_untracked(|q| q.as_ref().is_some_and(|q| q.danger));
+    close_on_escape(close);
+    nsh_base::dialog()
+        .animation(ModalAnimation::Fade)
+        .role(AccessibilityRole::AlertDialog)
+        .label(title)
+        .accessibility_description(body)
+        .on_cancel(close)
+        .child(
+            backdrop(close)
                 .child(
-                    backdrop(close)
-                        .child(
-                            panel(28.0)
-                                .child(heading(title))
-                                .child(col().child(body_text(body)))
-                                .child(
-                                    dialog_actions()
-                                        .child(button(|| t!("common.cancel")).on_press(close))
-                                        .child(if question.danger {
-                                            accept.danger()
-                                        } else {
-                                            accept.primary()
-                                        }),
-                                ),
-                        )
-                        .child(toasts_in_dialog()),
+                    panel(28.0)
+                        .child(heading(title))
+                        .child(col().child(body_text(body)))
+                        .child(dialog_actions().child(button(keep).on_press(close)).child(
+                            if danger {
+                                accept.danger()
+                            } else {
+                                accept.primary()
+                            },
+                        )),
                 )
-        })
-    })
+                .child(toasts_in_dialog()),
+        )
+        .into_element()
 }
