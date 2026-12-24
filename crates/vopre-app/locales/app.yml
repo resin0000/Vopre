@@ -933,6 +933,18 @@ job:
       zh-CN: "清除"
       ja: "クリア"
       ko: "지우기"
+    file_unpick:
+      en: "Deselect the audio file"
+      zh-TW: "取消選擇此音檔"
+      zh-CN: "取消选择此音频"
+      ja: "音声ファイルの選択を解除"
+      ko: "오디오 파일 선택 해제"
+    inst_unpick:
+      en: "Deselect the official instrumental file"
+      zh-TW: "取消選擇官方伴奏音檔"
+      zh-CN: "取消选择官方伴奏音频"
+      ja: "公式オフボーカルの選択を解除"
+      ko: "공식 반주 파일 선택 해제"
     choose_prompt:
       en: "Choose an audio file (WAV, FLAC or MP3)"
       zh-TW: "選擇音檔（WAV、FLAC 或 MP3）"
