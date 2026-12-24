@@ -33,6 +33,15 @@ pub(super) fn start_blocker(blocker: StartBlocker) -> String {
     match blocker {
         StartBlocker::LibraryBusy => t!("job.blocked_by_library"),
         StartBlocker::NeedModel => t!("job.need_model"),
+        // Only `JobModel::page_blocker` gives these, which no screen asks yet.
+        StartBlocker::EngineStopped
+        | StartBlocker::JobRunning
+        | StartBlocker::Deleting
+        | StartBlocker::CleaningCache
+        | StartBlocker::SongNotRead
+        | StartBlocker::StemsGone
+        | StartBlocker::MidiOff
+        | StartBlocker::NothingToRedo => String::new(),
     }
 }
 

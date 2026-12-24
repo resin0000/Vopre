@@ -57,8 +57,9 @@ fn last_used(dir: &Path) -> SystemTime {
 
 /// Delete the least recently used songs until `song_cache` is at most `limit` bytes. The most
 /// recently used song is always kept, even when it alone is over the limit, so the song just
-/// processed can still be redone. Returns how many songs were deleted.
-pub fn prune_song_cache(song_cache: &Path, limit: u64) -> usize {
+/// processed can still be redone. So is `keep`, the name of the song that is open. Returns how
+/// many songs were deleted.
+pub fn prune_song_cache(song_cache: &Path, limit: u64, keep: Option<&str>) -> usize {
     let mut songs: Vec<(SystemTime, u64, PathBuf)> = std::fs::read_dir(song_cache)
         .into_iter()
         .flatten()
@@ -76,6 +77,9 @@ pub fn prune_song_cache(song_cache: &Path, limit: u64) -> usize {
     let mut removed = 0;
     while total > limit && songs.len() > 1 {
         let (_, size, path) = songs.pop().expect("len > 1");
+        if keep.is_some() && path.file_name().and_then(|name| name.to_str()) == keep {
+            continue;
+        }
         match std::fs::remove_dir_all(&path) {
             Ok(()) => {
                 total = total.saturating_sub(size);
@@ -110,13 +114,13 @@ mod tests {
         song(&root, "mid", 400, 200);
         song(&root, "new", 400, 100);
 
-        assert_eq!(prune_song_cache(&root, 10_000), 0);
-        assert_eq!(prune_song_cache(&root, 900), 1);
+        assert_eq!(prune_song_cache(&root, 10_000, None), 0);
+        assert_eq!(prune_song_cache(&root, 900, None), 1);
         assert!(!root.join("old").exists());
         assert!(root.join("mid").exists() && root.join("new").exists());
 
         // Even a limit smaller than one song keeps the newest.
-        assert_eq!(prune_song_cache(&root, 10), 1);
+        assert_eq!(prune_song_cache(&root, 10, None), 1);
         assert!(root.join("new").exists());
         assert!(!root.join("mid").exists());
 
@@ -124,7 +128,25 @@ mod tests {
     }
 
     #[test]
+    fn the_open_song_is_kept() {
+        let root = std::env::temp_dir().join(format!("vopre-prune-open-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for (name, age) in [("open", 300), ("mid", 200), ("new", 100)] {
+            song(&root, name, 400, age);
+            // The folder's own time counts too: keep the three apart.
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(prune_song_cache(&root, 10, Some("open")), 1);
+        assert!(root.join("open").exists() && root.join("new").exists());
+        assert!(!root.join("mid").exists());
+        assert_eq!(prune_song_cache(&root, 10, Some("gone")), 1);
+        assert!(!root.join("open").exists());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn missing_folder_is_fine() {
-        assert_eq!(prune_song_cache(Path::new("Z:/no/such/vopre/cache"), 0), 0);
+        let nowhere = Path::new("Z:/no/such/vopre/cache");
+        assert_eq!(prune_song_cache(nowhere, 0, None), 0);
     }
 }

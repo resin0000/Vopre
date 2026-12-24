@@ -8,9 +8,9 @@
 
 use std::path::PathBuf;
 
-use vopre_protocol::{PreviewTrack, SongsInfoParams, SongsInfoResult};
+use vopre_protocol::{Localized, PreviewTrack, SongsInfoParams, SongsInfoResult, Source};
 
-use super::{JobModel, Run, SourceKind, engine_message};
+use super::{Deleting, JobModel, OpenSong, Run, SourceKind, engine_message};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct SavedSong {
@@ -20,10 +20,39 @@ pub struct SavedSong {
     pub bpm: String,
     /// Whether `songs.delete` would take it.
     pub can_delete: bool,
+    /// Whether its separated tracks are still there for another job.
+    pub can_redo: bool,
+    /// Lead or backing vocal MIDI.
+    pub has_midi: bool,
+    pub has_main_midi: bool,
+    pub has_backing_midi: bool,
+    /// `None` in these three: not known.
+    pub lead_in_sec: Option<f64>,
+    pub key: Option<Localized>,
+    pub backing_voices: Option<u32>,
     pub preview: Vec<PreviewTrack>,
 }
 
-/// The picked song. Other than with `None`, its name is always the picked one.
+impl SavedSong {
+    fn new(name: String, info: SongsInfoResult) -> Self {
+        Self {
+            name,
+            dir: info.dir,
+            bpm: info.bpm,
+            can_delete: info.can_delete,
+            can_redo: info.can_redo,
+            has_midi: info.has_midi,
+            has_main_midi: info.has_main_midi,
+            has_backing_midi: info.has_backing_midi,
+            lead_in_sec: info.lead_in_sec,
+            key: info.key,
+            backing_voices: info.backing_voices,
+            preview: info.preview,
+        }
+    }
+}
+
+/// The picked song, or the open one. Other than with `None`, its name is always that one's.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Saved {
     None,
@@ -46,7 +75,7 @@ impl Saved {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[must_use = "the song stays on Loading until its answer comes"]
 pub struct InfoRequest {
-    id: u64,
+    pub(super) id: u64,
     pub params: SongsInfoParams,
 }
 
@@ -98,6 +127,7 @@ impl JobModel {
             return None;
         }
         self.source_kind = kind;
+        self.form_changed();
         if kind == SourceKind::Song {
             self.show_saved(picked)
         } else {
@@ -128,8 +158,9 @@ impl JobModel {
         if !matches!(&self.saved, Saved::Ready(song) if song.name == name) {
             self.saved = Saved::Loading(name.to_string());
         }
+        self.saved_request = self.new_info_id();
         Some(InfoRequest {
-            id: self.info_id,
+            id: self.saved_request,
             params: SongsInfoParams {
                 name: name.to_string(),
                 dir: None,
@@ -137,30 +168,26 @@ impl JobModel {
         })
     }
 
-    /// The sidecar answered `request`, or it couldn't be sent. Returns whether the saved song
-    /// changed: not when the answer came too late or says what is known already.
+    /// The sidecar answered `request`, or it couldn't be sent. Returns whether the saved or the
+    /// open song changed, whichever it was for: not when the answer came too late or says what is
+    /// known already.
     pub fn finish_info(
         &mut self,
         request: InfoRequest,
         result: Result<SongsInfoResult, vopre_sidecar::Error>,
     ) -> bool {
-        if request.id != self.info_id {
-            return false;
-        }
-        let name = request.params.name;
+        let InfoRequest { id, params } = request;
+        let name = params.name;
         let saved = match result {
-            Ok(info) => Saved::Ready(SavedSong {
-                name,
-                dir: info.dir,
-                bpm: info.bpm,
-                can_delete: info.can_delete,
-                preview: info.preview,
-            }),
+            Ok(info) => Saved::Ready(SavedSong::new(name, info)),
             Err(err) => Saved::Failed {
                 name,
                 error: engine_message(&err),
             },
         };
+        if id != self.saved_request {
+            return self.finish_open_info(id, saved).unwrap_or(false);
+        }
         let changed = self.saved != saved;
         self.saved = saved;
         changed
@@ -168,7 +195,12 @@ impl JobModel {
 
     /// The answer to the request under way won't count.
     pub(super) fn drop_info_request(&mut self) {
-        self.info_id += 1;
+        self.saved_request = 0;
+    }
+
+    pub(super) fn new_info_id(&mut self) -> u64 {
+        self.last_info_id += 1;
+        self.last_info_id
     }
 
     /// A job starts: the files of the saved song may be about to change.
@@ -178,14 +210,29 @@ impl JobModel {
         self.drop_info_request();
     }
 
-    /// The song `name` was deleted. The result of another song stays and shows again.
-    pub(super) fn song_deleted(&mut self, name: &str) {
+    /// The song was deleted. The result of another song stays and shows again.
+    pub(super) fn song_deleted(&mut self, deleted: &Deleting) {
         self.saved_first = false;
-        if self.saved.name() == Some(name) {
+        if self.saved.name() == Some(&deleted.name) {
             self.saved = Saved::None;
         }
-        if !matches!(&self.run, Run::Done { result, .. } if result.song != name) {
-            self.run = Run::Idle;
+        self.summaries.retain(|(of, _)| !deleted.is(of));
+        if self.open_song().is_some_and(|open| deleted.is(open)) {
+            self.close_open();
+        }
+        let done = self.result().map(OpenSong::from);
+        let dismiss = match done {
+            Some(song) => deleted.is(&song),
+            // The screen that deletes by name shows the saved song in the place of a failure,
+            // which must not come back.
+            None => deleted.dir.is_none(),
+        };
+        if dismiss {
+            self.dismiss_run();
+        } else if let Some(job) = &mut self.job
+            && matches!(job.params.source, Source::Song { .. })
+        {
+            job.song_gone |= job.song.as_ref().is_some_and(|song| deleted.is(song));
         }
     }
 }

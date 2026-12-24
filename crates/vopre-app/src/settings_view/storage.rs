@@ -235,7 +235,7 @@ impl SettingsScreen {
         let data = self.engine.with(|engine| engine.data().clone());
         work::run(
             self.scope,
-            move || storage::auto_clean(&data, limit_mb, clear_tmp),
+            move || storage::auto_clean(&data, limit_mb, clear_tmp, None),
             move |(removed, remaining)| {
                 self.clearing_cache.set(false);
                 self.cache_bytes.set(Some(remaining));

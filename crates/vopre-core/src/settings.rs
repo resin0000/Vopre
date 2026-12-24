@@ -390,6 +390,19 @@ impl JobOptions {
         self.manual.game = game.unwrap_or(self.tier.game());
     }
 
+    /// Without what no job depends on.
+    pub(crate) fn for_jobs(&self) -> Self {
+        let unrelated = Self::default();
+        Self {
+            sound: unrelated.sound,
+            preview_volume: unrelated.preview_volume,
+            preset: unrelated.preset,
+            presets: unrelated.presets,
+            tier_pending: unrelated.tier_pending,
+            ..self.clone()
+        }
+    }
+
     pub fn is_manual(&self) -> bool {
         self.method == SepMethod::Manual
     }

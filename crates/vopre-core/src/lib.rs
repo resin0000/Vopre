@@ -6,6 +6,7 @@
 //!   blocking functions here and in `vopre-env`) and feeds the results back.
 //! - Nothing here is translated. Problems come back as typed values the app has a text for.
 
+pub mod bar;
 pub mod cache_prune;
 pub mod closing;
 pub mod engine;

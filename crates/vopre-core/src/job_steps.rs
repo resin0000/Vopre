@@ -115,7 +115,6 @@ impl JobSteps {
     }
 
     /// Index of the running step.
-    #[cfg(test)]
     pub fn current_ix(&self) -> Option<usize> {
         self.steps
             .iter()
