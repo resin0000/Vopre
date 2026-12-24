@@ -48,11 +48,6 @@ pub struct SongQuery {
 }
 
 impl SongQuery {
-    /// Shows every song, so an empty list means that there are none.
-    pub fn shows_all(&self) -> bool {
-        self.text.trim().is_empty() && self.filter == SongFilter::All
-    }
-
     pub fn accepts(&self, song: &Song) -> bool {
         let name = song.name.to_lowercase();
         let mut words = self.text.split_whitespace();
@@ -247,6 +242,5 @@ mod tests {
         assert_eq!(found("", SongFilter::Lyrics), "晚安 demo");
         assert_eq!(found("", SongFilter::BackingTracks), "Other");
         assert_eq!(found("other", SongFilter::Midi), "");
-        assert!(SongQuery::default().shows_all());
     }
 }

@@ -9,7 +9,7 @@ use nsh_core::prelude::*;
 
 use super::tokens::{
     accent, accent_hover, accent_pressed, control_color, control_hover, control_pressed,
-    groove_color, inset, layer, picked_color, subtle_color, track_line,
+    groove_color, inset, layer, picked_color, subtle_color,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,8 +21,6 @@ pub enum Face {
     Picked,
     /// Another choice, in the track of segments: nothing, only its text changes when hovered.
     Unpicked,
-    /// Another choice, where no track is around it: flat.
-    Recessed,
     /// Nothing until hovered.
     Quiet,
 }
@@ -33,7 +31,6 @@ impl Face {
             Self::Accent => accent(),
             Self::Neutral => control_color(),
             Self::Picked => picked_color(),
-            Self::Recessed => subtle_color(),
             Self::Unpicked | Self::Quiet => AdaptiveColor::TRANSPARENT,
         }
     }
@@ -43,7 +40,7 @@ impl Face {
             Self::Accent => accent_hover(),
             Self::Neutral => control_hover(),
             Self::Quiet => subtle_color(),
-            Self::Picked | Self::Unpicked | Self::Recessed => self.fill(),
+            Self::Picked | Self::Unpicked => self.fill(),
         }
     }
 
@@ -51,7 +48,7 @@ impl Face {
         match self {
             Self::Accent => accent_pressed(),
             Self::Neutral => control_pressed(),
-            Self::Recessed | Self::Quiet => subtle_color().opacity(0.7),
+            Self::Quiet => subtle_color().opacity(0.7),
             Self::Picked | Self::Unpicked => self.fill(),
         }
     }
@@ -59,7 +56,7 @@ impl Face {
     fn off(self) -> AdaptiveColor {
         match self {
             Self::Accent => groove_color(),
-            Self::Neutral | Self::Picked | Self::Recessed => subtle_color(),
+            Self::Neutral | Self::Picked => subtle_color(),
             Self::Unpicked | Self::Quiet => AdaptiveColor::TRANSPARENT,
         }
     }
@@ -71,7 +68,6 @@ impl Face {
             (Self::Accent, _) => (0.20, 0.07, 0.10),
             (Self::Neutral | Self::Picked, false) => (0.50, 0.35, 0.10),
             (Self::Neutral | Self::Picked, true) => (0.10, 0.035, 0.20),
-            (Self::Recessed, _) => return track_line().into(),
             (Self::Unpicked | Self::Quiet, _) => return Vec::new(),
         };
         vec![

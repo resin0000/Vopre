@@ -171,7 +171,9 @@ impl Setup {
                     let log = DataDir::open(self.data_root.get())
                         .map(|data| data.logs().join("sidecar.log").display().to_string())
                         .unwrap_or_default();
-                    let message = format!("{err}\n{}", t!("setup.see_log", path = log));
+                    log::warn!("could not start the engine: {err}");
+                    let see_log = t!("setup.see_log", path = log);
+                    let message = format!("{}\n{see_log}", err.user_text());
                     self.change(|model| model.engine_failed(message, err.traceback()));
                 }
             },

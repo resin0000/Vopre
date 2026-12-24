@@ -1,7 +1,6 @@
 //! Text and number fields. Controlled like the other controls: `value` in, `on_change` out.
 
 use nsh_base::{NumberInputElement, input, number_input as number_input_};
-use nsh_core::PointerEvents;
 use nsh_core::element::{StyleRefinement, color};
 use nsh_core::prelude::*;
 
@@ -9,7 +8,7 @@ use super::tokens::{
     accent_text, body_size, control_color, control_radius, divider_color, secondary_color,
     subtle_color, tertiary_color, text_color,
 };
-use super::{Face, Icon, face, icon, rem, row};
+use super::{Face, Icon, face, icon, rem};
 
 fn field(
     name: impl IntoReactive<SharedString>,
@@ -57,30 +56,6 @@ pub fn text_area(
         .multiline(true)
         .h(rem(rows * 1.25 + 1.0))
         .p(rem(0.5))
-}
-
-/// A [`text_input`] with a magnifier in front.
-pub fn search_input(
-    name: impl IntoReactive<SharedString>,
-    value: impl IntoReactive<String>,
-    on_change: impl Fn(&str) + 'static,
-) -> View {
-    let name = name.into_reactive();
-    row()
-        .gap_0()
-        .child(
-            text_input(name.clone(), value, on_change)
-                .placeholder(move || name.get().to_string())
-                .flex_1()
-                .pl(rem(2.0)),
-        )
-        .child(
-            view()
-                .absolute()
-                .left(rem(0.625))
-                .pointer_events(PointerEvents::None)
-                .child(icon(Icon::Search, 0.875).text_color(secondary_color)),
-        )
 }
 
 /// A number with − and + buttons. `None` is an empty field. While the user types, `on_change` may

@@ -20,21 +20,24 @@ fn line() -> View {
 }
 
 pub fn gallery() -> AnyElement {
-    page(
-        64.0,
-        col()
-            .gap(rem(1.5))
-            .child(buttons())
-            .child(choices())
-            .child(options())
-            .child(inputs())
-            .child(feedback())
-            .child(overlays())
-            .child(layers())
-            .child(lists())
-            .child(icons()),
-    )
-    .into_element()
+    let all = col()
+        .gap(rem(1.5))
+        .w_full()
+        .max_w(rem(64.0))
+        .child(buttons())
+        .child(choices())
+        .child(options())
+        .child(inputs())
+        .child(feedback())
+        .child(overlays())
+        .child(layers())
+        .child(lists())
+        .child(icons());
+    scroll()
+        .flex_1()
+        .min_h_0()
+        .child(view().w_full().items_center().p(rem(1.5)).child(all))
+        .into_element()
 }
 
 /// Every look, in one state.
@@ -52,19 +55,6 @@ fn looks(set: fn(Button) -> Button) -> View {
 
 fn buttons() -> View {
     let busy = signal(false);
-    let tab = signal(0);
-    let choices = move |quiet: bool| {
-        row()
-            .gap(rem(0.25))
-            .children(["First", "Second", "Third"].into_iter().enumerate().map(
-                move |(ix, name)| {
-                    let one = button(name);
-                    let one = if quiet { one.ghost() } else { one };
-                    one.selected(move || tab.get() == ix)
-                        .on_press(move || tab.set(ix))
-                },
-            ))
-    };
     section(
         "Buttons",
         col()
@@ -88,8 +78,6 @@ fn buttons() -> View {
                     .child(button("Small").small())
                     .child(button("Extra small").xsmall().icon(Icon::Search)),
             )
-            .child(muted("One of several, flat and quiet"))
-            .child(line().child(choices(false)).child(choices(true)))
             .child(
                 line()
                     .child(
@@ -105,7 +93,6 @@ fn buttons() -> View {
 
 fn choices() -> View {
     let tier = signal(1);
-    let ticked = signal(true);
     let on = signal(true);
     let volume = signal(40.0);
     let tiers = || {
@@ -114,19 +101,6 @@ fn choices() -> View {
             Choice::new(1, || t!("job.tier.balanced")),
             Choice::new(2, || t!("job.tier.quality")),
         ]
-    };
-    let radios = move |name: &'static str, off: bool| {
-        radio_group(
-            name,
-            tier,
-            [
-                Choice::new(0, "One"),
-                Choice::new(1, "Two, with a longer text beside it"),
-                Choice::new(2, "Three"),
-            ],
-            off,
-            move |picked| tier.set(picked),
-        )
     };
     let language = |off: bool| {
         view_of_width(10.0).child(select(
@@ -146,39 +120,15 @@ fn choices() -> View {
         "Choices",
         col()
             .gap(rem(0.75))
-            .child(muted(
-                "Segments: normal, one of them off, all off, as wide as the card",
-            ))
+            .child(muted("Segments: normal, off, as wide as the card"))
             .child(
                 line()
                     .child(segments("Tier", tier, tiers(), false, move |v| tier.set(v)))
-                    .child(segments(
-                        "One off",
-                        tier,
-                        [
-                            Choice::new(0, "WAV"),
-                            Choice::new(1, "FLAC"),
-                            Choice::new(2, "MP3").disabled(true),
-                        ],
-                        false,
-                        move |v| tier.set(v),
-                    ))
                     .child(segments("Off", tier, tiers(), true, |_| {})),
             )
             .child(segments("Wide", tier, tiers(), false, move |v| tier.set(v)))
             .child(
                 line()
-                    .child(checkbox(ticked, "Checkbox", false, move |v| ticked.set(v)))
-                    .child(checkbox(
-                        move || !ticked.get(),
-                        "Other",
-                        false,
-                        move |v| {
-                            ticked.set(!v);
-                        },
-                    ))
-                    .child(checkbox(true, "Off", true, |_| {}))
-                    .child(checkbox(false, "Off", true, |_| {}))
                     .child(switch(on, "Switch", false, move |v| on.set(v)))
                     .child(switch(
                         move || !on.get(),
@@ -202,13 +152,6 @@ fn choices() -> View {
                     ))
                     .child(value_text(move || format!("{:.0}%", volume.get())).w(rem(3.0)))
                     .child(slider("Off", volume, (0.0, 100.0, 5.0), true, |_| {})),
-            )
-            .child(
-                row()
-                    .items_start()
-                    .gap(rem(2.0))
-                    .child(radios("Radio", false))
-                    .child(radios("Off", true)),
             ),
     )
 }
@@ -287,6 +230,7 @@ fn layers() -> View {
             ),
     )
 }
+
 fn inputs() -> View {
     let name = signal(String::new());
     let lyrics = signal("一行目\n二行目".to_owned());
@@ -300,11 +244,6 @@ fn inputs() -> View {
                     .placeholder("https://www.youtube.com/watch?v=…"),
             )
             .child(text_input("Off", "Disabled".to_owned(), |_| {}).disabled(true))
-            .child(search_input(
-                || t!("models.search"),
-                name,
-                move |text| name.set(text.to_owned()),
-            ))
             .child(text_area("Lyrics", 4.0, lyrics, move |text| {
                 lyrics.set(text.to_owned());
             }))
@@ -345,8 +284,6 @@ fn feedback() -> View {
                     .child(tag(Tone::Success, "Success"))
                     .child(tag(Tone::Warning, "Warning"))
                     .child(tag(Tone::Danger, "Danger"))
-                    .child(kbd("mod+enter"))
-                    .child(kbd("space"))
                     .child(spinner(1.0))
                     .child(skeleton(8.0)),
             )
@@ -364,7 +301,7 @@ fn overlays() -> View {
     let scope = Owner::current();
     let open = signal(false);
     section(
-        "Dialogs, messages, hints",
+        "Dialogs, messages, tooltips",
         line()
             .child(button("Dialog").on_press(move || open.set(true)))
             .child(button("Confirm").on_press(move || {
@@ -407,7 +344,6 @@ fn overlays() -> View {
                     }
                 });
             }))
-            .child(with_hint(label("With a hint"), "The hint."))
             .child(
                 view()
                     .tooltip(tooltip("A tooltip. Long texts wrap: this one says why a button is off and what to do about it.").default_open(true))
@@ -435,7 +371,6 @@ fn overlays() -> View {
 }
 
 fn lists() -> View {
-    let open = signal(true);
     section(
         "Lists",
         col()
@@ -453,12 +388,8 @@ fn lists() -> View {
                     },
                 ]
             }))
+            .child(label("A virtual list of 10 000"))
             .child(
-                row()
-                    .child(label("A virtual list of 10 000").flex_1())
-                    .child(disclosure_button(open, "Show the list")),
-            )
-            .child(collapsible(open, || {
                 view()
                     .h(rem(10.0))
                     .child(virtual_list(10_000_usize, 2.0, |at| {
@@ -472,8 +403,8 @@ fn lists() -> View {
                                     ModelState::Download { bytes: 0 }
                                 }
                             }))
-                    }))
-            })),
+                    })),
+            ),
     )
 }
 

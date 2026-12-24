@@ -2,9 +2,8 @@
 
 use nsh_core::prelude::*;
 
-use super::choice::focus_ring;
-use super::tokens::{control_radius, floating_small, raised_color, secondary_color, text_color};
-use super::{Icon, icon, rem, row};
+use super::rem;
+use super::tokens::{control_radius, floating_small, raised_color, text_color};
 
 /// The bubble to give an element's `.tooltip(..)`. Long text wraps.
 pub fn tooltip(content: impl IntoReactive<SharedString>) -> nsh_base::TooltipElement {
@@ -20,27 +19,6 @@ pub fn tooltip(content: impl IntoReactive<SharedString>) -> nsh_base::TooltipEle
                 .font_family(crate::i18n::ui_font)
                 .text_color(text_color),
         )
-}
-
-/// A small ⓘ that shows `content` when hovered: descriptions that would otherwise take a line of
-/// their own under a control. Warnings stay visible instead of using this.
-pub fn info_hint(content: impl IntoReactive<SharedString>) -> View {
-    let content = content.into_reactive();
-    let read = content.clone();
-    view()
-        .flex_none()
-        .focusable(true)
-        .role(AccessibilityRole::Image)
-        .label(move || read.get().to_string())
-        .rounded_full()
-        .focus_visible(focus_ring)
-        .tooltip(tooltip(content))
-        .child(icon(Icon::Info, 0.875).text_color(secondary_color))
-}
-
-/// `label` followed by an [`info_hint`].
-pub fn with_hint(label: impl IntoElement, hint: impl IntoReactive<SharedString>) -> View {
-    row().gap(rem(0.25)).child(label).child(info_hint(hint))
 }
 
 /// One line of text that may not fit (names and paths cut off at the edge): hovering shows all of

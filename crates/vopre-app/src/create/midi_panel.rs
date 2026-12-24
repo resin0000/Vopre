@@ -6,7 +6,7 @@ use vopre_core::settings::{DereverbLevel, MAX_HARMONY_VOICES, MAX_QUANTIZE};
 use vopre_protocol::{QuantizeGrid, QuantizeMode};
 
 use super::Create;
-use super::parts::{SUB, SUB_SUB, below, hinted, more_rows, words};
+use super::parts::{SUB, SUB_SUB, below, more_rows, words};
 use crate::t;
 use crate::ui::{
     Choice, custom_row, expander, label, option_row, rem, row, secondary, segments, slider,
@@ -51,11 +51,9 @@ impl Create {
     }
 
     fn lead_row(self) -> View {
-        custom_row(
-            words(
-                hinted(|| t!("create.midi.lead"), || t!("job.midi.main_sub_hint")),
-                secondary(|| t!("create.midi.lead_caption")),
-            ),
+        sub_row(
+            || t!("create.midi.lead"),
+            Some((|| t!("create.midi.lead_caption")).into_reactive()),
             switch(
                 move || self.job.option(|o| o.run_main_midi),
                 "",
@@ -64,7 +62,6 @@ impl Create {
             )
             .accessibility_label(|| Some(t!("create.midi.lead").into())),
         )
-        .pl(rem(SUB))
     }
 
     fn backing_row(self) -> View {
@@ -167,17 +164,6 @@ impl Create {
 
     fn strength_row(self) -> View {
         let strength = move || self.job.option(|o| o.quantize);
-        // The choices are off while quantizing is, so each is described next to the strength.
-        let hint = || {
-            format!(
-                "{}\n\n{}: {}\n{}: {}",
-                t!("job.quantize.default_hint"),
-                t!("job.quantize.smart"),
-                t!("job.quantize.smart_hint"),
-                t!("job.quantize.soft"),
-                t!("job.quantize.soft_hint"),
-            )
-        };
         let slider = slider(
             || t!("job.quantize.label"),
             strength,
@@ -195,20 +181,26 @@ impl Create {
                 t!("job.quantize.off")
             }
         });
-        custom_row(
-            hinted(|| t!("job.quantize.label"), hint),
+        option_row(
+            || t!("job.quantize.label"),
+            Some((|| t!("create.midi.quantize_caption")).into_reactive()),
             with_value(slider, value, 2.0),
         )
         .pl(rem(SUB_SUB))
     }
 
     fn method_row(self) -> View {
+        let mode = move || self.job.option(|o| o.quantize_mode);
+        let caption = move || match mode() {
+            QuantizeMode::Smart => t!("job.quantize.smart_hint"),
+            QuantizeMode::Soft => t!("job.quantize.soft_hint"),
+        };
         option_row(
             || t!("job.quantize.mode"),
-            None,
+            Some(caption.into_reactive()),
             segments(
                 || t!("job.quantize.mode"),
-                move || self.job.option(|o| o.quantize_mode),
+                mode,
                 QuantizeMode::ALL.map(|mode| {
                     Choice::new(mode, move || match mode {
                         QuantizeMode::Smart => t!("job.quantize.smart"),

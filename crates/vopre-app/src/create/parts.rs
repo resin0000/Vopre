@@ -2,7 +2,7 @@
 
 use nsh_core::prelude::*;
 
-use crate::ui::{divider, label, rem, with_hint};
+use crate::ui::{divider, rem};
 
 /// How far the rows that belong to another one are indented, in rems.
 pub(super) const SUB: f32 = 2.5;
@@ -12,14 +12,6 @@ pub(super) const SUB_SUB: f32 = 3.5;
 /// The words of a row: `name`, with `below` under it.
 pub(super) fn words(name: impl IntoElement, below: impl IntoElement) -> View {
     view().gap(rem(0.125)).child(name).child(below)
-}
-
-/// The name of an option with a hint beside it, for what doesn't fit in a caption.
-pub(super) fn hinted(
-    name: impl IntoReactive<SharedString>,
-    hint: impl IntoReactive<SharedString>,
-) -> View {
-    with_hint(label(name).flex_shrink(1.0), hint)
 }
 
 /// `row` with the line above it that parts it from the one before.

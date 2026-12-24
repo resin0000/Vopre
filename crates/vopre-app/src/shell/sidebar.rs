@@ -6,7 +6,7 @@ use nsh_core::prelude::*;
 use super::Shell;
 use super::page::Page;
 use super::pages::Pages;
-use super::view::logo;
+use crate::shared::logo;
 use crate::t;
 use crate::ui::{
     Icon, accent, accent_text, control_radius, focus_ring, icon, label, muted, rem, row,
@@ -120,10 +120,7 @@ fn brand(narrow: bool) -> View {
                 rem(0.6875)()
             }
         })
-        .child(when(
-            move || !(narrow && taken.get()),
-            || image(logo()).size(rem(1.125)).accessible(false),
-        ))
+        .child(when(move || !(narrow && taken.get()), || logo(1.125)))
         .children((!narrow).then(|| label("Vopre").font_weight(FontWeight::SEMIBOLD)))
 }
 

@@ -6,7 +6,7 @@
 //! and passes them to [`JobModel::begin_job`], which says what comes first.
 
 use vopre_env::CancelToken;
-use vopre_protocol::{JobMode, JobRunParams, ModelCatalog, Source};
+use vopre_protocol::{JobMode, JobRunParams, ModelCatalog, SepStep, Source};
 
 use super::plan::{lacks_model, models_of};
 use super::{
@@ -260,10 +260,6 @@ impl JobModel {
                 let url = form.url.trim();
                 (!url.is_empty()).then(|| Source::Url(url.to_string()))
             }
-            SourceKind::Song => form
-                .song
-                .clone()
-                .map(|name| Source::Song { name, dir: None }),
         }
     }
 
@@ -282,7 +278,19 @@ impl JobModel {
                 dir: None,
             },
         };
-        models_of(catalog, &self.params_from(page, catalog, form, source))
+        let mut models = models_of(catalog, &self.params_from(page, catalog, form, source));
+        if matches!(page, StartPage::Create(_)) && self.options.sep_request(catalog).is_none() {
+            // A step has no model, so nothing can start and the parameters only hold a stand-in
+            // for both: show the one that is chosen.
+            let steps = [SepStep::Vocals, SepStep::Karaoke];
+            models.retain(|(_, role)| !steps.iter().any(|step| *role == ModelRole::Step(*step)));
+            let chosen = steps.into_iter().filter_map(|step| {
+                let id = self.options.sep_model(catalog, step)?;
+                Some((id.to_string(), ModelRole::Step(step)))
+            });
+            models.splice(0..0, chosen);
+        }
+        models
     }
 
     // -- starting -----------------------------------------------------------------------
@@ -349,7 +357,7 @@ mod tests {
     use vopre_sidecar::{Error, RequestId};
 
     use super::super::open::tests::{info, opened, song};
-    use super::super::tests::{catalog, model, result, rpc, url_form, with_midi};
+    use super::super::tests::{catalog, delete_params, model, result, rpc, url_form, with_midi};
     use super::super::{Cancel, Cleaning};
     use super::*;
     use crate::settings::{SepMethod, Tier};
@@ -390,6 +398,9 @@ mod tests {
         job = opened(job, demo());
         job.options.bpm = 99.0;
         job.options.lyric_enabled = true;
+        job.options.keep_video = true;
+        // Gone, which would stop a new song.
+        job.inst_file = Some("inst.wav".into());
         job.output_dir_override = Some("out".into());
         let params = job.page_params(REDO, &catalog(), &form).unwrap();
         assert_eq!(
@@ -401,8 +412,12 @@ mod tests {
         );
         assert_eq!(params.midi.manual_bpm, 0.0);
         assert_eq!(params.lyric.unwrap().reference_lyrics, "");
-        assert_eq!((params.output_dir, params.inst_url), (None, None));
-        assert!(!params.midi.remember_bpm);
+        assert_eq!(
+            (params.output_dir, params.inst_file, params.inst_url),
+            (None, None, None)
+        );
+        assert!(params.run_main_midi && params.run_backing_midi);
+        assert!(!params.midi.remember_bpm && !params.keep_video);
 
         job.edit_redo(|redo| {
             redo.bpm = 120.0;
@@ -416,6 +431,7 @@ mod tests {
 
         // Nor does the Create form take anything from the Redo page.
         form.inst_url.clear();
+        job.inst_file = None;
         let params = job.page_params(STEMS, &catalog(), &form).unwrap();
         assert_eq!(params.midi.manual_bpm, 99.0);
         assert_eq!(params.lyric.unwrap().reference_lyrics, "of the new song");
@@ -438,6 +454,22 @@ mod tests {
     }
 
     #[test]
+    fn a_step_without_a_model_shows_no_other_in_its_place() {
+        let mut job = model();
+        job.options.method = SepMethod::Manual;
+        // This catalog has no Quality tier.
+        job.options.tier = Tier::Quality;
+        job.options.manual.dereverb = false;
+        let models = |job: &JobModel, page| job.page_models(page, &catalog(), &url_form());
+        let lists = ("audio-separator:lists".to_string(), ModelRole::SepLists);
+        assert_eq!(models(&job, STEMS), std::slice::from_ref(&lists));
+        job.options.manual.karaoke = Some("mine.ckpt".into());
+        let mine = ("mine.ckpt".to_string(), ModelRole::Step(SepStep::Karaoke));
+        assert_eq!(models(&job, STEMS), [mine, lists.clone()]);
+        assert_eq!(models(&job, REDO), [lists]);
+    }
+
+    #[test]
     fn every_reason_that_blocks_any_job() {
         let blocker = |job: &JobModel| job.page_blocker(STEMS, &catalog(), false);
         let mut job = model();
@@ -455,7 +487,7 @@ mod tests {
         assert!(!job.is_busy() && job.job().is_none());
         let _ = job.finish_cleaning();
 
-        assert!(job.begin_delete("Demo"));
+        assert!(job.begin_delete_song(&delete_params()));
         assert_eq!(blocker(&job), Some(StartBlocker::Deleting));
         assert!(job.finish_delete(Err(Error::Timeout)).is_err());
 
@@ -465,11 +497,6 @@ mod tests {
         assert!(matches!(second, Err(StartBlocker::JobRunning)));
         job.engine_exited();
         assert_eq!(blocker(&job), Some(StartBlocker::EngineStopped));
-        assert_eq!(
-            job.start_blocker(&catalog(), false),
-            None,
-            "today's screen shows the failure instead"
-        );
     }
 
     #[test]
@@ -526,7 +553,6 @@ mod tests {
         let params = job.page_params(STEMS, &catalog(), &url_form()).unwrap();
         run(&mut job, &params);
         // The form stays usable.
-        assert!(job.set_mode(JobMode::Mmo));
         assert!(job.edit_options(|o| o.midi_enabled = false));
         assert!(job.choose_source(SourceKind::File));
         assert_eq!(job.pick_dropped(vec!["next.wav".into()]), Some(Ok(())));
@@ -651,7 +677,7 @@ mod tests {
     }
 
     #[test]
-    fn a_job_started_the_old_way_never_shows_the_one_before() {
+    fn a_job_that_ended_is_forgotten_with_the_next() {
         let mut job = model();
         let params = job.page_params(STEMS, &catalog(), &url_form()).unwrap();
         run(&mut job, &params);

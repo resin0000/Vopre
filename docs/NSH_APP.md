@@ -120,8 +120,8 @@ Use the models of `vopre-core` (`JobModel`, `SetupModel`, ...) for the logic, in
 A component body and `view()` run once. Only closures, signals and memos given to a setter update.
 
 ```rust
-label(move || t!("models.title"))                       // follows the language
-label(t!("models.title"))                               // WRONG: stays in the first language
+label(move || t!("songs.redo_midi"))                    // follows the language
+label(t!("songs.redo_midi"))                            // WRONG: stays in the first language
 let ready = computed(move || !url.with(String::is_empty) && !busy.get());
 button(|| t!("bar.separate")).primary().disabled(move || !ready.get()).on_press(move || self.start())
 when(open, move || details()).otherwise(|| hint())   // structure
@@ -167,30 +167,37 @@ changes. Cancelling a task stops its callbacks, not blocking work, which needs a
 
 See them all with `--gallery`; `src/demo/gallery.rs` is the example code.
 
-- **Layout**: `page(max_width, content)`, `card`, `row`, `col`, `divider`, `view_of_width`,
-  `rem(n)`. Rows of settings: `group`, `option_row`, `custom_row`, `sub_row`, `link_row`, `expander`.
-  Text: `heading`, `card_title`, `label`, `body_text`, `secondary`, `muted`, `code`,
-  `full_text_on_hover(text, look)`.
+- **Layout**: `card`, `surface`, `row`, `col`, `divider`, `view_of_width`, `scroll_from`, `rem(n)`.
+  Rows of settings: `group`, `option_row`, `custom_row`, `sub_row`, `link_row`, `expander`, and
+  `value_text` beside a slider. Text: `heading`, `card_title`, `label`, `body_text`, `secondary`,
+  `muted`, `code`, `full_text_on_hover(text, look)`, `name_with_path`.
 - **Buttons**: `button(text)`, `icon_button(icon, name)`; then `.primary() .ghost() .danger()
   .info()`, `.small() .xsmall()`, `.icon(..) .icon_from(..) .disabled(..)
-  .loading(..) .selected(..) .tooltip(..) .element_ref(..) .on_press(..)`. A loading button can't be
-  pressed.
-- **Choices**: `segments`, `radio_group` (both with `Choice::new(value, text)`), `select`,
-  `checkbox`, `switch`, `slider(..)`, plus `.on_change_end(..)` for what is applied after a drag.
-- **Input**: `text_input`, `text_area`, `search_input`, `number_input` (`None` = empty).
+  .loading(..) .tooltip(..) .element_ref(..) .on_press(..)`. A loading button can't be pressed.
+  Something else that is pressed gets the same look from `button_face`.
+- **Choices**: `segments` (with `Choice::new(value, text)`), `select` (`with_placeholder` for a hint
+  in it), `switch`, `slider(..)`, plus `.on_change_end(..)` for what is applied after a drag.
+- **Input**: `text_input`, `text_area`, `number_input` (`None` = empty).
 - **Feedback**: `alert(Tone, text)` (add a button with `.child`), `titled_alert(Tone, title, text)`,
   `progress_bar(name, fraction)` (0 to 1, `None` = unknown: a part of it moves), `spinner`, `tag`,
-  `kbd`, `skeleton`, `info_hint`, `with_hint`.
-- **Lists**: `disclosure_button` with `collapsible`; `virtual_list(count, row_height, row)`. A row
-  is built once per cell and reused: read `at.index()` inside the closures.
+  `skeleton`.
+- **Lists**: `virtual_list(count, row_height, row)`. A row is built once per cell and reused: read
+  `at.index()` inside the closures.
 - **Icons**: `icon(Icon::X, rems)`, Lucide only. Add another in `ui/icons.rs` with its SVG.
 
 Every control takes a `name` or text for screen readers. Give it a translated one.
 
+What an option does is said in the caption of its row, in one short line. There are no icons that
+hide an explanation: leave out what the user doesn't need to decide.
+
+Compiler warnings show what no screen uses any more, in `ui` too: remove it, with its row in the
+gallery. The gallery is only in debug builds, so look at a release check as well. For texts,
+`i18n_check.rs` tests that every key used exists, not that every key is used.
+
 ```rust
 confirm(self.scope, Confirm { title, body, action, keep: None, danger: true }, move || self.delete(id));
 toast(ToastKind::Error, t!("job.failed.title"));
-dialog(open, || t!("models.title"), 40.0, move || open.set(false), move || content())
+dialog(open, || t!("songs.redo_midi"), 40.0, move || open.set(false), move || content())
 ```
 
 The shell shows confirmations and toasts; toasts also appear above an open dialog. `dialog(..)`
@@ -266,10 +273,11 @@ cargo run -p vopre-app --locked -- --gallery --data-dir <new folder>   # every c
 ```
 
 The demo has songs of today, this week and long ago: two of one name, one whose cache is gone, one
-without MIDI, one too fast to double, one with nothing to play, one about which little is known, and some
-that open slowly, fail to open the first time or can't be deleted (`demo/songs.rs`). Set `VOPRE_PREVIEW_SONGS` to
-`none`, `slow` or `fail` for the other states of the list. A job at 66 BPM fails. One with MIDI has a step
-without a percentage and a skipped one. A cancelled job finishes its step first.
+without MIDI, one too fast to double, one with nothing to play, one about which little is known, and
+some that open slowly, fail to open the first time or can't be deleted (`demo/songs.rs`). Set
+`VOPRE_PREVIEW_SONGS` to `none`, `slow` or `fail` for the other states of the list. A job at 66 BPM
+fails. One with MIDI has a step without a percentage and a skipped one. A cancelled job finishes its
+step first.
 
 Both are only in debug builds. Without `--data-dir` the app uses the real data folder. Setup with
 invented steps: set `VOPRE_PREVIEW_SETUP` (see `setup/preview.rs`). *Change folder…* leads

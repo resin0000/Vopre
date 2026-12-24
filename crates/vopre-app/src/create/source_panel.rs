@@ -10,14 +10,14 @@ use vopre_core::job::{JobModel, SourceKind};
 use vopre_core::units;
 use vopre_protocol::JobMode;
 
-use super::parts::{hinted, words};
+use super::parts::words;
 use super::{Create, Field, texts};
 use crate::services::work;
 use crate::t;
 use crate::ui::{
     Button, Choice, Icon, button, col, control_radius_outer, custom_row, danger_color,
-    divider_color, group, icon, icon_button, label, name_with_path, rem, row, secondary,
-    secondary_color, segments, subtle_color, switch, text_input,
+    divider_color, group, icon, icon_button, label, name_with_path, option_row, rem, row,
+    secondary, secondary_color, segments, subtle_color, switch, text_input,
 };
 
 /// The height of what is under File / YouTube, so that switching doesn't move the rows below.
@@ -201,10 +201,7 @@ impl Create {
         };
         let head = custom_row(
             words(
-                hinted(
-                    || t!("create.instrumental.title"),
-                    || t!("job.source.inst_hint"),
-                ),
+                label(|| t!("create.instrumental.title")),
                 secondary(|| t!("create.instrumental.caption")),
             ),
             when(open, move || self.remove_instrumental()).otherwise(add),
@@ -266,14 +263,9 @@ impl Create {
     fn video_row(self) -> View {
         // Only a YouTube source has a video to keep.
         let link = computed(move || self.is_link());
-        custom_row(
-            words(
-                hinted(
-                    || t!("create.video.title"),
-                    || t!("job.source.keep_video_hint"),
-                ),
-                secondary(|| t!("create.video.caption")),
-            ),
+        option_row(
+            || t!("create.video.title"),
+            Some((|| t!("create.video.caption")).into_reactive()),
             switch(
                 move || link.get() && self.job.option(|o| o.keep_video),
                 "",

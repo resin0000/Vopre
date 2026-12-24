@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use nsh_core::prelude::*;
 use vopre_core::closing::Work;
-use vopre_core::installed::InstalledModels;
+use vopre_core::installed::installed_models;
 use vopre_core::library::{Library, SortBy};
 use vopre_core::model_query::{Filter, StepFilter};
 use vopre_core::units;
@@ -33,8 +33,7 @@ impl Models {
                 }
             }
         });
-        let mut installed = InstalledModels::default();
-        installed.refresh(engine.data(), &engine.catalog);
+        let installed = installed_models(engine.data(), &engine.catalog);
         let this = Self {
             scope: Owner::current(),
             library: stored(Rc::new(RefCell::new(Library::new(
@@ -45,7 +44,7 @@ impl Models {
             activity,
             on_download_end: stored(on_download_end),
             changed: signal(0),
-            installed: signal(installed.modules),
+            installed: signal(installed),
             installed_scan: stored(None),
             delete_failed: signal(None),
             list: element_ref(),
@@ -133,11 +132,7 @@ impl Models {
         self.change(|library| library.refresh_installed(engine.data(), &engine.catalog));
         let scan = work::run(
             self.scope,
-            move || {
-                let mut found = InstalledModels::default();
-                found.refresh(engine.data(), &engine.catalog);
-                found.modules
-            },
+            move || installed_models(engine.data(), &engine.catalog),
             move |modules| self.installed.set(modules),
         );
         // An older scan must not arrive after a newer one.

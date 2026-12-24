@@ -46,8 +46,13 @@ pub fn start_actions() -> View {
     row().flex_wrap().justify_end()
 }
 
-fn brand() -> View {
+/// Vopre's logo, `size` rems wide.
+pub fn logo(size: f32) -> impl IntoElement {
     let logo = ImageSrc::svg_markup(include_str!("../../../../assets/icon.svg"));
+    image(logo).size(rem(size)).accessible(false)
+}
+
+fn brand() -> View {
     view()
         .flex_none()
         .items_center()
@@ -55,7 +60,7 @@ fn brand() -> View {
         .child(
             row()
                 .gap(rem(0.625))
-                .child(image(logo).size(rem(2.0)).accessible(false))
+                .child(logo(2.0))
                 .child(heading("Vopre")),
         )
         .child(muted(|| t!("app.tagline")).text_center())

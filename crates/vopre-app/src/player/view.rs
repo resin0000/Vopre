@@ -10,8 +10,8 @@ use super::waveform::waveform;
 use super::{Player, Problem};
 use crate::t;
 use crate::ui::{
-    Choice, Face, Icon, button_face, card, danger_color, focus_ring, icon, icon_button, info_hint,
-    label, muted, on_accent, rem, row, segments, slider, tooltip, view_of_width,
+    Choice, Face, Icon, button_face, card, danger_color, focus_ring, icon, icon_button, label,
+    muted, on_accent, rem, row, segments, slider, tooltip, view_of_width,
 };
 
 impl Player {
@@ -136,11 +136,8 @@ impl Player {
         let back = icon_button(|| Icon::SkipBack, || t!("player.back"))
             .disabled(at_start)
             .on_press(move || self.seek(Duration::ZERO));
-        // As wide as the button on the other side of the big one.
-        let hint = view_of_width(2.0)
-            .items_center()
-            .child(info_hint(|| t!("player.hint")));
-        // The outer parts take the same width, which keeps the big button in the middle.
+        // The outer parts take the same width, and there is as much room after the big button as the
+        // one before it takes: that keeps it in the middle.
         row()
             .gap(rem(1.0))
             .child(
@@ -153,7 +150,7 @@ impl Player {
                     .gap(rem(0.75))
                     .child(back)
                     .child(self.play_button())
-                    .child(hint),
+                    .child(view_of_width(2.0)),
             )
             .child(self.volume().flex_1().justify_end())
     }
@@ -173,7 +170,9 @@ impl Player {
             .justify_center()
             .rounded_full()
             .focus_visible(focus_ring)
-            .tooltip(tooltip(name));
+            .tooltip(tooltip(move || {
+                format!("{}\n{}", name(), t!("player.keys"))
+            }));
         button_face(button, || Face::Accent, || false).child(dynamic(move || {
             let glyph = match playing.get() {
                 true => Icon::PauseFill,

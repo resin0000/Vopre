@@ -9,10 +9,11 @@
 use std::path::{Path, PathBuf};
 
 use vopre_protocol::{
-    JobResult, Localized, PreviewTrack, Song, SongsDeleteParams, SongsInfoParams,
+    JobResult, Localized, PreviewTrack, Song, SongsDeleteParams, SongsInfoParams, SongsInfoResult,
+    Source,
 };
 
-use super::{InfoRequest, JobModel, Saved};
+use super::{InfoRequest, JobModel, Saved, SavedSong};
 
 /// Which song: two in different folders can have the same name.
 #[derive(Debug, Clone)]
@@ -130,7 +131,8 @@ impl JobModel {
     }
 
     fn request_open(&mut self, song: &OpenSong) -> InfoRequest {
-        let id = self.new_info_id();
+        self.last_info_id += 1;
+        let id = self.last_info_id;
         if let Some(open) = &mut self.open {
             open.request = id;
             // What is known stays until the answer, so that nothing flickers.
@@ -152,13 +154,29 @@ impl JobModel {
         self.open = None;
     }
 
-    /// `None` when `id` isn't the open song's request. Else whether its state changed.
-    pub(super) fn finish_open_info(&mut self, id: u64, state: Saved) -> Option<bool> {
-        let open = self.open.as_mut().filter(|open| open.request == id)?;
+    /// The sidecar answered `request`, or it couldn't be sent. Returns whether what is known of the
+    /// open song changed: not when the answer came too late or says what is known already.
+    pub fn finish_info(
+        &mut self,
+        request: InfoRequest,
+        result: Result<SongsInfoResult, vopre_sidecar::Error>,
+    ) -> bool {
+        let InfoRequest { id, params } = request;
+        let Some(open) = self.open.as_mut().filter(|open| open.request == id) else {
+            return false;
+        };
+        let name = params.name;
+        let state = match result {
+            Ok(info) => Saved::Ready(SavedSong::new(name, info)),
+            Err(err) => Saved::Failed {
+                name,
+                error: err.user_text(),
+            },
+        };
         open.request = 0;
         let changed = open.state != state;
         open.state = state;
-        Some(changed)
+        changed
     }
 
     // -- the open song ------------------------------------------------------------------
@@ -175,7 +193,7 @@ impl JobModel {
 
     pub fn open_use(&self) -> Option<SongUse> {
         let song = self.open_song()?;
-        if self.deleting.as_ref().is_some_and(|d| d.is(song)) {
+        if self.deleting.as_ref() == Some(song) {
             Some(SongUse::Deleting)
         } else if self.is_processing(song) {
             Some(SongUse::Processing)
@@ -263,6 +281,21 @@ impl JobModel {
         }
     }
 
+    /// The song was deleted: its page closes and its result goes, those of others stay.
+    pub(super) fn song_deleted(&mut self, deleted: &OpenSong) {
+        self.summaries.retain(|(of, _)| of != deleted);
+        if self.open_song() == Some(deleted) {
+            self.close_open();
+        }
+        if self.result().map(OpenSong::from).as_ref() == Some(deleted) {
+            self.dismiss_run();
+        } else if let Some(job) = &mut self.job
+            && matches!(job.params.source, Source::Song { .. })
+        {
+            job.song_gone |= job.song.as_ref() == Some(deleted);
+        }
+    }
+
     /// The summary of the last job of this session that wrote `song`.
     pub fn summary(&self, song: &OpenSong) -> Option<&Localized> {
         let mut all = self.summaries.iter();
@@ -302,11 +335,11 @@ pub(super) mod tests {
     use std::time::Instant;
 
     use serde_json::json;
-    use vopre_protocol::{JobMode, JobProgress, SongsDeleteResult, SongsInfoResult};
+    use vopre_protocol::{JobMode, JobProgress, SongsDeleteResult};
     use vopre_sidecar::{Error, RequestId};
 
     use super::super::start::StartPage;
-    use super::super::tests::{catalog, model, result, rpc, url_form, with_midi};
+    use super::super::tests::{catalog, delete_params, model, result, rpc, url_form, with_midi};
     use super::super::{JobForm, JobKind, Run};
     use super::*;
 
@@ -394,10 +427,16 @@ pub(super) mod tests {
         assert!(!job.finish_info(first, Err(Error::Timeout)));
         assert_eq!(job.open_tracks().len(), 1, "known until the answer");
         assert!(!job.finish_info(second, Ok(info())), "nothing new");
+        let request = job.reread_open().unwrap();
+        let mut faster = info();
+        faster.bpm = "140".into();
+        assert!(job.finish_info(request, Ok(faster)));
+        assert!(matches!(job.open_state(), Saved::Ready(song) if song.bpm == "140"));
 
         let request = job.reread_open().unwrap();
         assert!(job.finish_info(request, Err(rpc(-32602, json!(null)))));
         assert!(matches!(job.open_state(), Saved::Failed { error, .. } if error == "boom"));
+        assert_eq!(job.open_to_delete(), None);
         let retry = job.reread_open().unwrap();
         assert_eq!(job.open_state(), &Saved::Loading("Demo".into()));
         job.close_open();
@@ -407,14 +446,29 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn the_old_list_and_the_open_song_do_not_mix() {
-        let mut job = model();
-        let old = job.songs_read(Some("Demo")).unwrap();
-        let open = job.open(demo());
-        assert!(job.finish_info(open, Ok(info())));
-        assert!(matches!(job.open_state(), Saved::Ready(_)));
-        assert!(job.finish_info(old, Err(Error::Timeout)));
-        assert!(matches!(job.open_state(), Saved::Ready(_)));
+    fn a_job_that_ends_badly_leaves_the_open_song_alone() {
+        let ends: [fn(&mut JobModel); 4] = [
+            |job| job.request_failed(&Error::Timeout),
+            |job| {
+                job.begin_download(vec!["a".into()]);
+                job.download_failed(std::io::Error::other("disk full").into());
+            },
+            |job| {
+                separate(job);
+                let cancelled = Error::Cancelled { data: None };
+                job.finish_run(Err(cancelled), false, Instant::now());
+            },
+            |job| {
+                separate(job);
+                assert!(job.engine_exited());
+            },
+        ];
+        for end in ends {
+            let mut job = opened(model(), demo());
+            end(&mut job);
+            assert_eq!(job.open_tracks().len(), 1);
+            assert!(matches!(job.run(), Run::Failed(_) | Run::Cancelled { .. }));
+        }
     }
 
     #[test]
@@ -524,8 +578,7 @@ pub(super) mod tests {
         assert!(matches!(job.run(), Run::Done { .. }));
         assert!(job.summary(&demo()).is_some());
 
-        let result = job.song_to_delete().unwrap();
-        assert!(job.begin_delete_song(&result));
+        assert!(job.begin_delete_song(&delete_params()));
         assert_eq!(job.finish_delete(deleted()), Ok(0));
         assert_eq!(job.open_song(), None);
         assert!(matches!(job.run(), Run::Idle));
@@ -565,7 +618,7 @@ pub(super) mod tests {
         assert!(!job.begin_cleaning(Cleaning::Clear), "one at a time");
         assert_eq!(job.open_tracks().len(), 1);
         assert_eq!(job.open_to_delete(), None);
-        assert!(!job.begin_delete("Demo"));
+        assert!(!job.begin_delete_song(&delete_params()));
         // Opened too late for the trim to know.
         let request = job.open(song("Other", "songs/Other"));
         job.finish_info(request, Ok(info()));

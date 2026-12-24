@@ -1,5 +1,5 @@
-//! The model library without any UI: the list with its filter and sort order, the selection,
-//! what is installed, and the state of a download or delete.
+//! The model library without any UI: the list with its filter and sort order, what is installed,
+//! and the state of a download or delete.
 //!
 //! A download goes through a [`DownloadQueue`] that [`download_queue`] empties on a thread of its
 //! own: [`Library::enqueue`] adds to it at any time.
@@ -7,14 +7,14 @@
 mod queue;
 
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use vopre_env::{CancelToken, DataDir};
 use vopre_protocol::{ModelCatalog, SepMode};
 
 use crate::closing::Work;
 use crate::model_query::{
-    ByteTally, Filter, Size, list_order, overall_fraction, selection_total, vocals_sdr,
+    ByteTally, Filter, Size, list_order, overall_fraction, total_size, vocals_sdr,
 };
 
 pub use self::queue::{DownloadQueue, download_queue};
@@ -154,7 +154,6 @@ pub struct Library {
     pub filter: Filter,
     pub installed: HashSet<String>,
     pub sizes: HashMap<String, Size>,
-    pub selected: BTreeSet<String>,
     /// Models the last download couldn't get, and why.
     pub failed: BTreeMap<String, String>,
     pub download: Option<Download>,
@@ -200,7 +199,6 @@ impl Library {
             filter: Filter::default(),
             installed: HashSet::new(),
             sizes: HashMap::new(),
-            selected: BTreeSet::new(),
             failed: BTreeMap::new(),
             download: None,
             late: Vec::new(),
@@ -245,8 +243,6 @@ impl Library {
     }
 
     fn set_installed(&mut self, installed: HashSet<String>, catalog: &ModelCatalog) {
-        // Installed models can't be selected for download.
-        self.selected.retain(|id| !installed.contains(id));
         self.installed = installed;
         if self.filter.installed_only {
             self.apply_filter(catalog);
@@ -294,7 +290,7 @@ impl Library {
         }
     }
 
-    // -- filtering and selection --------------------------------------------------------
+    // -- filtering and sorting ----------------------------------------------------------
 
     /// Refill `visible` from the filter and the sort order.
     pub fn apply_filter(&mut self, catalog: &ModelCatalog) {
@@ -348,21 +344,13 @@ impl Library {
             .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
     }
 
-    /// A column header was clicked: sort by it, or turn its order around.
+    /// Sort by `by`, or turn the order around when it is that already.
     pub fn toggle_sort(&mut self, by: SortBy, catalog: &ModelCatalog) {
         self.sort = Some(match self.sort {
             Some((current, desc)) if current == by => (by, !desc),
             _ => (by, by.default_descending()),
         });
         self.apply_filter(catalog);
-    }
-
-    pub fn select(&mut self, id: &str, selected: bool) {
-        if selected {
-            self.selected.insert(id.to_string());
-        } else {
-            self.selected.remove(id);
-        }
     }
 
     /// Nothing else is touching the models.
@@ -378,23 +366,6 @@ impl Library {
     }
 
     // -- download -----------------------------------------------------------------------
-
-    /// Queue the selected models. Returns what to pass to [`download_queue`], or `None` when
-    /// nothing is selected or something else is using the models.
-    pub fn begin_download(&mut self, job_busy: bool) -> Option<(DownloadQueue, CancelToken)> {
-        if !self.can_modify(job_busy) || self.selected.is_empty() {
-            return None;
-        }
-        // In list order, so the progress follows what the user sees.
-        let queue: Vec<String> = self
-            .rows
-            .iter()
-            .filter(|r| self.selected.contains(&r.id))
-            .map(|r| r.id.clone())
-            .collect();
-        self.failed.clear();
-        Some(self.start_download(queue))
-    }
 
     fn start_download(&mut self, queue: Vec<String>) -> (DownloadQueue, CancelToken) {
         let waiting = DownloadQueue::new(queue.iter().cloned());
@@ -418,9 +389,8 @@ impl Library {
         if let Some(download) = &mut self.download {
             // The finished ones count what they really were, also those that failed half way.
             let left = download.queue.iter().skip(download.processed);
-            let left = selection_total(left, &self.sizes);
-            download.total_bytes =
-                (left.unknown == 0).then_some(download.tally.finished() + left.bytes);
+            let left = total_size(left, &self.sizes);
+            download.total_bytes = left.map(|left| download.tally.finished() + left);
         }
     }
 
@@ -566,7 +536,6 @@ impl Library {
                     download.tally.finish_model(size);
                     download.processed += 1;
                     download.current = None;
-                    self.selected.remove(&id);
                     self.installed.insert(id);
                     changed = true;
                 }
@@ -700,11 +669,8 @@ mod tests {
         };
         lib.apply_filter(&catalog);
         assert!(lib.visible.is_empty());
-        lib.select("a", true);
-        lib.select("b", true);
         lib.set_installed(HashSet::from(["a".to_string()]), &catalog);
         assert_eq!(shown(&lib), ["a"], "the installed filter follows");
-        assert_eq!(lib.selected, BTreeSet::from(["b".to_string()]));
     }
 
     #[test]
@@ -721,19 +687,15 @@ mod tests {
     }
 
     #[test]
-    fn download_goes_in_list_order_and_counts_failures() {
+    fn a_download_counts_its_failures() {
         let mut lib = library();
-        assert!(lib.begin_download(false).is_none(), "nothing selected");
-        lib.select("a", true);
-        lib.select("b", true);
-        assert!(lib.begin_download(true).is_none(), "a job is running");
-        assert!(lib.begin_download(false).is_some());
+        let _ = start(&mut lib, "b");
+        assert!(matches!(lib.enqueue("a", false), Enqueued::Waiting));
         let download = lib.download.as_ref().unwrap();
         assert_eq!(download.queue, ["b", "a"]);
         assert_eq!(download.total_bytes, Some(150));
         assert!(!lib.can_modify(false));
         assert_eq!(lib.unfinished(), Some(Work::Models));
-        assert!(lib.begin_download(false).is_none(), "already downloading");
 
         assert!(!lib.on_download_events(vec![
             DownloadEvent::Started("b".into()),
@@ -750,7 +712,6 @@ mod tests {
         let d = lib.download.as_ref().unwrap();
         assert_eq!((d.processed, d.tally.done()), (2, 50));
         assert!(lib.installed.contains("b"));
-        assert_eq!(lib.selected, BTreeSet::from(["a".to_string()]));
 
         assert_eq!(
             lib.finish_download(Ok(())),
@@ -764,12 +725,12 @@ mod tests {
         assert_eq!(lib.unfinished(), None);
 
         // Trying again forgets the old failure.
-        let (_, cancel) = lib.begin_download(false).unwrap();
+        let (_, cancel) = start(&mut lib, "a");
         assert!(lib.failed.is_empty());
         cancel.cancel();
         assert_eq!(lib.unfinished(), None, "the user stopped it");
         assert_eq!(lib.finish_download(Ok(())), DownloadOutcome::Installed);
-        lib.begin_download(false).unwrap();
+        let _ = start(&mut lib, "a");
         assert_eq!(
             lib.finish_download(Err(vopre_env::Error::Cancelled)),
             DownloadOutcome::Cancelled
@@ -941,8 +902,6 @@ mod tests {
         assert!(!lib.begin_delete("b", false));
         assert_eq!(lib.row_state("a"), RowState::Deleting);
         assert!(matches!(lib.enqueue("b", false), Enqueued::Refused));
-        lib.select("b", true);
-        assert!(lib.begin_download(false).is_none());
         lib.deleting = None;
         assert!(lib.can_modify(false));
     }

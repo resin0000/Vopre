@@ -16,11 +16,6 @@ enum Look {
     Ghost,
     Danger,
     Info,
-    /// One of several. `quiet`: nothing around those that aren't picked.
-    Choice {
-        picked: bool,
-        quiet: bool,
-    },
 }
 
 impl Look {
@@ -29,9 +24,6 @@ impl Look {
             Self::Primary => Face::Accent,
             Self::Standard | Self::Danger | Self::Info => Face::Neutral,
             Self::Ghost => Face::Quiet,
-            Self::Choice { picked: true, .. } => Face::Picked,
-            Self::Choice { quiet: true, .. } => Face::Quiet,
-            Self::Choice { quiet: false, .. } => Face::Recessed,
         }
     }
 
@@ -40,15 +32,7 @@ impl Look {
             Self::Primary => on_accent(),
             Self::Danger => danger_color(),
             Self::Info => accent_text(),
-            Self::Choice { picked: false, .. } => secondary_color(),
-            Self::Standard | Self::Ghost | Self::Choice { .. } => text_color(),
-        }
-    }
-
-    fn ink_hovered(self) -> AdaptiveColor {
-        match self {
-            Self::Choice { .. } => text_color(),
-            _ => self.ink(),
+            Self::Standard | Self::Ghost => text_color(),
         }
     }
 }
@@ -67,11 +51,10 @@ pub struct Button {
     text: Reactive<SharedString>,
     icon: Option<Reactive<Icon>>,
     icon_only: bool,
-    look: Reactive<Look>,
+    look: Look,
     height: Height,
     disabled: Reactive<bool>,
     loading: Reactive<bool>,
-    selected: Option<Reactive<bool>>,
     tooltip: Option<Reactive<SharedString>>,
     element: Option<ElementRef>,
     on_press: Option<Box<dyn Fn()>>,
@@ -83,11 +66,10 @@ pub fn button(text: impl IntoReactive<SharedString>) -> Button {
         text: text.into_reactive(),
         icon: None,
         icon_only: false,
-        look: Reactive::Static(Look::Standard),
+        look: Look::Standard,
         height: Height::Normal,
         disabled: Reactive::Static(false),
         loading: Reactive::Static(false),
-        selected: None,
         tooltip: None,
         element: None,
         on_press: None,
@@ -134,7 +116,7 @@ impl Button {
     }
 
     fn look(mut self, look: Look) -> Self {
-        self.look = Reactive::Static(look);
+        self.look = look;
         self
     }
 
@@ -177,19 +159,6 @@ impl Button {
         self
     }
 
-    /// One of several (a tab, a filter): while `selected` it has the face of a picked segment, else
-    /// it is flat, or quiet if [`Button::ghost`] came before.
-    pub fn selected(mut self, selected: impl IntoReactive<bool>) -> Self {
-        let selected = selected.into_reactive();
-        let (rest, on) = (self.look, selected.clone());
-        self.look = Reactive::Bound(std::rc::Rc::new(move || Look::Choice {
-            picked: on.get(),
-            quiet: rest.get() == Look::Ghost,
-        }));
-        self.selected = Some(selected);
-        self
-    }
-
     /// Shown while the pointer rests on it, also when disabled: say why there.
     pub fn tooltip(mut self, text: impl IntoReactive<SharedString>) -> Self {
         self.tooltip = Some(text.into_reactive());
@@ -220,27 +189,17 @@ impl IntoElement for Button {
             height,
             disabled,
             loading,
-            selected,
             tooltip: hint,
             element,
             on_press,
         } = self;
-        let look = computed(move || look.get());
         let loading = computed(move || loading.get());
         let disabled = computed(move || disabled.get());
         let off = move || disabled.get() || loading.get();
         let ink = move || match (loading.get(), disabled.get()) {
             (_, true) => tertiary_color(),
             (true, false) => secondary_color(),
-            (false, false) => look.get().ink(),
-        };
-        // A choice that isn't picked is quieter until the pointer is on it.
-        let hovered_ink = move || {
-            if off() {
-                ink()
-            } else {
-                look.get().ink_hovered()
-            }
+            (false, false) => look.ink(),
         };
         let (tall, pad, glyph_size) = match height {
             Height::Big => (2.75, 1.625, 1.0),
@@ -270,14 +229,11 @@ impl IntoElement for Button {
             Height::Big => el.rounded(control_radius_outer()),
             _ => el.rounded(control_radius()),
         };
-        el = button_face(el, move || look.get().face(), off);
+        el = button_face(el, move || look.face(), off);
         if icon_only {
             el = el.w(rem(tall));
         } else {
             el = el.px(rem(pad));
-        }
-        if let Some(selected) = selected {
-            el = el.selected(selected);
         }
         if let Some(hint) = hint {
             el = el.tooltip(tooltip(hint));
@@ -298,10 +254,7 @@ impl IntoElement for Button {
         }))
         .children((!has_glyph).then(|| when(loading, move || spinner(glyph_size).text_color(ink))))
         .children((!icon_only).then(|| {
-            let content = text(name)
-                .text_color(ink)
-                .group_hover(move |s| s.text_color(hovered_ink))
-                .number_of_lines(1_u32);
+            let content = text(name).text_color(ink).number_of_lines(1_u32);
             match height {
                 Height::XSmall => content.text_xs(),
                 _ => body_size(content),

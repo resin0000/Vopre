@@ -71,7 +71,10 @@ impl Songs {
                     self.songs.set(list.songs);
                     self.list.set(List::Loaded);
                 }
-                Err(err) => self.list.set(List::Failed(err.to_string())),
+                Err(err) => {
+                    log::warn!("could not read the songs: {err}");
+                    self.list.set(List::Failed(err.user_text()));
+                }
             }
         });
         // Only the newest answer counts.

@@ -2,19 +2,17 @@
 //! asks for to `on_change`, where the screen stores it.
 
 use nsh_base::{
-    CheckboxElement, SelectEvent, SelectItem, SliderElement, SliderValue, SwitchElement,
-    checkbox as checkbox_, radio, radio_group as radio_group_, select as select_,
+    SelectEvent, SelectItem, SliderElement, SliderValue, SwitchElement, select as select_,
     slider as slider_, switch as switch_,
 };
 use nsh_core::element::StyleRefinement;
-use nsh_core::geometry::Axis;
 use nsh_core::prelude::*;
 
 use super::face::hovered;
 use super::tokens::{
     accent, body_size, card_radius, control_radius, control_radius_outer, floating_small,
-    groove_color, knob_shadow, on_accent, outline_color, raised_color, secondary_color,
-    subtle_color, tertiary_color, text_color, track_line,
+    groove_color, knob_shadow, raised_color, secondary_color, subtle_color, tertiary_color,
+    text_color, track_line,
 };
 use super::{Face, Icon, button_face, face, full_text_on_hover, icon, label, rem, row, tooltip};
 
@@ -24,7 +22,6 @@ pub struct Choice<T> {
     value: T,
     text: Reactive<SharedString>,
     tooltip: Option<Reactive<SharedString>>,
-    disabled: Reactive<bool>,
 }
 
 impl<T> Choice<T> {
@@ -33,18 +30,11 @@ impl<T> Choice<T> {
             value,
             text: text.into_reactive(),
             tooltip: None,
-            disabled: Reactive::Static(false),
         }
     }
 
     pub fn tooltip(mut self, text: impl IntoReactive<SharedString>) -> Self {
         self.tooltip = Some(text.into_reactive());
-        self
-    }
-
-    /// Only this one; the control's own `disabled` turns off all.
-    pub fn disabled(mut self, disabled: impl IntoReactive<bool>) -> Self {
-        self.disabled = disabled.into_reactive();
         self
     }
 }
@@ -93,11 +83,9 @@ pub fn segments<T: Clone + PartialEq + 'static>(
                 value,
                 text: title,
                 tooltip: hint,
-                disabled: one_off,
             } = choice;
             let own = value.clone();
             let on = computed(move || current.with(|current| current.as_ref() == Some(&own)));
-            let off = computed(move || disabled.get() || one_off.get());
             let (spoken, on_change) = (title.clone(), on_change.clone());
             // Room beside the text, which goes first when there is little.
             let side = || view().w(rem(0.625)).flex_grow(1.0).flex_shrink(1000.0);
@@ -114,7 +102,7 @@ pub fn segments<T: Clone + PartialEq + 'static>(
                         on_change(value.clone());
                     }
                 })
-                .disabled(off)
+                .disabled(disabled)
                 .selected(on)
                 .role(AccessibilityRole::Radio)
                 .accessibility_label(move || Some(spoken.get()))
@@ -128,18 +116,18 @@ pub fn segments<T: Clone + PartialEq + 'static>(
                 .rounded(control_radius())
                 .group()
                 .focus_visible(focus_ring);
-            let segment = button_face(segment, kind, move || off.get())
+            let segment = button_face(segment, kind, move || disabled.get())
                 .child(side())
                 .child(
                     body_size(text(title))
                         .flex_shrink(1.0)
                         .number_of_lines(1_u32)
-                        .text_color(move || match (off.get(), on.get()) {
+                        .text_color(move || match (disabled.get(), on.get()) {
                             (true, _) => tertiary_color(),
                             (false, true) => text_color(),
                             (false, false) => secondary_color(),
                         })
-                        .group_hover(move |s| s.text_color(ink(off))),
+                        .group_hover(move |s| s.text_color(ink(disabled))),
                 )
                 .child(side());
             match hint {
@@ -164,63 +152,6 @@ pub fn focus_ring(s: StyleRefinement) -> StyleRefinement {
     s.outline(px(2.0))
         .outline_color(text_color)
         .outline_offset(px(1.0))
-}
-
-/// The frame of a checkbox or radio button.
-fn frame(on: Memo<bool>, off: Memo<bool>) -> impl Fn() -> AdaptiveColor + Copy + 'static {
-    move || match (on.get(), off.get()) {
-        (true, _) => on_color(off)(),
-        (false, true) => groove_color(),
-        (false, false) => outline_color(),
-    }
-}
-
-/// What is on the accent in a control.
-fn mark(off: Memo<bool>) -> impl Fn() -> AdaptiveColor + Copy + 'static {
-    move || {
-        if off.get() {
-            tertiary_color()
-        } else {
-            on_accent()
-        }
-    }
-}
-
-/// A box to tick, with its text.
-pub fn checkbox(
-    value: impl IntoReactive<bool>,
-    title: impl IntoReactive<SharedString>,
-    disabled: impl IntoReactive<bool>,
-    on_change: impl Fn(bool) + 'static,
-) -> CheckboxElement {
-    let value = signal_like_bool(value);
-    let disabled = signal_like_bool(disabled);
-    let title = title.into_reactive();
-    let spoken = title.clone();
-    checkbox_()
-        .checked(value)
-        .disabled(disabled)
-        .accessibility_label(move || Some(spoken.get()))
-        .on_change(move |v: &bool| on_change(*v))
-        .flex_row()
-        .items_center()
-        .gap(rem(0.5))
-        .indicator_style(move |s| {
-            s.size(rem(1.0))
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .rounded(rem(0.25))
-                .border_1()
-                .border_color(frame(value, disabled))
-                .checked(move |s| s.bg(on_color(disabled)))
-        })
-        .indicator(when(value, move || {
-            icon(Icon::Check, 0.75).text_color(mark(disabled))
-        }))
-        .rounded(rem(0.25))
-        .focus_visible(focus_ring)
-        .child(label(title).flex_shrink(1.0).text_color(ink(disabled)))
 }
 
 /// An on/off switch, with its text. In a row that has its name already, give it an empty text and
@@ -423,63 +354,4 @@ pub fn select<T: Clone + PartialEq + 'static>(
                     }
                 })),
         )
-}
-
-/// Choices one below the other, each with room for a longer text.
-pub fn radio_group<T: Clone + PartialEq + 'static>(
-    name: impl IntoReactive<SharedString>,
-    value: impl IntoReactive<T>,
-    choices: impl IntoIterator<Item = Choice<T>>,
-    disabled: impl IntoReactive<bool>,
-    on_change: impl Fn(T) + 'static,
-) -> impl IntoElement {
-    let name = name.into_reactive();
-    let value = value.into_reactive();
-    let current = signal_like(move || value.get());
-    let disabled = signal_like_bool(disabled);
-    let on_change = std::rc::Rc::new(on_change);
-    radio_group_()
-        .axis(Axis::Vertical)
-        .accessibility_label(move || Some(name.get()))
-        .gap(rem(0.5))
-        .children(choices.into_iter().map(|choice| {
-            let Choice {
-                value,
-                text: title,
-                tooltip: hint,
-                disabled: one_off,
-            } = choice;
-            let own = value.clone();
-            let on = computed(move || current.with(|current| current.as_ref() == Some(&own)));
-            let off = computed(move || disabled.get() || one_off.get());
-            let (spoken, on_change) = (title.clone(), on_change.clone());
-            let option = radio()
-                .checked(on)
-                .disabled(off)
-                .accessibility_label(move || Some(spoken.get()))
-                .on_change(move |_: &bool| on_change(value.clone()))
-                .flex_row()
-                .items_center()
-                .gap(rem(0.5))
-                .rounded(rem(0.25))
-                .focus_visible(focus_ring)
-                .child(
-                    view()
-                        .size(rem(1.0))
-                        .flex_none()
-                        .items_center()
-                        .justify_center()
-                        .rounded_full()
-                        .border_1()
-                        .border_color(frame(on, off))
-                        .child(when(on, move || {
-                            view().size(rem(0.5)).rounded_full().bg(on_color(off))
-                        })),
-                )
-                .child(label(title).flex_shrink(1.0).text_color(ink(off)));
-            match hint {
-                Some(hint) => option.tooltip(tooltip(hint)),
-                None => option,
-            }
-        }))
 }

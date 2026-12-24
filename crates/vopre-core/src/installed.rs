@@ -1,4 +1,4 @@
-//! The installed models as Settings lists them, whatever they are for, and deleting one.
+//! The installed models, whatever they are for.
 
 use std::collections::HashSet;
 
@@ -20,65 +20,34 @@ pub struct InstalledModule {
     pub bytes: u64,
 }
 
-#[derive(Debug, Default)]
-pub struct InstalledModels {
-    /// Largest first.
-    pub modules: Vec<InstalledModule>,
-    /// Waiting for the user to confirm deleting this one.
-    pub pending_delete: Option<String>,
-    pub deleting: Option<String>,
-}
-
-impl InstalledModels {
-    /// Check which models are on disk.
-    pub fn refresh(&mut self, data: &DataDir, catalog: &ModelCatalog) {
-        let all: Vec<&str> = catalog.models.keys().map(String::as_str).collect();
-        let missing: HashSet<&str> = vopre_env::missing_models(data, catalog, &all)
-            .into_iter()
-            .collect();
-        let known = vopre_env::known_sizes(data, catalog, &all);
-        self.modules = catalog
-            .models
-            .iter()
-            .filter(|(id, _)| !missing.contains(id.as_str()))
-            .map(|(id, spec)| {
-                let (arch, role, preset) = describe(catalog, id);
-                InstalledModule {
-                    id: id.clone(),
-                    name: catalog.display_name(id).to_string(),
-                    arch,
-                    role,
-                    preset,
-                    bytes: known
-                        .get(id)
-                        .copied()
-                        .unwrap_or(u64::from(spec.size_mb) * 1024 * 1024),
-                }
-            })
-            .collect();
-        self.modules
-            .sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.name.cmp(&b.name)));
-    }
-
-    pub fn total_bytes(&self) -> u64 {
-        self.modules.iter().map(|m| m.bytes).sum()
-    }
-
-    /// Ask for a confirmation before deleting `id`. `busy`: a job or the library is using the
-    /// models. Returns whether it was accepted.
-    pub fn request_delete(&mut self, id: String, busy: bool) -> bool {
-        let can = !busy && self.deleting.is_none();
-        if can {
-            self.pending_delete = Some(id);
-        }
-        can
-    }
-
-    /// The user confirmed; clear `deleting` when it has ended.
-    pub fn begin_delete(&mut self, id: String) {
-        self.pending_delete = None;
-        self.deleting = Some(id);
-    }
+/// Check which models are on disk. Largest first.
+pub fn installed_models(data: &DataDir, catalog: &ModelCatalog) -> Vec<InstalledModule> {
+    let all: Vec<&str> = catalog.models.keys().map(String::as_str).collect();
+    let missing: HashSet<&str> = vopre_env::missing_models(data, catalog, &all)
+        .into_iter()
+        .collect();
+    let known = vopre_env::known_sizes(data, catalog, &all);
+    let mut modules: Vec<InstalledModule> = catalog
+        .models
+        .iter()
+        .filter(|(id, _)| !missing.contains(id.as_str()))
+        .map(|(id, spec)| {
+            let (arch, role, preset) = describe(catalog, id);
+            InstalledModule {
+                id: id.clone(),
+                name: catalog.display_name(id).to_string(),
+                arch,
+                role,
+                preset,
+                bytes: known
+                    .get(id)
+                    .copied()
+                    .unwrap_or(u64::from(spec.size_mb) * 1024 * 1024),
+            }
+        })
+        .collect();
+    modules.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.name.cmp(&b.name)));
+    modules
 }
 
 /// Architecture, role and best preset of a model.
@@ -157,16 +126,5 @@ mod tests {
             )
         );
         assert_eq!(d("new"), ("AI".into(), Some(ModelRole::Shared), None));
-    }
-
-    #[test]
-    fn deleting_needs_a_confirmation_and_goes_one_at_a_time() {
-        let mut models = InstalledModels::default();
-        assert!(!models.request_delete("a".into(), true));
-        assert!(models.request_delete("a".into(), false));
-        assert_eq!(models.pending_delete.as_deref(), Some("a"));
-        models.begin_delete("a".into());
-        assert_eq!(models.pending_delete, None);
-        assert!(!models.request_delete("b".into(), false));
     }
 }

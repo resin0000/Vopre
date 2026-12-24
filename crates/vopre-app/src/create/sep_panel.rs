@@ -6,11 +6,13 @@ use vopre_core::job::StartPage;
 use vopre_core::settings::{MAX_BPM, MIN_BPM, Tier};
 use vopre_protocol::JobMode;
 
-use super::parts::{hinted, words};
+use super::parts::words;
 use super::{Create, texts};
 use crate::shared::tier_label;
 use crate::t;
-use crate::ui::{Choice, custom_row, group, label, link_row, number_input, secondary, segments};
+use crate::ui::{
+    Choice, custom_row, group, label, link_row, number_input, option_row, secondary, segments,
+};
 
 impl Create {
     pub(super) fn separation_group(self) -> View {
@@ -66,11 +68,9 @@ impl Create {
                 t!("create.tempo.caption")
             }
         };
-        custom_row(
-            words(
-                hinted(|| t!("create.tempo.title"), || t!("create.tempo.hint")),
-                secondary(caption),
-            ),
+        option_row(
+            || t!("create.tempo.title"),
+            Some(caption.into_reactive()),
             number_input(
                 || t!("create.tempo.title"),
                 move || self.bpm(page),

@@ -6,10 +6,10 @@ use vopre_core::job::StartPage;
 use vopre_protocol::LyricLanguage;
 
 use super::Create;
-use super::parts::{SUB, SUB_SUB, below, hinted, more_rows, words};
+use super::parts::{SUB, SUB_SUB, below, more_rows, words};
 use crate::t;
 use crate::ui::{
-    Choice, custom_row, expander, option_row, rem, secondary, segments, switch, text_area,
+    Choice, custom_row, expander, label, option_row, rem, secondary, segments, switch, text_area,
 };
 
 /// The box grows with the lyrics between these.
@@ -18,22 +18,15 @@ const LINES: (f32, f32) = (4.0, 8.0);
 impl Create {
     pub(super) fn lyric_rows(self, page: StartPage) -> View {
         let on = computed(move || self.job.option(|o| o.lyric_enabled));
-        let text_only = computed(move || {
-            self.job
-                .option(|o| o.lyric_enabled && !o.effective_main_midi())
-        });
         let caption = move || {
-            if text_only.get() {
+            if on.get() && self.lyrics_are_only_text() {
                 t!("job.lyric.text_only")
             } else {
                 t!("create.lyrics.caption")
             }
         };
         let master = custom_row(
-            words(
-                hinted(|| t!("create.lyrics.title"), || t!("job.lyric.hint")),
-                secondary(caption),
-            ),
+            words(label(|| t!("create.lyrics.title")), secondary(caption)),
             switch(on, "", false, move |on| {
                 if on {
                     self.show_lyrics.set(true);
@@ -56,6 +49,11 @@ impl Create {
                 ]
             }))
         }))
+    }
+
+    /// There are no notes to align them to, nor are they recognized. Tracked.
+    fn lyrics_are_only_text(self) -> bool {
+        !self.job.option(|o| o.effective_main_midi())
     }
 
     fn language_row(self) -> View {
@@ -107,7 +105,13 @@ impl Create {
                 move |text| self.set_lyrics(page, text),
             )
             .h(move || rem(lines() * 1.25 + 1.0)())
-            .placeholder(|| t!("job.lyric.placeholder")),
+            .placeholder(move || {
+                if self.lyrics_are_only_text() {
+                    t!("job.lyric.placeholder_text_only")
+                } else {
+                    t!("job.lyric.placeholder")
+                }
+            }),
         )
     }
 }

@@ -21,7 +21,6 @@ impl Create {
             url: self.url.get(),
             inst_url: self.inst_url.get(),
             lyrics: self.lyrics.get(),
-            ..JobForm::default()
         }
     }
 

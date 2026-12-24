@@ -483,42 +483,18 @@ download:
     ko: "%{done} / %{total} · %{percent}%"
 
 models:
-  open:
-    en: "Models"
-    zh-TW: "模型庫"
-    zh-CN: "模型库"
-    ja: "モデル"
-    ko: "모델 라이브러리"
   open_busy:
     en: "Downloading models…"
     zh-TW: "正在下載模型…"
     zh-CN: "正在下载模型…"
     ja: "モデルをダウンロード中…"
     ko: "모델 다운로드 중…"
-  title:
-    en: "AI models"
-    zh-TW: "AI 模型庫"
-    zh-CN: "AI 模型库"
-    ja: "AI モデル"
-    ko: "AI 모델 라이브러리"
-  back:
-    en: "Back"
-    zh-TW: "返回"
-    zh-CN: "返回"
-    ja: "戻る"
-    ko: "뒤로"
   count:
     en: "%{installed} of %{total} installed · %{size}"
     zh-TW: "已安裝 %{installed} / 共 %{total} 個 · %{size}"
     zh-CN: "已安装 %{installed} / 共 %{total} 个 · %{size}"
     ja: "%{total} 個中 %{installed} 個をインストール済み · %{size}"
     ko: "설치됨 %{installed} / 전체 %{total}개 · %{size}"
-  search:
-    en: "Search by name, architecture or stem"
-    zh-TW: "以名稱、架構或分軌搜尋"
-    zh-CN: "按名称、架构或分轨搜索"
-    ja: "名前・アーキテクチャ・ステムで検索"
-    ko: "이름, 아키텍처 또는 스템으로 검색"
   search_label:
     en: "Search models"
     zh-TW: "搜尋模型"
@@ -676,12 +652,6 @@ models:
       zh-CN: "已安装"
       ja: "インストール済み"
       ko: "설치됨"
-    not_installed:
-      en: "Not installed"
-      zh-TW: "未安裝"
-      zh-CN: "未安装"
-      ja: "未インストール"
-      ko: "미설치"
     downloading:
       en: "Downloading"
       zh-TW: "下載中"
@@ -738,37 +708,6 @@ models:
     zh-CN: "任务处理中，完成后才能下载或删除模型。"
     ja: "処理を実行中です。終わるとモデルのダウンロード・削除ができます。"
     ko: "작업이 실행 중입니다. 완료된 후 모델을 다운로드하거나 삭제할 수 있습니다."
-  selection:
-    none:
-      en: "Select the models to download"
-      zh-TW: "勾選要下載的模型"
-      zh-CN: "勾选要下载的模型"
-      ja: "ダウンロードするモデルを選んでください"
-      ko: "다운로드할 모델을 선택하세요"
-    summary:
-      en: "%{count} selected · %{size}"
-      zh-TW: "已選 %{count} 個 · %{size}"
-      zh-CN: "已选 %{count} 个 · %{size}"
-      ja: "%{count} 個を選択 · %{size}"
-      ko: "%{count}개 선택됨 · %{size}"
-    summary_partial:
-      en: "%{count} selected · %{size} + %{unknown} of unknown size"
-      zh-TW: "已選 %{count} 個 · %{size}，另有 %{unknown} 個大小未知"
-      zh-CN: "已选 %{count} 个 · %{size}，另有 %{unknown} 个大小未知"
-      ja: "%{count} 個を選択 · %{size}（ほか %{unknown} 個はサイズ不明）"
-      ko: "%{count}개 선택됨 · %{size} (크기 불명 %{unknown}개 포함)"
-    summary_unknown:
-      en: "%{count} selected · size unknown"
-      zh-TW: "已選 %{count} 個 · 大小未知"
-      zh-CN: "已选 %{count} 个 · 大小未知"
-      ja: "%{count} 個を選択 · サイズ不明"
-      ko: "%{count}개 선택됨 · 크기 알 수 없음"
-    clear:
-      en: "Clear selection"
-      zh-TW: "取消全部勾選"
-      zh-CN: "取消全选"
-      ja: "選択を解除"
-      ko: "선택 해제"
   download:
     button:
       en: "Download"
@@ -783,12 +722,6 @@ models:
     ja: "ダウンロードしない"
     ko: "다운로드 안 함"
   delete:
-    button:
-      en: "Delete…"
-      zh-TW: "刪除…"
-      zh-CN: "删除…"
-      ja: "削除…"
-      ko: "삭제…"
     title:
       en: "Delete “%{name}”?"
       zh-TW: "要刪除「%{name}」嗎？"
@@ -1176,49 +1109,6 @@ stage:
     zh-CN: "和声转 MIDI"
     ja: "ハモリ → MIDI"
     ko: "화음 → MIDI"
-  lyric:
-    title:
-      en: "Lyrics (optional)"
-      zh-TW: "歌詞對齊與標註（選用）"
-      zh-CN: "歌词对齐与标注（可选）"
-      ja: "歌詞アライメント・ルビ（任意）"
-      ko: "가사 정렬 및 발음 표기 (선택)"
-    enable:
-      en: "Align lyrics to MIDI and export 08_Lyrics.txt"
-      zh-TW: "啟用歌詞對齊（並另存 08_Lyrics.txt）"
-      zh-CN: "启用歌词对齐（并另存 08_Lyrics.txt）"
-      ja: "歌詞を MIDI に合わせ 08_Lyrics.txt を出力"
-      ko: "가사를 MIDI에 정렬하고 08_Lyrics.txt 내보내기"
-    ja:
-      en: "Japanese"
-      zh-TW: "日文"
-      zh-CN: "日文"
-      ja: "日本語"
-      ko: "일본어"
-    zh:
-      en: "Mandarin"
-      zh-TW: "中文"
-      zh-CN: "中文"
-      ja: "中国語"
-      ko: "중국어"
-    romanization:
-      en: "Add line-by-line Romaji / Pinyin"
-      zh-TW: "逐行標註羅馬拼音／漢語拼音"
-      zh-CN: "逐行标注罗马音 / 汉语拼音"
-      ja: "ローマ字／ピンインを行ごとに併記"
-      ko: "줄별 로마자 표기 / 병음 추가"
-    placeholder:
-      en: "Paste reference lyrics here (optional)..."
-      zh-TW: "在此貼上參考歌詞（選填，留空則自動辨識）…"
-      zh-CN: "在此粘贴参考歌词（选填，留空则自动识别）…"
-      ja: "参考歌詞を貼り付け（任意・空欄なら自動認識）…"
-      ko: "참고 가사를 여기에 붙여넣으세요 (선택 사항, 비워두면 자동 인식)…"
-    hint:
-      en: "With lyrics pasted, 08_Lyrics.txt is saved line by line; TiFA downloads PyTorch weights and converts to ONNX on first run."
-      zh-TW: "有貼入歌詞時會逐行存為 08_Lyrics.txt；首次使用 TiFA 會從上游下載並於本機轉換為 ONNX。"
-      zh-CN: "贴入歌词后会逐行保存为 08_Lyrics.txt；首次使用 TiFA 会从上游下载并在本地转换为 ONNX。"
-      ja: "歌詞を入力すると 08_Lyrics.txt に行単位で保存されます。初回使用時は TiFA を取得して ONNX に変換します。"
-      ko: "가사를 입력하면 08_Lyrics.txt에 줄 단위로 저장됩니다. 처음 실행 시 TiFA 가중치를 다운로드하여 ONNX로 변환합니다."
   export:
     en: "Exporting files"
     zh-TW: "匯出檔案"
@@ -1246,12 +1136,6 @@ stage:
 
 job:
   source:
-    title:
-      en: "Source"
-      zh-TW: "來源"
-      zh-CN: "来源"
-      ja: "ソース"
-      ko: "소스"
     file:
       en: "Audio file"
       zh-TW: "本機音檔"
@@ -1264,54 +1148,18 @@ job:
       zh-CN: "YouTube 链接"
       ja: "YouTube のリンク"
       ko: "YouTube 링크"
-    no_file:
-      en: "No file chosen"
-      zh-TW: "尚未選擇音檔"
-      zh-CN: "尚未选择音频"
-      ja: "ファイルが選択されていません"
-      ko: "선택된 파일 없음"
-    choose:
-      en: "Choose…"
-      zh-TW: "選擇…"
-      zh-CN: "选择…"
-      ja: "選択…"
-      ko: "선택…"
-    inst_hint:
-      en: "Optional: the released off-vocal track (a YouTube link or a local file) gives a cleaner vocal split. A link is downloaded with the song; right-click the box to paste."
-      zh-TW: "選用：提供原版伴奏（YouTube 連結或本機音檔）可提升人聲分離品質。連結會和歌曲一起下載；在框內按右鍵可直接貼上。"
-      zh-CN: "可选：提供原版伴奏（YouTube 链接或本地音频）可提升人声分离品质。链接会和歌曲一起下载；在框内右键可直接粘贴。"
-      ja: "任意：配布のオフボーカル（YouTube リンクまたはローカルファイル）を使うとボーカル分離の精度が上がります。リンクは曲と一緒にダウンロードされます。枠内で右クリックすると貼り付けられます。"
-      ko: "선택: 공식 반주(YouTube 링크 또는 로컬 파일)를 제공하면 보컬 분리 품질이 향상됩니다. 링크는 곡과 함께 다운로드되며, 칸에서 오른쪽 클릭하면 바로 붙여 넣습니다."
     inst_choose:
       en: "File…"
       zh-TW: "選擇檔案…"
       zh-CN: "选择文件…"
       ja: "ファイル…"
       ko: "파일…"
-    keep_video:
-      en: "Keep the video (muted)"
-      zh-TW: "保留影片（靜音）"
-      zh-CN: "保留视频（静音）"
-      ja: "動画も保存（無音）"
-      ko: "영상 저장 (무음)"
-    keep_video_hint:
-      en: "Saves the video (up to 1080p H.264) without sound next to the stems, with black frames added at the start so it lines up with them."
-      zh-TW: "把影片（最高 1080p H.264）去掉聲音存在分軌旁邊，開頭補黑畫面，和分軌從 0 秒對齊。"
-      zh-CN: "把视频（最高 1080p H.264）去掉声音保存在分轨旁，开头补黑画面，与分轨从 0 秒对齐。"
-      ja: "動画（最大 1080p H.264）を無音でステムと同じ場所に保存します。先頭に黒画面を加えて、ステムと 0 秒から揃えます。"
-      ko: "영상(최대 1080p H.264)을 소리 없이 트랙 옆에 저장합니다. 앞에 검은 화면을 넣어 트랙과 0초부터 맞춥니다."
     inst_url:
       en: "Official instrumental link"
       zh-TW: "官方伴奏連結"
       zh-CN: "官方伴奏链接"
       ja: "公式オフボーカルのリンク"
       ko: "공식 반주 링크"
-    inst_url_placeholder:
-      en: "Official instrumental: YouTube link (optional)"
-      zh-TW: "官方伴奏：YouTube 連結（選用）"
-      zh-CN: "官方伴奏：YouTube 链接（可选）"
-      ja: "公式オフボーカル：YouTube リンク（任意）"
-      ko: "공식 반주: YouTube 링크 (선택)"
     inst_bad_url:
       en: "The official instrumental link isn't a web link (it should start with https://)."
       zh-TW: "官方伴奏的連結格式不正確（應以 https:// 開頭）。"
@@ -1336,30 +1184,12 @@ job:
       zh-CN: "取消选择此音频"
       ja: "音声ファイルの選択を解除"
       ko: "오디오 파일 선택 해제"
-    inst_unpick:
-      en: "Deselect the official instrumental file"
-      zh-TW: "取消選擇官方伴奏音檔"
-      zh-CN: "取消选择官方伴奏音频"
-      ja: "公式オフボーカルの選択を解除"
-      ko: "공식 반주 파일 선택 해제"
     choose_prompt:
       en: "Choose an audio file (WAV, FLAC or MP3)"
       zh-TW: "選擇音檔（WAV、FLAC 或 MP3）"
       zh-CN: "选择音频文件（WAV、FLAC 或 MP3）"
       ja: "音声ファイルを選択（WAV・FLAC・MP3）"
       ko: "오디오 파일 선택 (WAV, FLAC 또는 MP3)"
-    file_hint:
-      en: "WAV, FLAC or MP3"
-      zh-TW: "支援 WAV、FLAC、MP3"
-      zh-CN: "支持 WAV、FLAC、MP3"
-      ja: "WAV・FLAC・MP3 に対応"
-      ko: "WAV, FLAC, MP3 지원"
-    url_hint:
-      en: "The audio is downloaded, then processed"
-      zh-TW: "將先下載音訊再進行處理"
-      zh-CN: "将先下载音频再进行处理"
-      ja: "音声をダウンロードしてから処理します"
-      ko: "오디오를 다운로드한 뒤 처리합니다"
     unsupported:
       en: "Only WAV, FLAC and MP3 files are supported."
       zh-TW: "僅支援 WAV、FLAC 與 MP3 檔案。"
@@ -1409,12 +1239,6 @@ job:
       zh-CN: "无法加载歌曲：%{error}"
       ja: "曲を読み込めませんでした：%{error}"
       ko: "곡을 불러오지 못했습니다: %{error}"
-    empty:
-      en: "No processed songs yet"
-      zh-TW: "尚無已處理的歌曲"
-      zh-CN: "暂无已处理的歌曲"
-      ja: "処理済みの曲はまだありません"
-      ko: "아직 처리된 곡이 없습니다"
     refresh:
       en: "Refresh"
       zh-TW: "重新整理"
@@ -1441,30 +1265,12 @@ job:
       ja: "この曲を読み込めませんでした：%{error}"
       ko: "이 곡을 불러오지 못했습니다: %{error}"
   sep:
-    title:
-      en: "Separation and transcription"
-      zh-TW: "分軌與辨識"
-      zh-CN: "分轨与识别"
-      ja: "分離と認識"
-      ko: "트랙 분리 및 채보"
-    auto:
-      en: "Automatic"
-      zh-TW: "自動"
-      zh-CN: "自动"
-      ja: "自動"
-      ko: "자동"
     manual:
       en: "Manual"
       zh-TW: "手動"
       zh-CN: "手动"
       ja: "手動"
       ko: "수동"
-    three_stems_hint:
-      en: "Main + Backing + Inst"
-      zh-TW: "分離為主唱、和聲、伴奏三軌"
-      zh-CN: "分离为主唱、和声、伴奏三轨"
-      ja: "ボーカル・ハモリ・伴奏の3トラックに分離"
-      ko: "메인 보컬 + 화음 + 반주 3트랙 분리"
     change:
       en: "Change…"
       zh-TW: "更換…"
@@ -1483,12 +1289,6 @@ job:
       zh-CN: "直接用分离后的人声转换 MIDI。适合混响较少的人声；混响较重时可能产生多余音符。"
       ja: "分離したボーカルをそのまま MIDI にする。ドライな声なら十分。残響が多いと余計な音符が出ることがある"
       ko: "분리된 보컬 그대로 MIDI를 만듭니다. 잔향이 적은 보컬에 적합하며, 잔향이 많으면 불필요한 음표가 생길 수 있습니다."
-  sound:
-    en: "Play a sound when a job ends (a different one if it fails)"
-    zh-TW: "處理結束時播放提示音（失敗時使用不同音效）"
-    zh-CN: "处理结束时播放提示音（失败时使用不同音效）"
-    ja: "作業が終わったら音で知らせる（失敗時は別の音）"
-    ko: "작업 종료 시 알림음 재생 (실패 시 다른 소리 사용)"
   tier:
     fast:
       en: "Efficient"
@@ -1526,12 +1326,6 @@ job:
       zh-CN: "分离效果与音符精细度最佳，耗时最长"
       ja: "最もきれいに分離し、音符も最も正確。最も遅い"
       ko: "가장 깔끔한 분리와 정교한 음표, 처리 시간 가장 김"
-    used:
-      en: "Models this uses"
-      zh-TW: "此設定使用的模型"
-      zh-CN: "此设置使用的模型"
-      ja: "この設定で使うモデル"
-      ko: "이 설정에 사용되는 모델"
   dereverb:
     title:
       en: "De-reverb"
@@ -1539,12 +1333,6 @@ job:
       zh-CN: "去混响"
       ja: "リバーブ除去"
       ko: "잔향 제거"
-    only_midi:
-      en: "(only for the MIDI)"
-      zh-TW: "（僅用於 MIDI 轉換）"
-      zh-CN: "（仅用于 MIDI 转换）"
-      ja: "（MIDI 用のみ）"
-      ko: "(MIDI 변환 전용)"
     off:
       en: "Off"
       zh-TW: "關"
@@ -1594,12 +1382,6 @@ job:
       zh-CN: "已修改"
       ja: "変更あり"
       ko: "수정됨"
-    save:
-      en: "Save as preset"
-      zh-TW: "存成預設集"
-      zh-CN: "存为预设"
-      ja: "プリセットに保存"
-      ko: "프리셋으로 저장"
     rename:
       en: "Rename"
       zh-TW: "改名"
@@ -1612,60 +1394,6 @@ job:
       zh-CN: "删除"
       ja: "削除"
       ko: "삭제"
-    manage:
-      en: "Manage modules (%{count})…"
-      zh-TW: "管理已安裝模組 (%{count})…"
-      zh-CN: "管理已安装模块 (%{count})…"
-      ja: "導入済みモジュールを管理 (%{count})…"
-      ko: "설치된 모듈 관리 (%{count})…"
-    modal_title:
-      en: "Installed Modules (%{count})"
-      zh-TW: "已安裝模組（%{count}）"
-      zh-CN: "已安装模块（%{count}）"
-      ja: "インストール済みモジュール（%{count}）"
-      ko: "설치된 모듈 (%{count})"
-    modal_subtitle:
-      en: "Total %{size} · Deleted models can be downloaded again anytime from the Model Library or before a job runs."
-      zh-TW: "合計 %{size} · 刪除後可隨時於模型庫或開始處理時重新下載"
-      zh-CN: "合计 %{size} · 删除后可随时在模型库或开始处理前重新下载"
-      ja: "合計 %{size} · 削除後もモデルライブラリや処理開始時にいつでも再ダウンロードできます"
-      ko: "총 %{size} · 삭제 후에도 모델 라이브러리나 작업 시작 시 언제든 다시 다운로드할 수 있습니다"
-    col_name:
-      en: "Model"
-      zh-TW: "模型名稱"
-      zh-CN: "模型名称"
-      ja: "モデル名"
-      ko: "모델 이름"
-    col_arch:
-      en: "Arch"
-      zh-TW: "架構"
-      zh-CN: "架构"
-      ja: "構造"
-      ko: "아키텍처"
-    col_stage:
-      en: "Stage"
-      zh-TW: "使用環節"
-      zh-CN: "使用环节"
-      ja: "用途"
-      ko: "사용 단계"
-    col_preset:
-      en: "Tier"
-      zh-TW: "預設檔位"
-      zh-CN: "默认档位"
-      ja: "プリセット"
-      ko: "기본 등급"
-    col_size:
-      en: "Size"
-      zh-TW: "大小"
-      zh-CN: "大小"
-      ja: "サイズ"
-      ko: "크기"
-    close:
-      en: "Close"
-      zh-TW: "關閉"
-      zh-CN: "关闭"
-      ja: "閉じる"
-      ko: "닫기"
     save_title:
       en: "Save as preset"
       zh-TW: "存成預設集"
@@ -1916,104 +1644,13 @@ job:
       zh-CN: "请先开启 MIDI 或歌词。"
       ja: "先に MIDI か歌詞をオンにしてください。"
       ko: "먼저 MIDI나 가사를 켜세요."
-  midi:
-    title:
-      en: "Vocal MIDI"
-      zh-TW: "人聲 MIDI 設定"
-      zh-CN: "人声 MIDI 设置"
-      ja: "ボーカル MIDI 設定"
-      ko: "보컬 MIDI"
-    master:
-      en: "Transcribe vocals to MIDI"
-      zh-TW: "人聲轉 MIDI"
-      zh-CN: "人声转 MIDI"
-      ja: "ボーカルを MIDI に変換"
-      ko: "보컬을 MIDI로 변환"
-    drawer_tooltip:
-      en: "Expand or collapse detailed MIDI settings"
-      zh-TW: "展開或收合詳細 MIDI 設定"
-      zh-CN: "展开或收起详细 MIDI 设置"
-      ja: "詳細な MIDI 設定を開閉"
-      ko: "상세 MIDI 설정 펼치기 또는 접기"
-    main_sub:
-      en: "Main vocal to MIDI (single melody line)"
-      zh-TW: "Main 轉 MIDI（單一旋律線）"
-      zh-CN: "Main 转 MIDI（单一旋律线）"
-      ja: "メインを MIDI に変換（単旋律）"
-      ko: "메인 보컬 → MIDI (단일 멜로디 라인)"
-    main_sub_hint:
-      en: "Reads one pitch at a time: duets where singers take turns work; when two singers hold different notes at once, only the stronger line is kept."
-      zh-TW: "一次只辨識一個音高：輪流唱的對唱可以；兩人同時唱不同音時，只會留下較明顯的那一條。"
-      zh-CN: "一次只识别一个音高：轮流唱的对唱可以；两人同时唱不同音时，只会保留较明显的那一条。"
-      ja: "一度に一つの音高だけを認識します。交互に歌うデュエットは対応できますが、二人が同時に別の音を歌う部分は目立つ方の一本だけが残ります。"
-      ko: "한 번에 하나의 음높이만 인식합니다. 번갈아 부르는 듀엣은 가능하지만, 두 사람이 동시에 다른 음을 부르면 더 두드러진 한 줄만 남습니다."
-    backing_sub:
-      en: "Backing vocals to MIDI (experimental)"
-      zh-TW: "Backing 轉 MIDI（實驗性功能）"
-      zh-CN: "Backing 转 MIDI（实验性功能）"
-      ja: "ハモリを MIDI に変換（実験的機能）"
-      ko: "화음 보컬 → MIDI (실험적 기능)"
-    disabled_hint:
-      en: "MIDI transcription is off; only three audio stems (01_Inst / 02_Main / 03_Backing) will be exported."
-      zh-TW: "已關閉人聲轉 MIDI，將只輸出三軌音檔（01_Inst / 02_Main / 03_Backing）。"
-      zh-CN: "已关闭人声转 MIDI，将仅输出三轨音频（01_Inst / 02_Main / 03_Backing）。"
-      ja: "MIDI 変換がオフです。3トラックの音声ファイル（01_Inst / 02_Main / 03_Backing）のみを出力します。"
-      ko: "MIDI 변환이 꺼져 있습니다. 3개 오디오 스템(01_Inst / 02_Main / 03_Backing)만 내보냅니다."
   mmo:
-    tier_title:
-      en: "Separation quality"
-      zh-TW: "分離品質"
-      zh-CN: "分离品质"
-      ja: "分離品質"
-      ko: "분리 품질"
-    rules_title:
-      en: "Output behavior"
-      zh-TW: "輸出內容說明"
-      zh-CN: "输出说明"
-      ja: "出力仕様"
-      ko: "출력 방식"
-    keep_label:
-      en: "Included"
-      zh-TW: "保留並匯出"
-      zh-CN: "保留并导出"
-      ja: "出力に含める"
-      ko: "포함 항목"
-    keep_value:
-      en: "Instrumental + Backing vocals mixed into one file"
-      zh-TW: "伴奏與和聲混合為單一音檔（Inst + Backing）"
-      zh-CN: "伴奏与和声混合为单个音频文件（Inst + Backing）"
-      ja: "伴奏とハモリを1つのファイルにミックス"
-      ko: "반주 + 화음 보컬을 하나의 파일로 믹스"
-    discard_label:
-      en: "Excluded"
-      zh-TW: "不保留"
-      zh-CN: "不保留"
-      ja: "保存しない"
-      ko: "제외 항목"
-    discard_value:
-      en: "Main vocal and MIDI files are not saved"
-      zh-TW: "不輸出主唱音檔，也不產生 MIDI 與工程檔"
-      zh-CN: "不保存主唱音频，也不生成 MIDI 与工程文件"
-      ja: "メインボーカル音声・MIDI・プロジェクトファイルは保存しません"
-      ko: "메인 보컬과 MIDI·프로젝트 파일은 저장하지 않음"
     gain_label:
       en: "Backing vocal level"
       zh-TW: "和聲相對音量"
       zh-CN: "和声相对音量"
       ja: "ハモリ音量バランス"
       ko: "화음 볼륨 밸런스"
-    gain_hint:
-      en: "Default 0 dB keeps original mix balance. Slide left (-2 to -4 dB) if backing is too loud; right (+1.5 to +3 dB) for clearer guide harmony."
-      zh-TW: "預設 0 dB（維持原曲比例）。覺得和聲太搶戲可往左拉（約 -2 ～ -4 dB）；需要更明顯的和聲輔助音準可往右拉（約 +1.5 ～ +3 dB）。"
-      zh-CN: "默认 0 dB（保持原曲比例）。觉得和声太抢戏可往左拉（约 -2 ～ -4 dB）；需要更明显的和声辅助音准可往右拉（约 +1.5 ～ +3 dB）。"
-      ja: "初期値 0 dB（原曲のバランスを維持）。ハモリが大きすぎるときは左へ（-2 ～ -4 dB）、ガイドとして強調したいときは右へ（+1.5 ～ +3 dB）調整してください。"
-      ko: "기본값 0 dB(원곡 비율 유지). 화음이 너무 크면 왼쪽(-2 ~ -4 dB), 가이드 화음을 강조하려면 오른쪽(+1.5 ~ +3 dB)으로 조절하세요."
-    format_label:
-      en: "Output format"
-      zh-TW: "輸出格式"
-      zh-CN: "输出格式"
-      ja: "出力形式"
-      ko: "출력 형식"
     fmt_wav:
       en: "WAV"
       zh-TW: "WAV"
@@ -2033,36 +1670,12 @@ job:
       ja: "MP3"
       ko: "MP3"
   compute:
-    title:
-      en: "Compute device"
-      zh-TW: "運算裝置"
-      zh-CN: "计算设备"
-      ja: "演算デバイス"
-      ko: "연산 장치"
     cpu_active:
       en: "Using CPU only"
       zh-TW: "目前使用 CPU 運算"
       zh-CN: "当前仅使用 CPU 计算"
       ja: "CPU のみで処理中"
       ko: "현재 CPU만 사용 중"
-    mode:
-      en: "Device mode"
-      zh-TW: "執行裝置"
-      zh-CN: "运行设备"
-      ja: "実行デバイス"
-      ko: "실행 장치"
-    gpu:
-      en: "GPU acceleration"
-      zh-TW: "GPU 加速"
-      zh-CN: "GPU 加速"
-      ja: "GPU アクセラレーション"
-      ko: "GPU 가속"
-    cpu:
-      en: "CPU only"
-      zh-TW: "僅用 CPU"
-      zh-CN: "仅用 CPU"
-      ja: "CPU のみ"
-      ko: "CPU만 사용"
     limit:
       en: "GPU load limit"
       zh-TW: "GPU 負載上限"
@@ -2082,31 +1695,6 @@ job:
       zh-CN: "和声声部"
       ja: "ハモリのパート数"
       ko: "화음 파트 수"
-    auto_value:
-      en: "Auto"
-      zh-TW: "自動"
-      zh-CN: "自动"
-      ja: "自動"
-      ko: "자동"
-  bpm:
-    label:
-      en: "BPM"
-      zh-TW: "BPM"
-      zh-CN: "BPM"
-      ja: "BPM"
-      ko: "BPM"
-    hint:
-      en: "0 = detect"
-      zh-TW: "0 = 自動偵測"
-      zh-CN: "0 = 自动检测"
-      ja: "0 = 自動"
-      ko: "0 = 자동 감지"
-    tooltip:
-      en: "The tempo of the project files (DAWproject / REAPER) and the MIDI. 0 uses the tempo you corrected with ×2 or ÷2 for this song. Without one, it is detected while making MIDI; without MIDI, a tempo detected earlier for this song is used, or 120."
-      zh-TW: "專案檔（DAWproject／REAPER）與 MIDI 使用的速度。0 = 使用你為這首歌以 ×2 或 ÷2 修正過的速度；沒有修正過時，轉 MIDI 會自動偵測，不轉 MIDI 則沿用這首歌之前偵測過的速度，沒有則用 120。"
-      zh-CN: "工程文件（DAWproject／REAPER）与 MIDI 使用的速度。0 = 使用你为这首歌以 ×2 或 ÷2 修正过的速度；没有修正过时，转 MIDI 会自动检测，不转 MIDI 则沿用这首歌之前检测过的速度，没有则用 120。"
-      ja: "プロジェクトファイル（DAWproject／REAPER）と MIDI のテンポです。0 は、この曲で ×2 か ÷2 を使って修正したテンポを使います。修正していなければ MIDI 変換時に自動検出し、MIDI を作らない場合は以前検出したテンポ、なければ 120 を使います。"
-      ko: "프로젝트 파일(DAWproject／REAPER)과 MIDI에 쓰는 템포입니다. 0은 이 곡에서 ×2 또는 ÷2로 수정한 템포를 씁니다. 수정한 적이 없으면 MIDI 변환 시 자동 감지하고, MIDI를 만들지 않을 때는 이전에 감지한 템포, 없으면 120을 씁니다."
   quantize:
     label:
       en: "Quantize"
@@ -2120,12 +1708,6 @@ job:
       zh-CN: "关闭"
       ja: "オフ"
       ko: "끄기"
-    default_hint:
-      en: "Off by default; if you want it, 0.3 is the recommended strength."
-      zh-TW: "預設為關閉；如需使用，建議強度為 0.3。"
-      zh-CN: "默认关闭；如需开启，建议强度为 0.3。"
-      ja: "既定はオフ。使う場合は 0.3 がおすすめです。"
-      ko: "기본값은 꺼짐입니다. 사용 시 권장 강도는 0.3입니다."
     mode:
       en: "Method"
       zh-TW: "方式"
@@ -2151,36 +1733,18 @@ job:
       ja: "グリッド"
       ko: "그리드"
     smart_hint:
-      en: "Rewrites each phrase as readable note values; strength sets how simple. Very short ornaments get a finer grid automatically."
-      zh-TW: "將每個樂句整理為易讀的音符時值，強度越高越簡化；極短的裝飾音將自動採用更細的格線。"
-      zh-CN: "将乐句整理为易读的音符时值，强度越高越简化；极短的装饰音会自动使用更细的网格。"
-      ja: "フレーズごとに読みやすい音価に書き直します。強さが高いほど単純になります。とても短い装飾音は自動で細かいグリッドを使います。"
-      ko: "프레이즈를 읽기 쉬운 음표 길이로 정리합니다. 강도가 높을수록 단순화되며 짧은 꾸밈음은 자동으로 세밀한 그리드를 사용합니다."
+      en: "Rewrites phrases as note lengths that are easy to read."
+      zh-TW: "把樂句整理成易讀的音符時值。"
+      zh-CN: "把乐句整理成易读的音符时值。"
+      ja: "フレーズを読みやすい音価に書き直します。"
+      ko: "프레이즈를 읽기 쉬운 음표 길이로 정리합니다."
     soft_hint:
-      en: "Moves each note start part of the way toward the nearest grid line; strength sets how far. Lengths stay as sung."
-      zh-TW: "將每個音的起點向最近的格線靠攏，靠攏程度由強度決定；音長維持原唱。"
-      zh-CN: "将每个音的起始点向最近网格线靠拢，靠拢程度由强度决定；音长保持原唱。"
-      ja: "各音の始まりを最寄りのグリッドへ少し寄せます。強さで寄せる量が決まります。長さは歌ったままです。"
-      ko: "각 음표 시작점을 가장 가까운 그리드 선으로 강도만큼 이동합니다. 음 길이는 원곡 그대로 유지됩니다."
+      en: "Moves only where notes start. They stay as long as sung."
+      zh-TW: "只移動音符的起點，音長維持原唱。"
+      zh-CN: "只移动音符的起点，音长保持原唱。"
+      ja: "音の始まりだけを寄せます。長さは歌ったままです。"
+      ko: "음의 시작점만 옮깁니다. 길이는 부른 그대로입니다."
   lyric:
-    title:
-      en: "Lyrics (optional)"
-      zh-TW: "歌詞對齊與標註（選用）"
-      zh-CN: "歌词对齐与标注（可选）"
-      ja: "歌詞アライメント・ルビ（任意）"
-      ko: "가사 정렬 및 발음 표기 (선택)"
-    enable:
-      en: "Lyrics (08_Lyrics.txt)"
-      zh-TW: "歌詞（另存 08_Lyrics.txt）"
-      zh-CN: "歌词（另存 08_Lyrics.txt）"
-      ja: "歌詞（08_Lyrics.txt を保存）"
-      ko: "가사 (08_Lyrics.txt 저장)"
-    drawer_tooltip:
-      en: "Expand or collapse the lyric settings"
-      zh-TW: "展開或收合歌詞設定"
-      zh-CN: "展开或收起歌词设置"
-      ja: "歌詞の設定を開閉"
-      ko: "가사 설정 펼치기 또는 접기"
     text_only:
       en: "Main vocal MIDI is off: only the pasted lyrics are saved as text, not aligned to notes."
       zh-TW: "沒有轉 Main MIDI：只把貼上的歌詞存成文字檔，不會對齊到音符。"
@@ -2206,24 +1770,18 @@ job:
       ja: "ローマ字／ピンインを行ごとに併記"
       ko: "줄별 로마자 표기 / 병음 추가"
     placeholder:
-      en: "Paste reference lyrics here (optional)..."
-      zh-TW: "在此貼上參考歌詞（選填，留空則自動辨識）…"
-      zh-CN: "在此粘贴参考歌词（选填，留空则自动识别）…"
-      ja: "参考歌詞を貼り付け（任意・空欄なら自動認識）…"
-      ko: "참고 가사를 여기에 붙여넣으세요 (선택 사항, 비워두면 자동 인식)…"
-    hint:
-      en: "Pasted lyrics are saved line by line as 08_Lyrics.txt. With main vocal MIDI on, the lyrics are also aligned to its notes (left empty, they are recognized from the vocal); TiFA downloads PyTorch weights and converts to ONNX on first use."
-      zh-TW: "貼上的歌詞會逐行存成 08_Lyrics.txt。有轉 Main MIDI 時，還會把歌詞對齊到 MIDI 音符上（留空則從人聲自動辨識）；首次使用 TiFA 會從上游下載並於本機轉換為 ONNX。"
-      zh-CN: "粘贴的歌词会逐行保存为 08_Lyrics.txt。转 Main MIDI 时，还会把歌词对齐到 MIDI 音符上（留空则从人声自动识别）；首次使用 TiFA 会从上游下载并在本地转换为 ONNX。"
-      ja: "貼り付けた歌詞は 08_Lyrics.txt に行単位で保存されます。メインを MIDI に変換するときは、歌詞を音符にも合わせます（空欄ならボーカルから自動認識）。初回使用時は TiFA を取得して ONNX に変換します。"
-      ko: "붙여넣은 가사는 08_Lyrics.txt에 줄 단위로 저장됩니다. 메인 보컬을 MIDI로 변환할 때는 가사를 음표에도 맞춥니다 (비워두면 보컬에서 자동 인식). 처음 사용할 때 TiFA 가중치를 다운로드하여 ONNX로 변환합니다."
+      en: "Paste the lyrics here, or leave empty to recognize them"
+      zh-TW: "在此貼上歌詞，留空則自動辨識"
+      zh-CN: "在此粘贴歌词，留空则自动识别"
+      ja: "歌詞を貼り付け（空欄なら自動認識）"
+      ko: "가사를 붙여넣으세요. 비워두면 자동으로 인식합니다"
+    placeholder_text_only:
+      en: "Paste the lyrics here"
+      zh-TW: "在此貼上歌詞"
+      zh-CN: "在此粘贴歌词"
+      ja: "歌詞を貼り付け"
+      ko: "가사를 붙여넣으세요"
   export:
-    title:
-      en: "Export formats"
-      zh-TW: "匯出格式"
-      zh-CN: "导出格式"
-      ja: "書き出し形式"
-      ko: "내보내기 형식"
     dawproject:
       en: "DAW project (.dawproject)"
       zh-TW: "DAW 專案檔 (.dawproject)"
@@ -2248,31 +1806,7 @@ job:
       zh-CN: "MusicXML 乐谱 (.musicxml)"
       ja: "MusicXML 楽譜 (.musicxml)"
       ko: "MusicXML 악보 (.musicxml)"
-    hint:
-      en: "Optional: stems and MIDI are always exported"
-      zh-TW: "此項為選用；分軌音檔與 MIDI 一律會輸出。"
-      zh-CN: "此处为可选；分轨音频与 MIDI 默认都会输出。"
-      ja: "選ばなくても OK：ステムと MIDI は常に書き出されます"
-      ko: "선택 사항: 스템과 MIDI는 항상 내보내집니다."
-    optional_tag:
-      en: "Optional"
-      zh-TW: "選填"
-      zh-CN: "选填"
-      ja: "任意"
-      ko: "선택"
-    other_daws:
-      en: "Logic, Ableton, FL Studio: drag the stems and MIDI from the output folder into your project together; they line up on their own."
-      zh-TW: "Logic、Ableton、FL Studio：將輸出資料夾中的分軌音檔與 MIDI 一併拖入專案，即會自動對齊。"
-      zh-CN: "Logic、Ableton、FL Studio：将输出文件夹中的分轨音频与 MIDI 一同拖入工程即可自动对齐。"
-      ja: "Logic・Ableton・FL Studio：出力フォルダのステムと MIDI をまとめてプロジェクトにドラッグすれば、自動でそろいます。"
-      ko: "Logic, Ableton, FL Studio: 출력 폴더의 스템과 MIDI를 프로젝트에 함께 드래그하면 자동으로 정렬됩니다."
   output_dir:
-    title:
-      en: "Output folder"
-      zh-TW: "輸出資料夾"
-      zh-CN: "输出文件夹"
-      ja: "出力フォルダ"
-      ko: "출력 폴더"
     current_default:
       en: "Default: %{path}"
       zh-TW: "預設：%{path}"
@@ -2285,18 +1819,6 @@ job:
       zh-CN: "本次指定：%{path}"
       ja: "今回のみ：%{path}"
       ko: "이번 실행: %{path}"
-    choose_once:
-      en: "Change for this run…"
-      zh-TW: "本次改存到…"
-      zh-CN: "本次改存到…"
-      ja: "今回のみ変更…"
-      ko: "이번만 다른 경로로…"
-    set_default:
-      en: "Set default…"
-      zh-TW: "更改預設…"
-      zh-CN: "更改默认…"
-      ja: "既定を変更…"
-      ko: "기본 경로 변경…"
     clear_once:
       en: "Use default"
       zh-TW: "用回預設"
@@ -2410,12 +1932,6 @@ job:
       zh-CN: "处理完成"
       ja: "完了しました"
       ko: "완료"
-    bpm:
-      en: "BPM"
-      zh-TW: "BPM"
-      zh-CN: "BPM"
-      ja: "BPM"
-      ko: "BPM"
     key:
       en: "Key"
       zh-TW: "調性"
@@ -2440,12 +1956,6 @@ job:
       zh-CN: "前置对齐空白"
       ja: "冒頭の無音"
       ko: "앞부분 정렬 무음"
-    open_folder:
-      en: "Open song folder"
-      zh-TW: "開啟歌曲資料夾"
-      zh-CN: "打开歌曲文件夹"
-      ja: "曲のフォルダーを開く"
-      ko: "곡 폴더 열기"
     summary:
       en: "Summary"
       zh-TW: "摘要"
@@ -2609,11 +2119,11 @@ create:
       ja: "公式オフボーカル"
       ko: "공식 반주"
     caption:
-      en: "Optional. Used instead of the separated one."
-      zh-TW: "選用。取代分離出的伴奏。"
-      zh-CN: "可选。取代分离出的伴奏。"
-      ja: "任意。分離した伴奏の代わりに使います。"
-      ko: "선택 사항. 분리한 반주 대신 사용합니다."
+      en: "Optional. Used instead of the separated one, and makes the vocals cleaner."
+      zh-TW: "選用。取代分離出的伴奏，人聲也會更乾淨。"
+      zh-CN: "可选。取代分离出的伴奏，人声也会更干净。"
+      ja: "任意。分離した伴奏の代わりに使い、ボーカルもきれいになります。"
+      ko: "선택 사항. 분리한 반주 대신 사용하며 보컬도 더 깨끗해집니다."
     add:
       en: "Add…"
       zh-TW: "加入…"
@@ -2646,11 +2156,11 @@ create:
       ja: "動画も保存"
       ko: "영상 저장"
     caption:
-      en: "Saves it without sound. YouTube links only."
-      zh-TW: "儲存無聲影片。僅限 YouTube 連結。"
-      zh-CN: "保存无声视频。仅限 YouTube 链接。"
-      ja: "音声なしで保存します。YouTube のリンクのみ。"
-      ko: "소리 없이 저장합니다. YouTube 링크만 해당됩니다."
+      en: "Saved without sound, in time with the stems. YouTube links only."
+      zh-TW: "儲存無聲影片，並與分軌對齊。僅限 YouTube 連結。"
+      zh-CN: "保存无声视频，并与分轨对齐。仅限 YouTube 链接。"
+      ja: "音声なしで、ステムとタイミングを合わせて保存します。YouTube のリンクのみ。"
+      ko: "소리 없이, 트랙과 시간을 맞춰 저장합니다. YouTube 링크만 해당됩니다."
   separation:
     en: "Separation"
     zh-TW: "分離"
@@ -2684,11 +2194,11 @@ create:
       ja: "テンポ"
       ko: "템포"
     caption:
-      en: "In BPM. Automatic unless you set one."
-      zh-TW: "以 BPM 計。沒有設定時自動判斷。"
-      zh-CN: "以 BPM 计。不设置时自动判断。"
-      ja: "BPM で指定します。指定しなければ自動です。"
-      ko: "BPM 단위입니다. 지정하지 않으면 자동입니다."
+      en: "In BPM, for the MIDI and project files. Automatic unless you set one."
+      zh-TW: "以 BPM 計，用於 MIDI 與專案檔。沒有設定時自動判斷。"
+      zh-CN: "以 BPM 计，用于 MIDI 与工程文件。不设置时自动判断。"
+      ja: "MIDI とプロジェクトファイルの BPM です。指定しなければ自動です。"
+      ko: "MIDI와 프로젝트 파일에 쓰는 BPM입니다. 지정하지 않으면 자동입니다."
     too_slow:
       en: "Under %{min} BPM counts as automatic."
       zh-TW: "低於 %{min} BPM 會視為自動。"
@@ -2701,12 +2211,6 @@ create:
       zh-CN: "自动"
       ja: "自動"
       ko: "자동"
-    hint:
-      en: "The tempo of the MIDI and the project files. Automatic uses the tempo you corrected with ×2 or ÷2 for this song. Without one, it is detected while making MIDI; without MIDI, a tempo detected earlier for this song is used, or 120."
-      zh-TW: "MIDI 與專案檔使用的速度。自動時，會使用你為這首歌以 ×2 或 ÷2 修正過的速度；沒有修正過時，轉 MIDI 會自動偵測，不轉 MIDI 則沿用這首歌之前偵測過的速度，沒有則用 120。"
-      zh-CN: "MIDI 与工程文件使用的速度。自动时，会使用你为这首歌以 ×2 或 ÷2 修正过的速度；没有修正过时，转 MIDI 会自动检测，不转 MIDI 则沿用这首歌之前检测过的速度，没有则用 120。"
-      ja: "MIDI とプロジェクトファイルのテンポです。自動では、この曲で ×2 か ÷2 を使って修正したテンポを使います。修正していなければ MIDI 変換時に自動検出し、MIDI を作らない場合は以前検出したテンポ、なければ 120 を使います。"
-      ko: "MIDI와 프로젝트 파일에 쓰는 템포입니다. 자동이면 이 곡에서 ×2 또는 ÷2로 수정한 템포를 씁니다. 수정한 적이 없으면 MIDI 변환 시 자동 감지하고, MIDI를 만들지 않을 때는 이전에 감지한 템포, 없으면 120을 씁니다."
   extras:
     en: "Extras"
     zh-TW: "其他輸出"
@@ -2733,11 +2237,11 @@ create:
       ja: "メインボーカル"
       ko: "리드 보컬"
     lead_caption:
-      en: "One melody line"
-      zh-TW: "單一旋律線"
-      zh-CN: "单一旋律线"
-      ja: "単旋律"
-      ko: "단일 멜로디 라인"
+      en: "One note at a time. If two singers overlap, the stronger line is kept."
+      zh-TW: "一次一個音。兩人同時唱時，只保留較明顯的那條。"
+      zh-CN: "一次一个音。两人同时唱时，只保留较明显的那条。"
+      ja: "一度に一音です。二人の声が重なる部分は、目立つ方だけが残ります。"
+      ko: "한 번에 한 음입니다. 두 사람이 겹쳐 부르면 더 두드러진 쪽만 남습니다."
     backing:
       en: "Backing vocals"
       zh-TW: "和聲"
@@ -2762,6 +2266,12 @@ create:
       zh-CN: "只影响 MIDI"
       ja: "MIDI にのみ影響します"
       ko: "MIDI에만 적용됩니다"
+    quantize_caption:
+      en: "Moves the notes to the grid. 0.3 is a good start."
+      zh-TW: "把音符靠向格線。建議從 0.3 開始。"
+      zh-CN: "把音符靠向网格。建议从 0.3 开始。"
+      ja: "音符をグリッドに寄せます。まずは 0.3 がおすすめです。"
+      ko: "음표를 그리드에 맞춥니다. 0.3부터 시작해 보세요."
   lyrics:
     title:
       en: "Lyrics"
@@ -2770,11 +2280,11 @@ create:
       ja: "歌詞"
       ko: "가사"
     caption:
-      en: "Saved as 08_Lyrics.txt"
-      zh-TW: "儲存為 08_Lyrics.txt"
-      zh-CN: "保存为 08_Lyrics.txt"
-      ja: "08_Lyrics.txt として保存します"
-      ko: "08_Lyrics.txt로 저장합니다"
+      en: "Saved as 08_Lyrics.txt. With lead vocal MIDI, also aligned to its notes."
+      zh-TW: "儲存為 08_Lyrics.txt。有轉主唱 MIDI 時，也會對齊音符。"
+      zh-CN: "保存为 08_Lyrics.txt。有转主唱 MIDI 时，也会对齐音符。"
+      ja: "08_Lyrics.txt として保存します。メインの MIDI があれば音符にも合わせます。"
+      ko: "08_Lyrics.txt로 저장합니다. 리드 보컬 MIDI가 있으면 음표에도 맞춥니다."
     details:
       en: "Text and language"
       zh-TW: "歌詞內容與語言"
@@ -2820,11 +2330,11 @@ create:
       ja: "ミックス"
       ko: "믹스"
     level_caption:
-      en: "The lead vocal is left out."
-      zh-TW: "不包含主唱。"
-      zh-CN: "不包含主唱。"
-      ja: "メインボーカルは入りません。"
-      ko: "리드 보컬은 들어가지 않습니다."
+      en: "0 dB keeps the level of the song. The lead vocal is left out."
+      zh-TW: "0 dB 為原曲的音量。不包含主唱。"
+      zh-CN: "0 dB 为原曲的音量。不包含主唱。"
+      ja: "0 dB で原曲と同じ音量です。メインボーカルは入りません。"
+      ko: "0 dB이면 원곡과 같은 크기입니다. 리드 보컬은 들어가지 않습니다."
   file:
     title:
       en: "File"
@@ -3171,12 +2681,12 @@ player:
     zh-CN: "试听"
     ja: "試聴"
     ko: "미리 듣기"
-  hint:
-    en: "Switching tracks continues from the same moment. Space plays or pauses; Q/E switch tracks; A/D or the arrow keys jump 5 seconds."
-    zh-TW: "切換音軌時會從同一個時間點繼續播放；按空白鍵播放／暫停，Q／E 切換音軌，A／D 或左右方向鍵倒退／快轉 5 秒。"
-    zh-CN: "切换音轨时会从同一个时间点继续播放；按空格键播放/暂停，Q/E 切换音轨，A/D 或左右方向键后退/前进 5 秒。"
-    ja: "トラックを切り替えても同じ位置から続けて再生します。スペースキーで再生／一時停止、Q／E でトラック切り替え、A／D か左右の矢印キーで 5 秒戻る／進む。"
-    ko: "트랙을 바꿔도 같은 지점부터 이어서 재생됩니다. 스페이스 키로 재생/일시정지, Q/E로 트랙 전환, A/D 또는 좌우 방향키로 5초 뒤로/앞으로."
+  keys:
+    en: "Space plays or pauses, Q/E switch tracks, A/D or the arrow keys jump 5 seconds."
+    zh-TW: "空白鍵播放／暫停，Q／E 切換音軌，A／D 或左右方向鍵倒退／快轉 5 秒。"
+    zh-CN: "空格键播放/暂停，Q/E 切换音轨，A/D 或左右方向键后退/前进 5 秒。"
+    ja: "スペースキーで再生／一時停止、Q／E でトラック切り替え、A／D か左右の矢印キーで 5 秒移動します。"
+    ko: "스페이스 키로 재생/일시정지, Q/E로 트랙 전환, A/D 또는 좌우 방향키로 5초 이동합니다."
   track:
     original:
       en: "Original"
@@ -3377,24 +2887,6 @@ model_note:
       ko: "Demucs 모델: 여러 악기 분리 가능, 속도 느림"
 
 tabs:
-  separate:
-    en: "3-Stem Separation"
-    zh-TW: "三軌分離"
-    zh-CN: "三轨分离"
-    ja: "3トラック分離"
-    ko: "3트랙 분리"
-  mmo:
-    en: "MMO (Inst + Backing)"
-    zh-TW: "MMO (Inst + Backing)"
-    zh-CN: "MMO (Inst + Backing)"
-    ja: "MMO (Inst + Backing)"
-    ko: "MMO (Inst + Backing)"
-  settings:
-    en: "Settings"
-    zh-TW: "設定"
-    zh-CN: "设置"
-    ja: "設定"
-    ko: "설정"
   intro:
     separate:
       en: "Split a song into Main vocal, Backing vocals, and Instrumental — optionally transcribe Main or Backing vocals to MIDI."
@@ -3408,12 +2900,6 @@ tabs:
       zh-CN: "专用于输出伴奏加和声（Music Minus One）混合音频，可调整和声音量，不保存主唱人声与 MIDI。"
       ja: "メインボーカルを除いた伴奏＋ハモリ（MMO）音声を書き出します。ハモリ音量の調整が可能で、主旋律や MIDI は保存しません。"
       ko: "반주 + 화음(Music Minus One) 오디오만 내보내며 화음 볼륨을 조절할 수 있습니다. 메인 보컬과 MIDI는 저장하지 않습니다."
-    settings:
-      en: "Configure interface language, theme, data & cache storage, GPU limits, installed models, updates, and info."
-      zh-TW: "調整介面語言、佈景主題、儲存路徑與快取清理、GPU 負載上限、已下載模型管理及版本資訊。"
-      zh-CN: "配置界面语言、外观主题、存储路径与缓存清理、GPU 负载上限、已下载模型管理及版本信息。"
-      ja: "言語・テーマ・保存フォルダーとキャッシュ管理・GPU 上限・インストール済みモデル・更新情報を管理します。"
-      ko: "인터페이스 언어, 테마, 데이터·캐시 폴더, GPU 상한, 설치된 모델, 업데이트 및 정보를 관리합니다."
 
 settings_tab:
   after_job:
@@ -3429,12 +2915,6 @@ settings_tab:
       zh-CN: "外观"
       ja: "外観"
       ko: "모양"
-    lang_hint:
-      en: "Interface and engine status messages follow this language immediately."
-      zh-TW: "介面與處理進度訊息會立即切換為所選語言。"
-      zh-CN: "界面与引擎处理状态消息会立即切换为所选语言。"
-      ja: "画面表示および処理状況メッセージが即座に切り替わります。"
-      ko: "인터페이스와 엔진 상태 메시지가 선택한 언어로 즉시 전환됩니다."
     theme:
       en: "Theme"
       zh-TW: "外觀主題"
@@ -3459,36 +2939,18 @@ settings_tab:
       zh-CN: "深色"
       ja: "ダーク"
       ko: "어둡게"
-    theme_hint:
-      en: "Switch between light and dark color schemes."
-      zh-TW: "在淺色與深色配色之間切換。"
-      zh-CN: "在浅色与深色配色之间切换。"
-      ja: "ライトテーマとダークテーマを切り替えます。"
-      ko: "라이트 모드와 다크 모드 색상을 전환합니다."
     sound:
       en: "Sound when a job ends"
       zh-TW: "處理結束時播放提示音"
       zh-CN: "处理结束时播放提示音"
       ja: "処理が終わったら音で知らせる"
       ko: "작업이 끝나면 알림음 재생"
-    sound_hint:
-      en: "Alert chime on job completion or failure."
-      zh-TW: "處理完成或失敗時發出聲音提醒。"
-      zh-CN: "任务完成或失败时播放提示音。"
-      ja: "処理の完了・失敗時に通知音を鳴らします。"
-      ko: "작업 완료 또는 실패 시 알림음을 재생합니다."
     scale:
       en: "Interface scale"
       zh-TW: "介面尺寸"
       zh-CN: "界面缩放"
       ja: "表示サイズ"
       ko: "인터페이스 배율"
-    scale_hint:
-      en: "Scales text, controls, and dialogs (100% is default)."
-      zh-TW: "等比例調整文字、按鈕與彈窗大小（100% 為目前預設）。"
-      zh-CN: "等比例调整文字、控件与弹窗大小（100% 为默认）。"
-      ja: "文字・コントロール・ダイアログの表示倍率を調整します（既定値 100%）。"
-      ko: "텍스트, 컨트롤 및 대화상자 크기를 비율로 조절합니다 (기본값 100%)."
     scale_decrease:
       en: "Decrease scale"
       zh-TW: "縮小介面"
@@ -3557,12 +3019,6 @@ settings_tab:
       zh-CN: "更改…"
       ja: "変更…"
       ko: "변경…"
-    cache_label:
-      en: "Temporary cache"
-      zh-TW: "暫存快取"
-      zh-CN: "临时缓存"
-      ja: "一時キャッシュ"
-      ko: "임시 캐시"
     auto_clean:
       en: "Clean the cache above"
       zh-TW: "快取超過此大小時清理"
@@ -3605,12 +3061,6 @@ settings_tab:
       zh-CN: "未为歌曲另选文件夹时，文件会保存到这里。"
       ja: "曲ごとに別のフォルダーを選ばない限り、ファイルはここに保存されます。"
       ko: "곡마다 다른 폴더를 선택하지 않으면 파일이 이곳에 저장됩니다."
-    gpu_hint:
-      en: "Caps the NVIDIA GPU's working ratio during inference to keep the desktop responsive (25%–100%)."
-      zh-TW: "限制推論時 NVIDIA 顯示卡的負載比例，避免系統畫面卡頓（可設定 25%–100%）。"
-      zh-CN: "限制推理时 NVIDIA 显卡的负载比例，避免系统画面卡顿（支持设置 25%–100%）。"
-      ja: "推論時の NVIDIA GPU の負荷上限を設定し、画面のカクつきを抑えます（25%–100%）。"
-      ko: "추론 중 NVIDIA GPU 사용 비율을 제한하여 화면 버벅임을 줄입니다 (25%–100% 설정 가능)."
   cache:
     clear:
       en: "Clear"
@@ -3637,84 +3087,6 @@ settings_tab:
       ja: "%{size} のキャッシュを削除します（曲のやり直し用に保存した分離結果も含むため、次回は分離し直します）。インストール済みモデルや書き出し済みの曲には影響しません。"
       ko: "캐시 파일 %{size}이(가) 삭제됩니다 (곡 재작업용으로 보관한 분리 스템도 포함되어 다음에 다시 분리합니다). 설치된 모델과 내보낸 곡에는 영향을 주지 않습니다."
   modules:
-    title:
-      en: "Installed Modules"
-      zh-TW: "已安裝模組"
-      zh-CN: "已安装模块"
-      ja: "インストール済みモジュール"
-      ko: "설치된 모듈"
-    summary:
-      en: "%{count} installed modules · %{size}"
-      zh-TW: "共 %{count} 個已安裝模組，合計 %{size}"
-      zh-CN: "共 %{count} 个已安装模块 · %{size}"
-      ja: "インストール済み %{count} 個・合計 %{size}"
-      ko: "설치된 모듈 %{count}개 · %{size}"
-    open_library:
-      en: "Open Model Library"
-      zh-TW: "前往模型庫"
-      zh-CN: "前往模型库"
-      ja: "モデルライブラリを開く"
-      ko: "모델 라이브러리 열기"
-    empty:
-      en: "No models are downloaded yet. Open the Model Library to browse and install models."
-      zh-TW: "目前尚未下載任何模型，可前往右上角「模型庫」瀏覽或下載。"
-      zh-CN: "尚未下载任何模型，可前往“模型库”浏览并下载。"
-      ja: "まだダウンロードされたモデルはありません。モデルライブラリから入手できます。"
-      ko: "아직 다운로드된 모델이 없습니다. 모델 라이브러리에서 둘러보고 설치할 수 있습니다."
-    delete:
-      en: "Delete"
-      zh-TW: "刪除"
-      zh-CN: "删除"
-      ja: "削除"
-      ko: "삭제"
-    manage:
-      en: "Manage modules (%{count})…"
-      zh-TW: "管理已安裝模組 (%{count})…"
-      zh-CN: "管理已安装模块 (%{count})…"
-      ja: "導入済みモジュールを管理 (%{count})…"
-      ko: "설치된 모듈 관리 (%{count})…"
-    modal_title:
-      en: "Installed Modules (%{count})"
-      zh-TW: "已安裝模組（%{count}）"
-      zh-CN: "已安装模块（%{count}）"
-      ja: "インストール済みモジュール（%{count}）"
-      ko: "설치된 모듈 (%{count})"
-    modal_subtitle:
-      en: "Total %{size} · Deleted models can be downloaded again anytime from the Model Library or before a job runs."
-      zh-TW: "合計 %{size} · 刪除後可隨時於模型庫或開始處理時重新下載"
-      zh-CN: "合计 %{size} · 删除后可随时在模型库或开始处理前重新下载"
-      ja: "合計 %{size} · 削除後もモデルライブラリや処理開始時にいつでも再ダウンロードできます"
-      ko: "총 %{size} · 삭제 후에도 모델 라이브러리나 작업 시작 시 언제든 다시 다운로드할 수 있습니다"
-    col_name:
-      en: "Model"
-      zh-TW: "模型名稱"
-      zh-CN: "模型名称"
-      ja: "モデル名"
-      ko: "모델 이름"
-    col_arch:
-      en: "Arch"
-      zh-TW: "架構"
-      zh-CN: "架构"
-      ja: "構造"
-      ko: "아키텍처"
-    col_stage:
-      en: "Stage"
-      zh-TW: "使用環節"
-      zh-CN: "使用环节"
-      ja: "用途"
-      ko: "사용 단계"
-    col_preset:
-      en: "Tier"
-      zh-TW: "預設檔位"
-      zh-CN: "默认档位"
-      ja: "プリセット"
-      ko: "기본 등급"
-    col_size:
-      en: "Size"
-      zh-TW: "大小"
-      zh-CN: "大小"
-      ja: "サイズ"
-      ko: "크기"
     close:
       en: "Close"
       zh-TW: "關閉"
@@ -3728,12 +3100,6 @@ settings_tab:
       zh-CN: "关于"
       ja: "Vopre について"
       ko: "정보"
-    update_label:
-      en: "Version & Updates"
-      zh-TW: "軟體版本與更新"
-      zh-CN: "软件版本与更新"
-      ja: "バージョンと更新"
-      ko: "버전 및 업데이트"
     up_to_date:
       en: "You're up to date (v%{version})"
       zh-TW: "目前已是最新版本 (v%{version})"

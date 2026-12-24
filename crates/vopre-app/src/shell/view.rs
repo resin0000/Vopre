@@ -2,8 +2,8 @@
 //! under the line with its title, which is the window's title bar, and the bar over the page.
 //! Before that: a title bar with the first run or setup under it.
 
+use nsh_core::element::dark;
 use nsh_core::element::desktop::title_bar;
-use nsh_core::element::{ImageSrc, dark};
 use nsh_core::prelude::*;
 
 use super::page::{Page, is_narrow};
@@ -205,46 +205,5 @@ impl Shell {
                         .on_press(move || self.root.run(|| self.toggle_theme())),
                     ),
             )
-    }
-}
-
-/// nsh takes images by address; the logo is in the program, so it goes in as a `data:` one.
-pub(super) fn logo() -> ImageSrc {
-    let bytes = include_bytes!("../../../../assets/icon-36.png");
-    format!("data:image/png;base64,{}", base64(bytes)).into()
-}
-
-fn base64(bytes: &[u8]) -> String {
-    const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let group = chunk
-            .iter()
-            .chain([&0, &0])
-            .take(3)
-            .fold(0_usize, |all, byte| (all << 8) | usize::from(*byte));
-        for at in 0..4 {
-            out.push(if at <= chunk.len() {
-                char::from(DIGITS[(group >> (18 - 6 * at)) & 63])
-            } else {
-                '='
-            });
-        }
-    }
-    out
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn base64_pads_the_last_group() {
-        for (plain, coded) in [
-            ("", ""),
-            ("f", "Zg=="),
-            ("fo", "Zm8="),
-            ("foobar", "Zm9vYmFy"),
-        ] {
-            assert_eq!(super::base64(plain.as_bytes()), coded);
-        }
     }
 }

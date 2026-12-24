@@ -7,9 +7,8 @@ use vopre_protocol::MmoFormat;
 
 use super::Create;
 use super::midi_panel::with_value;
-use super::parts::{hinted, words};
 use crate::t;
-use crate::ui::{Choice, custom_row, option_row, secondary, segments, slider, value_text};
+use crate::ui::{Choice, option_row, segments, slider, value_text};
 
 impl Create {
     pub(super) fn level_row(self) -> View {
@@ -31,11 +30,9 @@ impl Create {
                 format!("{:+.1} dB", gain())
             }
         });
-        custom_row(
-            words(
-                hinted(|| t!("job.mmo.gain_label"), || t!("job.mmo.gain_hint")),
-                secondary(|| t!("create.mix.level_caption")),
-            ),
+        option_row(
+            || t!("job.mmo.gain_label"),
+            Some((|| t!("create.mix.level_caption")).into_reactive()),
             with_value(slider, value, 3.5),
         )
     }

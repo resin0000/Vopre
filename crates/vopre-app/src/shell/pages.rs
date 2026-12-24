@@ -229,6 +229,7 @@ fn bar_of(
                 library_busy,
                 catalog: &engine.catalog,
                 page: page.start_page(),
+                on_song_page: page == Page::Song,
                 form: &form,
             })
         })

@@ -65,7 +65,7 @@ pub enum Error {
         expected: String,
         actual: String,
     },
-    #[error("`uv {step}` failed (exit code {code:?}):\n{tail}")]
+    #[error("`uv {step}` failed ({}):\n{tail}", how_it_ended(.code))]
     Uv {
         step: String,
         code: Option<i32>,
@@ -85,6 +85,14 @@ pub enum Error {
     /// Stopped by a [`CancelToken`]. Nothing half-done is left looking finished.
     #[error("cancelled")]
     Cancelled,
+}
+
+fn how_it_ended(code: &Option<i32>) -> String {
+    match code {
+        Some(code) => format!("exit code {code}"),
+        // Only where a process can be ended by a signal.
+        None => "it was stopped".to_string(),
+    }
 }
 
 /// Progress of a setup step or download, for a progress bar or log view.
@@ -845,6 +853,26 @@ mod tests {
         let result = run_streaming(long_running(), "test", &cancel, &mut |_| {});
         assert!(matches!(result, Err(Error::Cancelled)), "{result:?}");
         assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn a_failed_command_says_how_it_ended() {
+        let failed = |code| {
+            let err = Error::Uv {
+                step: "sync".into(),
+                code,
+                tail: "no network".into(),
+            };
+            err.to_string()
+        };
+        assert_eq!(
+            failed(Some(2)),
+            "`uv sync` failed (exit code 2):\nno network"
+        );
+        assert_eq!(
+            failed(None),
+            "`uv sync` failed (it was stopped):\nno network"
+        );
     }
 
     #[test]

@@ -40,7 +40,7 @@ impl Bar {
             }
         );
         let has_details = self.shape.with_untracked(super::Shape::has_details);
-        let is_done = matches!(state, BarState::Done { .. });
+        let can_open = matches!(state, BarState::Done { can_open: true, .. });
         let has_note = note(&state).is_some();
         let said = state.clone();
         self.row()
@@ -59,7 +59,7 @@ impl Bar {
                     .primary()
                     .on_press(move || self.send(BarEvent::TryAgain))
             }))
-            .children(is_done.then(|| {
+            .children(can_open.then(|| {
                 button(|| t!("bar.open_song"))
                     .primary()
                     .on_press(move || self.send(BarEvent::OpenSong))

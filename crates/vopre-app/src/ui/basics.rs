@@ -147,14 +147,3 @@ pub fn scroll_from(at: Stored<Points>) -> Scroll {
             at.replace(event.offset.y);
         })
 }
-
-/// A scrolling screen with its content in a centered column at most `max_width` rems wide.
-pub fn page(max_width: f32, content: impl IntoElement) -> Scroll {
-    scroll().flex_1().min_h_0().child(
-        view()
-            .w_full()
-            .items_center()
-            .p(rem(1.5))
-            .child(view().w_full().max_w(rem(max_width)).child(content)),
-    )
-}

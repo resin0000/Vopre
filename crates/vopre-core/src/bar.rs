@@ -22,6 +22,8 @@ pub struct BarInput<'a> {
     pub catalog: &'a ModelCatalog,
     /// The page that shows, if it has a Start button.
     pub page: Option<StartPage>,
+    /// The page of the open song shows.
+    pub on_song_page: bool,
     /// The Create form.
     pub form: &'a JobForm,
 }
@@ -52,8 +54,8 @@ pub enum BarState {
     },
     Done {
         job: Option<BarJob>,
-        /// What "Open song" opens.
-        song: OpenSong,
+        /// "Open song" is offered: not on the page of that very song.
+        can_open: bool,
         took: Duration,
         reused_stems: bool,
     },
@@ -138,7 +140,7 @@ pub fn bar_state(input: BarInput<'_>) -> BarState {
             false,
         ),
     };
-    if shows_run && let Some(ended) = ended(job) {
+    if shows_run && let Some(ended) = ended(job, input.on_song_page) {
         return ended;
     }
     if shows_download && let Some(outcome) = library.and_then(Library::outcome) {
@@ -188,7 +190,7 @@ fn at_work(job: &JobModel) -> Option<BarState> {
     })
 }
 
-fn ended(job: &JobModel) -> Option<BarState> {
+fn ended(job: &JobModel, on_song_page: bool) -> Option<BarState> {
     let about = bar_job(job);
     let can_retry = job.try_again_params().is_some();
     Some(match job.run() {
@@ -197,7 +199,7 @@ fn ended(job: &JobModel) -> Option<BarState> {
                 title: JobTitle::Name(result.song.clone()),
                 ..about
             }),
-            song: OpenSong::from(&**result),
+            can_open: !on_song_page || job.open_song() != Some(&OpenSong::from(&**result)),
             took: *elapsed,
             reused_stems: result.reused_stems,
         },
@@ -332,6 +334,19 @@ mod tests {
                 library_busy: self.library.download.is_some() || self.library.deleting.is_some(),
                 catalog: &self.catalog,
                 page,
+                on_song_page: false,
+                form: &self.form,
+            })
+        }
+
+        fn bar_on_song_page(&self) -> BarState {
+            bar_state(BarInput {
+                job: &self.job,
+                library: None,
+                library_busy: false,
+                catalog: &self.catalog,
+                page: None,
+                on_song_page: true,
                 form: &self.form,
             })
         }
@@ -535,7 +550,7 @@ mod tests {
         app.finish(Ok(result()));
         let BarState::Done {
             job,
-            song: made,
+            can_open,
             reused_stems,
             ..
         } = app.bar(None)
@@ -543,7 +558,7 @@ mod tests {
             panic!("expected a result");
         };
         assert_eq!(job.unwrap().title, JobTitle::Name("Demo".into()));
-        assert_eq!((made, reused_stems), (song("Demo"), true));
+        assert!(can_open && reused_stems);
         assert!(app.job.dismiss_run());
         assert_eq!(app.bar(None), BarState::Nothing);
         assert!(is_ready(&app.bar(STEMS)));
@@ -561,7 +576,6 @@ mod tests {
         // No job depends on these.
         app.job.edit_options(|o| o.preview_volume = 10);
         app.job.set_compute(false, 50);
-        app.job.set_mode(JobMode::Mmo);
         assert!(done(&app.bar(STEMS)));
 
         app.job.edit_options(|o| o.rpp = false);
@@ -612,6 +626,22 @@ mod tests {
         app.open("Demo");
         assert!(is_ready(&app.bar(REDO)), "that was a tempo button");
         assert!(done(&app.bar(None)));
+    }
+
+    #[test]
+    fn a_song_is_not_offered_on_its_own_page() {
+        let can_open = |state| match state {
+            BarState::Done { can_open, .. } => can_open,
+            other => panic!("expected a result, not {other:?}"),
+        };
+        let mut app = App::with_link();
+        app.start(STEMS);
+        app.finish(Ok(result()));
+        app.open("Other");
+        assert!(can_open(app.bar_on_song_page()), "another song");
+        app.open("Demo");
+        assert!(!can_open(app.bar_on_song_page()));
+        assert!(can_open(app.bar(None)), "from the other pages");
     }
 
     #[test]

@@ -185,21 +185,6 @@ pub fn tag(tone: Tone, content: impl IntoReactive<SharedString>) -> View {
         )
 }
 
-/// A key or shortcut, written as the system writes it: `kbd("mod+enter")`.
-pub fn kbd(keystroke: &str) -> View {
-    view()
-        .flex_none()
-        .px(rem(0.375))
-        .py(rem(0.125))
-        .rounded(rem(0.25))
-        .bg(subtle_color)
-        .child(
-            text(key_label(keystroke))
-                .text_xs()
-                .text_color(secondary_color),
-        )
-}
-
 /// A gray bar in place of a line that is still loading, `width` rems wide.
 pub fn skeleton(width: f32) -> View {
     view()
