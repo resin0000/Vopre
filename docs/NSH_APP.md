@@ -226,6 +226,8 @@ Bind in `view()`, so that the key lives as long as the view: `on_key("escape", m
   `!confirming() && !select_open()` and none of the screen's own dialogs is open.
 - The keys of the pages are in `shell/keys.rs`, bound by the page that shows. Escape, after dialogs
   and drop-downs: closes the opened bar, then goes back from a subpage, then asks to cancel the job.
+  The download before a job stops without a question, so not from a text field: there Escape only
+  leaves the field.
 - Plain keys and Escape don't fire while a text field has the focus. For that use `on_key_with` and
   `KeyOptions { when: When::Always, .. }`.
 - Return and Space belong to the focused control. `over_focused: OverFocused::Pointer` takes them

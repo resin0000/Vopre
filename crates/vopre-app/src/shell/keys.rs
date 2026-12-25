@@ -3,11 +3,50 @@
 use nsh_core::element::{KeyOptions, on_key_with};
 use nsh_core::keymap::{OverFocused, When};
 use nsh_core::prelude::*;
+use vopre_core::closing::Work;
 
 use super::Shell;
 use super::page::Page;
 use super::pages::Pages;
 use crate::ui::{confirming, select_open};
+
+/// What Escape does on a page while no dialog or drop-down is open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Escape {
+    CloseBar,
+    GoTo(Page),
+    /// It asks first.
+    CancelJob,
+    /// At once, and the part of the file that is there is lost.
+    CancelDownload,
+}
+
+impl Escape {
+    /// `work` is what the job is doing: nothing when it is being cancelled already.
+    fn on(page: Page, is_bar_open: bool, work: Option<Work>) -> Option<Self> {
+        if is_bar_open {
+            return Some(Self::CloseBar);
+        }
+        if let Some(parent) = page.parent() {
+            return Some(Self::GoTo(parent));
+        }
+        match work? {
+            Work::Job => Some(Self::CancelJob),
+            Work::Models => Some(Self::CancelDownload),
+            // Not a job's.
+            Work::Setup | Work::Update => None,
+        }
+    }
+
+    /// Whether it also works from a text field. Escape is how one leaves the search box, so there
+    /// it must not throw a download away.
+    fn when(self) -> When {
+        match self {
+            Self::CloseBar | Self::GoTo(_) | Self::CancelJob => When::Always,
+            Self::CancelDownload => When::NotEditing,
+        }
+    }
+}
 
 impl Shell {
     /// They live as long as the view that calls this, that of `page`. nsh fires a window's
@@ -27,18 +66,26 @@ impl Shell {
             over_focused: OverFocused::Always,
             ..KeyOptions::default()
         };
-        // The opened steps, then the way back, then the running job.
-        effect(move || {
+        // Not in the effect: the progress of a job would bind the key again each time.
+        let escape = computed(move || {
             if !free.get() {
+                return None;
+            }
+            Escape::on(page, bar.is_open(), job.unfinished())
+        });
+        effect(move || {
+            let Some(escape) = escape.get() else {
                 return;
-            }
-            if bar.is_open() {
-                on_key_with("escape", anywhere, move |_| bar.close());
-            } else if let Some(parent) = page.parent() {
-                on_key_with("escape", anywhere, move |_| self.go(parent));
-            } else if job.busy.get() {
-                on_key_with("escape", anywhere, move |_| job.request_cancel());
-            }
+            };
+            let options = KeyOptions {
+                when: escape.when(),
+                ..anywhere
+            };
+            on_key_with("escape", options, move |_| match escape {
+                Escape::CloseBar => bar.close(),
+                Escape::GoTo(parent) => self.go(parent),
+                Escape::CancelJob | Escape::CancelDownload => job.request_cancel(),
+            });
         });
         let start = move || match (page, page.mode()) {
             (Page::Redo(mode), _) => pages.start_redo(mode),
@@ -70,6 +117,47 @@ impl Shell {
                 });
             }
             songs.bind_player_keys(free);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use vopre_protocol::JobMode;
+
+    use super::*;
+
+    #[test]
+    fn escape_closes_the_bar_then_goes_back_then_cancels() {
+        let redo = Page::Redo(JobMode::Separate);
+        let (job, models) = (Some(Work::Job), Some(Work::Models));
+        for (page, is_bar_open, work, does) in [
+            (Page::Songs, true, job, Some(Escape::CloseBar)),
+            (Page::Song, true, job, Some(Escape::CloseBar)),
+            (Page::Song, false, job, Some(Escape::GoTo(Page::Songs))),
+            (redo, false, models, Some(Escape::GoTo(Page::Song))),
+            (Page::Song, false, None, Some(Escape::GoTo(Page::Songs))),
+            (Page::Songs, false, job, Some(Escape::CancelJob)),
+            (Page::Models, false, models, Some(Escape::CancelDownload)),
+            (Page::Stems, false, None, None),
+        ] {
+            assert_eq!(
+                Escape::on(page, is_bar_open, work),
+                does,
+                "{page:?}, bar open: {is_bar_open}, {work:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_a_download_is_safe_from_escape_in_a_text_field() {
+        for (escape, when) in [
+            (Escape::CloseBar, When::Always),
+            (Escape::GoTo(Page::Songs), When::Always),
+            (Escape::CancelJob, When::Always),
+            (Escape::CancelDownload, When::NotEditing),
+        ] {
+            assert_eq!(escape.when(), when, "{escape:?}");
         }
     }
 }
