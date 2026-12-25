@@ -89,19 +89,9 @@ pub struct Job {
 
 impl Job {
     pub(super) fn new(params: JobRunParams) -> Self {
-        let song = match &params.source {
-            Source::Song {
-                name,
-                dir: Some(dir),
-            } => Some(OpenSong {
-                name: name.clone(),
-                dir: dir.clone(),
-            }),
-            _ => None,
-        };
         Self {
+            song: OpenSong::redone_by(&params.source),
             params,
-            song,
             ended: false,
             song_gone: false,
         }

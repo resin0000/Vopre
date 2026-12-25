@@ -100,8 +100,9 @@ Between screens:
 - **Starting a job**: only `JobHandle::start`, which downloads missing models first. It is called for
   the bar's button and Ctrl+Return; `Pages::try_again` runs the last one again. A job on the open
   song goes through `Songs::start_redo`: it closes the player, starts in the next update and shows the
-  Song page. A Create job that turns out to be about the open song closes the player when
-  `job.progress` names the song.
+  Song page. `Songs::redo_again` does it for "Try again": another song that is open by then plays on.
+  A Create job that turns out to be about the open song closes the player when `job.progress` names
+  the song.
 - **After a job or a deletion** `Songs` reads the list and the open song again. Call `on_run_changed`
   after a transition of the model: the player follows what the page plays.
 - **A download of the library ended**: the job model hears of it before the library changes

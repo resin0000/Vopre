@@ -49,6 +49,7 @@ impl Songs {
         let old = self.player.get_untracked();
         if old.is_some() {
             self.player.set(None);
+            self.player_tracks.replace(Vec::new());
         }
         old
     }

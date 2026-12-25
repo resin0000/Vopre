@@ -172,18 +172,28 @@ impl Songs {
         self.start_without_player(params, || {});
     }
 
-    /// The engine writes the song's files, so the player closes first.
+    /// The engine writes the files of the song it redoes, so a player of that song closes first.
+    /// Another song that is open meanwhile plays on.
     fn start_without_player(self, params: JobRunParams, started: impl FnOnce() + 'static) {
-        let player = self.take_player();
+        let plays_it = move |params: &JobRunParams| {
+            self.player.with_untracked(Option::is_some)
+                && self
+                    .job
+                    .model
+                    .with(|model| model.redoes_open(&params.source))
+        };
+        let player = plays_it(&params).then(|| self.take_player()).flatten();
         // After this update, when the player's view is gone.
         work::after(self.job.scope, Duration::ZERO, move || {
             if let Some(player) = player {
                 player.close();
             }
-            if self.job.start(params) {
+            // The page can have opened it again since: then close that one too.
+            if plays_it(&params) {
+                self.start_without_player(params, started);
+            } else if self.job.start(params) {
                 started();
             } else {
-                self.player_tracks.replace(Vec::new());
                 self.update_player();
             }
         });

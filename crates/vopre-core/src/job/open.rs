@@ -48,6 +48,22 @@ impl From<&JobResult> for OpenSong {
     }
 }
 
+impl OpenSong {
+    /// The song that a job from `source` redoes; `None` for a new song.
+    pub(super) fn redone_by(source: &Source) -> Option<Self> {
+        match source {
+            Source::Song {
+                name,
+                dir: Some(dir),
+            } => Some(Self {
+                name: name.clone(),
+                dir: dir.clone(),
+            }),
+            _ => None,
+        }
+    }
+}
+
 /// Windows doesn't tell upper from lower case in paths.
 fn same_dir(a: &Path, b: &Path) -> bool {
     let lower = |path: &Path| PathBuf::from(path.to_string_lossy().to_lowercase());
@@ -232,6 +248,12 @@ impl JobModel {
     /// named it.
     pub fn is_processing(&self, song: &OpenSong) -> bool {
         self.is_busy() && self.job().and_then(|job| job.song.as_ref()) == Some(song)
+    }
+
+    /// A job from `source` redoes the open song, so the player has to close it before the start.
+    /// Any other song plays on.
+    pub fn redoes_open(&self, source: &Source) -> bool {
+        OpenSong::redone_by(source).is_some_and(|song| self.open_song() == Some(&song))
     }
 
     // -- the Redo page ------------------------------------------------------------------
@@ -535,6 +557,31 @@ pub(super) mod tests {
         job.begin_run(RequestId(7), &params, Instant::now());
         assert!(job.engine_exited());
         assert_eq!(job.open_tracks().len(), 1);
+    }
+
+    #[test]
+    fn trying_again_closes_the_player_only_for_the_open_song() {
+        let mut job = opened(with_midi(model()), demo());
+        let page = StartPage::Redo(JobMode::Separate);
+        let params = job
+            .page_params(page, &catalog(), &JobForm::default())
+            .unwrap();
+        let _ = job.begin_job(&catalog(), &params, false).unwrap();
+        job.begin_run(RequestId(7), &params, Instant::now());
+        job.finish_run(Err(Error::Timeout), false, Instant::now());
+        let again = job.try_again_params().unwrap();
+        assert!(job.redoes_open(&again.source));
+
+        // Another song is open by now, even one of the same name: it plays on through the start.
+        for other in [song("Other", "songs/Other"), song("Demo", "other/Demo")] {
+            let mut job = opened(model(), other);
+            assert!(!job.redoes_open(&again.source));
+            let _ = job.begin_job(&catalog(), &again, false).unwrap();
+            job.begin_run(RequestId(8), &again, Instant::now());
+            assert_eq!(job.open_tracks().len(), 1);
+        }
+        assert!(!model().redoes_open(&again.source), "no song is open");
+        assert!(!job.redoes_open(&Source::Url("https://x".into())));
     }
 
     #[test]
