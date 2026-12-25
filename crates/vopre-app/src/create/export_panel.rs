@@ -1,13 +1,34 @@
 //! "Files": the project files and the score that are written besides the stems, and where to.
 
+use nsh_base::SwitchElement;
 use nsh_core::prelude::*;
 
 use super::Create;
 use super::parts::words;
 use crate::t;
 use crate::ui::{
-    button, col, custom_row, group, label, name_with_path, option_row, rem, row, secondary, switch,
+    Tone, button, custom_row, group, label, name_with_path, rem, row, secondary, switch, tag,
 };
+
+/// A kind of file that can be written: its name with the extension in a tag, and its switch.
+fn file_row(
+    name: fn() -> String,
+    extension: &'static str,
+    caption: Option<fn() -> String>,
+    control: SwitchElement,
+) -> View {
+    let title = row()
+        .flex_wrap()
+        .child(label(name).flex_shrink(1.0))
+        .child(tag(Tone::Neutral, extension));
+    custom_row(
+        view()
+            .gap(rem(0.125))
+            .child(title)
+            .children(caption.map(secondary)),
+        control.accessibility_label(move || Some(format!("{} {extension}", name()).into())),
+    )
+}
 
 impl Create {
     /// Project files also work without MIDI (just the three stems). A redo saves to its song.
@@ -16,49 +37,45 @@ impl Create {
             .export_rows()
             .into_iter()
             .chain(choose_folder.then(|| self.save_to_row()));
-        col().child(group(|| t!("create.files.title"), rows)).child(
-            view()
-                .px(rem(1.0))
-                .child(secondary(|| t!("create.files.note"))),
-        )
+        group(|| t!("create.files.title"), rows)
     }
 
     fn export_rows(self) -> [View; 3] {
         // The score is written from the main-vocal MIDI.
         let has_score = computed(move || self.job.option(|o| o.effective_main_midi()));
         [
-            option_row(
+            file_row(
                 || t!("job.export.dawproject"),
-                Some((|| t!("job.export.dawproject_hosts")).into_reactive()),
+                ".dawproject",
+                Some(|| t!("job.export.dawproject_hosts")),
                 switch(
                     move || self.job.option(|o| o.dawproject),
                     "",
                     false,
                     move |on| self.job.update_options(|o| o.dawproject = on),
-                )
-                .accessibility_label(|| Some(t!("job.export.dawproject").into())),
+                ),
             ),
-            option_row(
+            file_row(
                 || t!("job.export.rpp"),
+                ".rpp",
                 None,
                 switch(
                     move || self.job.option(|o| o.rpp),
                     "",
                     false,
                     move |on| self.job.update_options(|o| o.rpp = on),
-                )
-                .accessibility_label(|| Some(t!("job.export.rpp").into())),
+                ),
             ),
-            option_row(
+            file_row(
                 || t!("job.export.musicxml"),
-                Some((|| t!("create.files.score_caption")).into_reactive()),
+                ".musicxml",
+                Some(|| t!("create.files.score_caption")),
                 switch(
                     move || has_score.get() && self.job.option(|o| o.musicxml),
                     "",
                     move || !has_score.get(),
                     move |on| self.job.update_options(|o| o.musicxml = on),
-                )
-                .accessibility_label(|| Some(t!("job.export.musicxml").into())),
+                ),
             ),
         ]
     }

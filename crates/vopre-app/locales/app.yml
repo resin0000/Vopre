@@ -1783,11 +1783,11 @@ job:
       ko: "가사를 붙여넣으세요"
   export:
     dawproject:
-      en: "DAW project (.dawproject)"
-      zh-TW: "DAW 專案檔 (.dawproject)"
-      zh-CN: "DAW 工程文件 (.dawproject)"
-      ja: "DAW プロジェクト (.dawproject)"
-      ko: "DAW 프로젝트 (.dawproject)"
+      en: "DAW project"
+      zh-TW: "DAW 專案檔"
+      zh-CN: "DAW 工程文件"
+      ja: "DAW プロジェクト"
+      ko: "DAW 프로젝트"
     dawproject_hosts:
       en: "Opens in Bitwig, Studio One and Cubase 14+"
       zh-TW: "可在 Bitwig、Studio One、Cubase 14+ 開啟"
@@ -1795,17 +1795,17 @@ job:
       ja: "Bitwig・Studio One・Cubase 14+ で開けます"
       ko: "Bitwig, Studio One, Cubase 14+에서 열 수 있습니다"
     rpp:
-      en: "REAPER project (.rpp)"
-      zh-TW: "REAPER 專案檔 (.rpp)"
-      zh-CN: "REAPER 工程文件 (.rpp)"
-      ja: "REAPER プロジェクト (.rpp)"
-      ko: "REAPER 프로젝트 (.rpp)"
+      en: "REAPER project"
+      zh-TW: "REAPER 專案檔"
+      zh-CN: "REAPER 工程文件"
+      ja: "REAPER プロジェクト"
+      ko: "REAPER 프로젝트"
     musicxml:
-      en: "MusicXML score (.musicxml)"
-      zh-TW: "MusicXML 樂譜 (.musicxml)"
-      zh-CN: "MusicXML 乐谱 (.musicxml)"
-      ja: "MusicXML 楽譜 (.musicxml)"
-      ko: "MusicXML 악보 (.musicxml)"
+      en: "MusicXML score"
+      zh-TW: "MusicXML 樂譜"
+      zh-CN: "MusicXML 乐谱"
+      ja: "MusicXML 楽譜"
+      ko: "MusicXML 악보"
   output_dir:
     current_default:
       en: "Default: %{path}"
@@ -2297,12 +2297,6 @@ create:
       zh-CN: "保存位置"
       ja: "保存先"
       ko: "저장 위치"
-    note:
-      en: "Stems and MIDI are always saved. Logic, Ableton and FL Studio have no project file here: drag the stems and MIDI into your project together and they line up."
-      zh-TW: "分軌音檔與 MIDI 一律會儲存。Logic、Ableton、FL Studio 沒有對應的專案檔：將分軌音檔與 MIDI 一起拖入專案，即會自動對齊。"
-      zh-CN: "分轨音频与 MIDI 始终会保存。Logic、Ableton、FL Studio 没有对应的工程文件：将分轨音频与 MIDI 一起拖入工程，即会自动对齐。"
-      ja: "ステムと MIDI は常に保存されます。Logic・Ableton・FL Studio 用のプロジェクトファイルはありません。ステムと MIDI をまとめてプロジェクトにドラッグすると、自動でそろいます。"
-      ko: "스템과 MIDI는 항상 저장됩니다. Logic, Ableton, FL Studio용 프로젝트 파일은 없습니다. 스템과 MIDI를 함께 프로젝트로 끌어다 놓으면 자동으로 정렬됩니다."
   mix:
     title:
       en: "Mix"
