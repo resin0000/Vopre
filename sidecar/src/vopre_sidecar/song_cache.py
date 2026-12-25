@@ -505,7 +505,16 @@ def claim_output_dir(paths, meta):
 # 重做已處理過的歌
 # ---------------------------------------------------------------------------
 def can_redo(paths):
-    """這首歌還有原始分軌（或能由舊版的資料夾做出來），而且資料夾寫得進去。"""
+    """這首歌現在能不能重做（給 App 顯示）。檔案打不開、無法判斷時算不能，不影響其他的歌。"""
+    try:
+        return _can_redo(paths)
+    except OSError as exc:
+        print(f"[sidecar] can't tell if {paths.song_dir} can be redone: {exc}", file=sys.stderr, flush=True)
+        return False
+
+
+def _can_redo(paths):
+    """這首歌還有原始分軌（或能由舊版的資料夾做出來），而且資料夾寫得進去。打不開檔案時丟出 OSError。"""
     if is_gone(paths):
         return False
     if is_oldest_layout(paths) or has_unmoved_cache(paths):
@@ -528,7 +537,7 @@ def redo_paths(song_name, song_dir=None, output_dir=None):
         home = SongPaths(song_name, base_dir=os.path.dirname(os.path.abspath(song_dir)))
     if is_gone(home):
         raise UserError("error.song_folder_gone", path=os.path.dirname(os.path.abspath(home.song_dir)))
-    if not can_redo(home):
+    if not _can_redo(home):
         # 快取說的就是這個資料夾，但裡面現在是別的東西；其他情況都是沒有原始分軌
         meta, here = load_meta(home), os.path.dirname(os.path.abspath(home.song_dir))
         if (

@@ -283,6 +283,52 @@ def test_copies_of_unknown_sources_are_not_merged(app):
     assert len(app.pairs()) == 2
 
 
+def _refuse(monkeypatch, module, name, refused, times=None):
+    """`module.name` fails for the path `refused` as if another program had it open: always, or `times` times."""
+    real, failed = getattr(module, name), []
+
+    def call(path, *args):
+        if str(path) == str(refused) and (times is None or len(failed) < times):
+            failed.append(path)
+            raise PermissionError(13, "in use", str(path))
+        return real(path, *args)
+
+    monkeypatch.setattr(module, name, call)
+
+
+def _refuse_meta(app, monkeypatch):
+    _refuse(monkeypatch, song_cache, "read_json", app.cache / "Song" / "meta.json")
+
+
+def _refuse_folder(app, monkeypatch, times=None):
+    _refuse(monkeypatch, song_cache.os, "listdir", app.songs / "Song", times)
+
+
+def _refuse_folder_once(app, monkeypatch):
+    _refuse_folder(app, monkeypatch, times=1)
+
+
+@pytest.mark.parametrize("refuse", [_refuse_meta, _refuse_folder])
+def test_a_song_that_cannot_be_read_does_not_empty_the_list(app, monkeypatch, capfd, refuse):
+    app.separate("Song", "a")
+    app.separate("Other", "b")
+    refuse(app, monkeypatch)
+    assert sorted((s["name"], s["can_redo"]) for s in app.listed()) == [("Other", True), ("Song", False)]
+    assert "[sidecar] can't tell if" in capfd.readouterr().err
+    assert app.info("Song")["result"]["can_redo"] is False
+
+
+@pytest.mark.parametrize("mode", ["separate", "mmo"])
+@pytest.mark.parametrize("refuse", [_refuse_meta, _refuse_folder, _refuse_folder_once])
+def test_a_redo_of_a_song_that_cannot_be_read_says_why(app, monkeypatch, refuse, mode):
+    app.separate("Song", "a")
+    before = _snapshot(app.tmp / "data")
+    refuse(app, monkeypatch)
+    reply = app.job({"song": "Song", "dir": str(app.songs / "Song")}, mode=mode)
+    assert "in use" in reply["error"]["message"]
+    assert _snapshot(app.tmp / "data") == before
+
+
 # --- songs from old versions --------------------------------------------------
 
 

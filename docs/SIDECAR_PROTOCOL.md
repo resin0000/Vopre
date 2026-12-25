@@ -186,7 +186,8 @@ in any folder, counts as taken (`Song_2`).
 - `modified`: Unix seconds, when the newest finished file was written; without any, the cache's time.
 - `has_stems`, `has_midi`, `has_lyrics`, `has_mmo`: at least one such file is in the folder.
 - `can_redo`: a job with `{"song": name, "dir": dir}` can run. It needs the cached stems (or a folder from the
-  very old versions that kept the raw stems there), and `dir` must be the song's to write to.
+  very old versions that kept the raw stems there), and `dir` must be the song's to write to. Also
+  false while files that decide this can't be opened; the job then fails with the reason.
 - Finished files are looked for in the default songs folder and in the folders of
   `<data>/song_folders.json` (`{"folders": [path], "filled": bool}`). Each job adds the folder it writes to,
   except the default one; `filled` says that the folders of earlier jobs were added once. Folders that are
