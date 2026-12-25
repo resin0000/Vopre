@@ -5,12 +5,12 @@ use vopre_core::bar::BarState;
 use vopre_core::library::DownloadOutcome;
 
 use super::{Bar, BarEvent, Room, texts, title, words};
-use crate::job::texts::job_error;
+use crate::job::texts::{job_error, start_blocker};
 use crate::services::open;
 use crate::t;
 use crate::ui::{
     Button, Icon, button, code, control_radius, danger_color, icon, icon_button, label, rem,
-    secondary, secondary_color, subtle_color, success_color,
+    secondary, secondary_color, subtle_color, success_color, tooltip,
 };
 
 impl Bar {
@@ -54,11 +54,7 @@ impl Bar {
             )
             .children(has_details.then(|| self.details_button()))
             .child(self.dismiss_button(library, room))
-            .children(can_retry.then(|| {
-                button(|| t!("bar.try_again"))
-                    .primary()
-                    .on_press(move || self.send(BarEvent::TryAgain))
-            }))
+            .children(can_retry.then(|| self.try_again_button()))
             .children(can_open.then(|| {
                 button(|| t!("bar.open_song"))
                     .primary()
@@ -90,6 +86,29 @@ impl Bar {
             icon_button(|| Icon::Close, || t!("bar.dismiss")).on_press(dismiss)
         })
         .otherwise(move || button(|| t!("bar.dismiss")).on_press(dismiss))
+    }
+
+    /// Off while no job can start, such as during the cleanup of the cache after every job. That
+    /// isn't in [`BarState`]: a new shape would close the details and move the focus.
+    fn try_again_button(self) -> View {
+        let blocker = computed(move || {
+            let library_busy = self.job.activity.is_library_busy();
+            self.job.read_run(|model| model.work_blocker(library_busy))
+        });
+        let blocked = computed(move || blocker.get().is_some());
+        let reason = move || blocker.get().map(start_blocker).unwrap_or_default();
+        // Takes the presses of the button while that is off, which would open the details.
+        view()
+            .accessible(false)
+            .focusable(false)
+            .on_press(|| {})
+            .tooltip(tooltip(reason).disabled(move || !blocked.get()))
+            .child(
+                button(|| t!("bar.try_again"))
+                    .primary()
+                    .disabled(blocked)
+                    .on_press(move || self.send(BarEvent::TryAgain)),
+            )
     }
 
     /// All of what went wrong, over the bar.

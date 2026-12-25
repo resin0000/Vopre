@@ -684,6 +684,25 @@ mod tests {
     }
 
     #[test]
+    fn a_retry_waits_for_the_cleanup_after_the_job() {
+        let mut app = App::with_link();
+        app.start(STEMS);
+        app.finish(Err(Error::Busy));
+        let failed = app.bar(None);
+        assert!(app.job.begin_cleaning(Cleaning::Trim));
+        let params = app.job.try_again_params().expect("still offered");
+        let cleaning = Some(StartBlocker::CleaningCache);
+        assert_eq!(app.job.work_blocker(false), cleaning);
+        assert!(app.job.begin_job(&app.catalog, &params, false).is_err());
+        assert_eq!(app.bar(None), failed, "the bar isn't made anew");
+
+        let _ = app.job.finish_cleaning();
+        assert_eq!(app.bar(None), failed);
+        assert_eq!(app.job.work_blocker(false), None);
+        assert!(app.job.begin_job(&app.catalog, &params, false).is_ok());
+    }
+
+    #[test]
     fn no_retry_without_an_engine() {
         let mut app = App::with_link();
         app.start(STEMS);
