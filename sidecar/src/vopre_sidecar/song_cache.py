@@ -636,6 +636,21 @@ def _candidate_names(title):
         n += 1
 
 
+def _named_as_on_disk(paths):
+    """
+    macOS 與 Windows 通常不分大小寫：歌名是「SONG」時，開到的可能是已有的「Song」。
+    改用資料夾實際的名稱，才和歌曲清單一致；快取和輸出資料夾的名稱不同時，清單以快取為準。
+    """
+    for folder in (paths.cache_dir, paths.song_dir):
+        if os.path.isdir(folder):
+            parent, name = os.path.split(folder)
+            names = subfolders(parent)
+            if name not in names:
+                name = next((n for n in names if os.path.samefile(os.path.join(parent, n), folder)), name)
+            return SongPaths(name, base_dir=paths.base_dir)
+    return paths
+
+
 def resolve_song_paths(title, source_id, base_dir=None):
     """
     依歌名與來源識別找出這首歌（快取一律在資料夾裡，所以換輸出資料夾也找得到同一份）：
@@ -644,12 +659,13 @@ def resolve_song_paths(title, source_id, base_dir=None):
     - 都不是 → 用下一個沒被占用的流水編號
     沒有快取時，輸出資料夾裡已經有別的東西（別首歌、或不是 Vopre 做的）也算占用，不會覆蓋它。
     歌曲清單裡別的來源已經用了的名字也算占用，不管它在哪個資料夾（自己本來就叫這個名字時除外）。
+    回傳的歌名是資料夾實際的名稱，大小寫可能和 title 不同。
     """
     from .song_library import saved_songs  # song_library 要用這個模組
 
     songs = saved_songs(tidy=False)
     for name in _candidate_names(title):
-        paths = SongPaths(name, base_dir=base_dir)
+        paths = _named_as_on_disk(SongPaths(name, base_dir=base_dir))
         migrate_output_cache(paths)
         if _is_name_of_another(songs, paths, source_id):
             continue
@@ -658,7 +674,7 @@ def resolve_song_paths(title, source_id, base_dir=None):
                 return paths  # 第一個空位：新歌（或清過快取的同一首歌）
             continue
         meta = load_meta(paths)
-        existing_id = cache_source_id(name, meta)
+        existing_id = cache_source_id(paths.song_name, meta)
         if existing_id is not None and existing_id != source_id:
             continue  # 同名不同來源 → 繼續找下一個編號
         if not output_dir_free_for_cached(paths, source_id, meta):

@@ -15,7 +15,7 @@ import pretty_midi
 import pytest
 import soundfile as sf
 
-from vopre_sidecar import api, i18n, models, pipeline, rpc, song_cache, song_library
+from vopre_sidecar import api, audio_sep, i18n, models, pipeline, rpc, song_cache, song_library
 from vopre_sidecar.beat_grid import TempoGrid
 from vopre_sidecar.i18n import tr
 from vopre_sidecar.midi_transcribe import _write_midi
@@ -86,7 +86,7 @@ def app(tmp_path, monkeypatch):
         return sent[-1]
 
     def probe(_url, file):
-        return Path(file).stem, "file:" + Path(file).read_text(encoding="utf-8")
+        return audio_sep.sanitize_filename(Path(file).stem), "file:" + Path(file).read_text(encoding="utf-8")
 
     def separate(_source_wav, _temp_dir, paths, progress=None, **_kwargs):
         progress(0.1, "sep_karaoke", None)
@@ -696,6 +696,91 @@ def test_progress_names_the_song_before_its_first_write(app, mode, redo):
     assert first <= 1
     fractions = [p["fraction"] for p in app.progress]
     assert fractions == sorted(fractions)
+
+
+# --- a result names the song as the list does ---------------------------------
+
+
+def _same_file_in_any_case(folder):
+    """Whether the file system takes "Song" and "SONG" for one name (usual on Windows and macOS)."""
+    _write(folder / "case")
+    return (folder / "CASE").exists()
+
+
+def _assert_listed(app, result):
+    """The result's pair is the only song, and is accepted wherever a song is asked for."""
+    name, folder = result["song"], result["song_dir"]
+    assert [(s["name"], s["dir"]) for s in app.listed()] == [(name, folder)]
+    assert name in os.listdir(Path(folder).parent)
+    assert app.info(name, folder)["result"]["can_delete"]
+    redone = app.job({"song": name, "dir": folder})["result"]
+    assert (redone["song"], redone["song_dir"]) == (name, folder)
+
+
+@pytest.mark.parametrize("mode", ["separate", "mmo"])
+@pytest.mark.parametrize("trimmed", [False, True])
+@pytest.mark.parametrize("custom", [False, True])
+def test_the_same_source_with_its_title_in_another_case(app, mode, trimmed, custom):
+    if not _same_file_in_any_case(app.tmp):
+        pytest.skip("Song and SONG are two folders here")
+    where = {"output_dir": app.tmp / "custom"} if custom else {}
+    app.separate("Song", "a", **where)
+    if trimmed:
+        app.trim("Song")
+    result = app.separate("SONG", "a", mode=mode, **where)["result"]
+    assert result["song"] == "Song"
+    assert app.progress[-1]["song"] == "Song"
+    _assert_listed(app, result)
+    assert app.call("songs.delete", name=result["song"], dir=result["song_dir"])["result"] == {"kept": []}
+    assert app.listed() == [] and os.listdir(app.cache) == []
+
+
+def test_numbered_names_in_another_case(app):
+    if not _same_file_in_any_case(app.tmp):
+        pytest.skip("Song and SONG are two folders here")
+    app.separate("Song", "a")
+    app.separate("Song", "b")
+    assert app.separate("SONG", "b")["result"]["song"] == "Song_2"
+    assert app.separate("SONG", "a")["result"]["song"] == "Song"
+    assert app.separate("SONG", "c")["result"]["song"] == "SONG_3"
+
+
+def test_a_cache_and_a_folder_in_different_cases(app):
+    """The list goes by the cache while there is one, then by the folder."""
+    if not _same_file_in_any_case(app.tmp):
+        pytest.skip("Song and SONG are two folders here")
+    app.separate("Song", "a")
+    os.rename(app.songs / "Song", app.songs / "SONG")
+    result = app.separate("song", "a")["result"]
+    assert result["song"] == "Song"
+    assert app.info("Song", result["song_dir"])["result"]["can_redo"]
+    app.trim("Song")
+    result = app.separate("song", "a")["result"]
+    assert result["song"] == "SONG"
+    _assert_listed(app, result)
+
+
+def test_titles_in_two_cases_are_two_songs_where_folders_are(app):
+    if _same_file_in_any_case(app.tmp):
+        pytest.skip("Song and SONG are one folder here")
+    app.separate("Song", "a")
+    assert app.separate("SONG", "a")["result"]["song"] == "SONG"
+    assert sorted(s["name"] for s in app.listed()) == ["SONG", "Song"]
+
+
+@pytest.mark.parametrize("title", ["Wait.", "Wait...", "Wait. ."])
+def test_a_title_that_ends_in_dots(app, title):
+    result = app.separate(title, "a")["result"]
+    assert result["song"] == ("Wait" if os.name == "nt" else title)
+    _assert_listed(app, result)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows drops the dots")
+def test_a_song_from_when_windows_dropped_the_dots(app):
+    app.separate("Wait", "a")  # what "Wait." became on disk
+    result = app.separate("Wait.", "a")["result"]
+    assert (result["song"], result["reused_stems"]) == ("Wait", True)
+    assert app.separate("Wait.", "b")["result"]["song"] == "Wait_2"
 
 
 # --- files that are open elsewhere --------------------------------------------

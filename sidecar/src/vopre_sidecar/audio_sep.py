@@ -31,7 +31,7 @@ from .config import (
 from .device_utils import resolve_onnx_providers
 from .models import DRY_STEMS
 from .progress import StepProgress, report_stage, separator_progress
-from .song_cache import save_cached_audio
+from .song_cache import is_plain_name, save_cached_audio
 from .user_errors import UserError
 
 if HAS_TORCH:
@@ -40,7 +40,9 @@ if HAS_TORCH:
 
 def sanitize_filename(name):
     cleaned = re.sub(r'[\\/*?:"<>|]', "_", name).strip()
-    return cleaned if cleaned else "Untitled_Song"
+    if os.name == "nt":
+        cleaned = cleaned.rstrip(". ")  # Windows 建立資料夾時會拿掉結尾的點與空白，歌名就和資料夾對不起來
+    return cleaned if is_plain_name(cleaned) else "Untitled_Song"
 
 
 # ---------------------------------------------------------------------------
