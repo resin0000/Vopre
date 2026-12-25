@@ -9,7 +9,7 @@ use vopre_protocol::{GameSize, JobMode, SepStep};
 use super::Create;
 use super::parts::words;
 use crate::models::picker::{self, ModelPicker, PickerEvent, PickerProps};
-use crate::shared::{ModelState, model_notes, model_status, step_label};
+use crate::shared::{ModelState, model_status, step_label};
 use crate::t;
 use crate::ui::{
     Choice, Tone, button, custom_row, dialog, label, rem, row, secondary, segments, switch, tag,
@@ -33,7 +33,7 @@ impl Create {
         }
     }
 
-    /// One step: its name, the model with its architecture, state and note, and "Change…".
+    /// One step: its name, the model with its architecture and state, and "Change…".
     pub(super) fn step_row(self, step: SepStep) -> View {
         // The job of this page makes MIDI if de-reverb is among its steps.
         let enabled =
@@ -52,34 +52,23 @@ impl Create {
             let info = engine.catalog.separators.get(&id.get()?);
             info.map(|info| info.arch.clone())
         });
-        let note = move || {
-            let engine = self.job.engine();
-            id.get()
-                .map(|id| model_notes::note(&id, engine.catalog.separators.get(&id)))
-                .unwrap_or_default()
-        };
         let state = move || match id.get() {
             Some(id) => self.job.models_state([&id]),
             None => ModelState::Installed,
         };
         let model = move || {
-            view()
-                .gap(rem(0.125))
-                .child(
-                    // Long names wrap, and what is known of the model moves under them.
-                    row()
-                        .flex_wrap()
-                        .child(label(name).flex_shrink(1.0))
-                        .child(when(
-                            move || arch.with(Option::is_some),
-                            move || tag(Tone::Neutral, move || arch.get().unwrap_or_default()),
-                        ))
-                        .child(when(
-                            move || id.with(Option::is_some),
-                            move || model_status(state),
-                        )),
-                )
-                .child(secondary(note))
+            // Long names wrap, and what is known of the model moves under them.
+            row()
+                .flex_wrap()
+                .child(label(name).flex_shrink(1.0))
+                .child(when(
+                    move || arch.with(Option::is_some),
+                    move || tag(Tone::Neutral, move || arch.get().unwrap_or_default()),
+                ))
+                .child(when(
+                    move || id.with(Option::is_some),
+                    move || model_status(state),
+                ))
         };
         let off = || secondary(|| t!("job.sep.dereverb_off_hint"));
         let change = move || {
