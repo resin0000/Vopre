@@ -9,9 +9,8 @@ use crate::t;
 
 pub(super) fn source_error(err: SourceError) -> String {
     match err {
-        SourceError::NeedFile => t!("job.source.need_file"),
+        SourceError::NeedSource => t!("job.source.need_source"),
         SourceError::FileGone => t!("job.source.file_gone"),
-        SourceError::NeedUrl => t!("job.source.need_url"),
         SourceError::BadUrl => t!("job.source.bad_url"),
         SourceError::NeedSong => t!("job.source.need_song"),
         SourceError::InstBadUrl => t!("job.source.inst_bad_url"),

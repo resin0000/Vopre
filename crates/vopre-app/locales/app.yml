@@ -1136,24 +1136,12 @@ stage:
 
 job:
   source:
-    file:
-      en: "Audio file"
-      zh-TW: "本機音檔"
-      zh-CN: "本地音频"
-      ja: "音声ファイル"
-      ko: "오디오 파일"
     url:
       en: "YouTube link"
       zh-TW: "YouTube 連結"
       zh-CN: "YouTube 链接"
       ja: "YouTube のリンク"
       ko: "YouTube 링크"
-    inst_choose:
-      en: "File…"
-      zh-TW: "選擇檔案…"
-      zh-CN: "选择文件…"
-      ja: "ファイル…"
-      ko: "파일…"
     inst_url:
       en: "Official instrumental link"
       zh-TW: "官方伴奏連結"
@@ -1202,18 +1190,12 @@ job:
       zh-CN: "所选文件已不存在，请重新选择。"
       ja: "選択したファイルが見つかりません。もう一度選んでください。"
       ko: "선택한 파일이 더 이상 존재하지 않습니다. 다시 선택해 주세요."
-    need_file:
-      en: "Choose an audio file first."
-      zh-TW: "請先選擇音檔。"
-      zh-CN: "请先选择音频文件。"
-      ja: "先に音声ファイルを選んでください。"
-      ko: "먼저 오디오 파일을 선택하세요."
-    need_url:
-      en: "Paste a YouTube link first."
-      zh-TW: "請先貼上 YouTube 連結。"
-      zh-CN: "请先粘贴 YouTube 链接。"
-      ja: "先に YouTube のリンクを貼り付けてください。"
-      ko: "먼저 YouTube 링크를 붙여넣으세요."
+    need_source:
+      en: "Paste a YouTube link or choose an audio file first."
+      zh-TW: "請先貼上 YouTube 連結或選擇音檔。"
+      zh-CN: "请先粘贴 YouTube 链接或选择音频文件。"
+      ja: "先に YouTube のリンクを貼り付けるか、音声ファイルを選んでください。"
+      ko: "먼저 YouTube 링크를 붙여넣거나 오디오 파일을 선택하세요."
     bad_url:
       en: "That doesn't look like a link. It should start with https://"
       zh-TW: "連結格式不正確，應以 https:// 開頭。"
@@ -2088,11 +2070,29 @@ create:
       ja: "曲"
       ko: "곡"
     drop:
-      en: "Drop a WAV, FLAC or MP3 file here"
-      zh-TW: "把 WAV、FLAC 或 MP3 檔拖曳到這裡"
-      zh-CN: "把 WAV、FLAC 或 MP3 文件拖到这里"
-      ja: "WAV・FLAC・MP3 ファイルをここにドロップ"
-      ko: "WAV, FLAC 또는 MP3 파일을 여기에 끌어다 놓으세요"
+      en: "Drop an audio file here, or"
+      zh-TW: "將音檔拖曳到這裡，或"
+      zh-CN: "将音频文件拖到这里，或"
+      ja: "音声ファイルをここにドロップ、または"
+      ko: "오디오 파일을 여기에 끌어다 놓거나"
+    release:
+      en: "Release to use this file"
+      zh-TW: "放開即可使用這個檔案"
+      zh-CN: "松开即可使用这个文件"
+      ja: "離すとこのファイルを使います"
+      ko: "놓으면 이 파일을 사용합니다"
+    or:
+      en: "or"
+      zh-TW: "或"
+      zh-CN: "或"
+      ja: "または"
+      ko: "또는"
+    paste_link:
+      en: "Paste a YouTube link"
+      zh-TW: "貼上 YouTube 連結"
+      zh-CN: "粘贴 YouTube 链接"
+      ja: "YouTube のリンクを貼り付け"
+      ko: "YouTube 링크 붙여넣기"
     choose:
       en: "Choose file…"
       zh-TW: "選擇檔案…"
@@ -2137,30 +2137,12 @@ create:
       zh-CN: "可选。取代分离出的伴奏，人声也会更干净。"
       ja: "任意。分離した伴奏の代わりに使い、ボーカルもきれいになります。"
       ko: "선택 사항. 분리한 반주 대신 사용하며 보컬도 더 깨끗해집니다."
-    add:
-      en: "Add…"
-      zh-TW: "加入…"
-      zh-CN: "添加…"
-      ja: "追加…"
-      ko: "추가…"
-    remove:
-      en: "Remove the official instrumental"
-      zh-TW: "移除官方伴奏"
-      zh-CN: "移除官方伴奏"
-      ja: "公式オフボーカルを外す"
-      ko: "공식 반주 제거"
-    placeholder:
-      en: "YouTube link"
-      zh-TW: "YouTube 連結"
-      zh-CN: "YouTube 链接"
-      ja: "YouTube のリンク"
-      ko: "YouTube 링크"
     gone:
-      en: "This file no longer exists. Choose it again or remove it."
-      zh-TW: "這個檔案已不存在，請重新選擇或移除。"
-      zh-CN: "这个文件已不存在，请重新选择或移除。"
-      ja: "このファイルは見つかりません。選び直すか、外してください。"
-      ko: "이 파일이 더 이상 없습니다. 다시 선택하거나 제거하세요."
+      en: "This file no longer exists. Choose it again or clear it."
+      zh-TW: "這個檔案已不存在，請重新選擇或取消選擇。"
+      zh-CN: "这个文件已不存在，请重新选择或取消选择。"
+      ja: "このファイルは見つかりません。選び直すか、選択を解除してください。"
+      ko: "이 파일이 더 이상 없습니다. 다시 선택하거나 선택을 해제하세요."
   video:
     title:
       en: "Keep the video"

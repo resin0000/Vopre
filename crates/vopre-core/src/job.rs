@@ -35,12 +35,6 @@ pub use self::tempo::{TempoButton, TempoButtons, TempoFactor, TempoOff};
 const MESSAGE_SECONDS: u64 = 4;
 const AUDIO_EXTENSIONS: [&str; 3] = ["wav", "flac", "mp3"];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SourceKind {
-    File,
-    Url,
-}
-
 /// What a job uses a model for, shown in "Models for this job" and "Models this uses".
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModelRole {
@@ -56,11 +50,11 @@ pub enum ModelRole {
 }
 
 /// The text the user typed on the Create pages. (The tempo is not here: it goes to
-/// [`JobOptions::bpm`] as it changes.)
+/// [`JobOptions::bpm`] as it changes.) A link counts while no file is picked in its place.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct JobForm {
     pub url: String,
-    /// The official instrumental as a YouTube link (used when no file is picked for it).
+    /// The official instrumental as a YouTube link; empty when there is none.
     pub inst_url: String,
     pub lyrics: String,
 }
@@ -68,9 +62,9 @@ pub struct JobForm {
 /// Why the source (or the official instrumental) can't be used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SourceError {
-    NeedFile,
+    /// Neither a link nor a file.
+    NeedSource,
     FileGone,
-    NeedUrl,
     BadUrl,
     /// No song is open to redo.
     NeedSong,
@@ -200,6 +194,18 @@ pub fn is_supported_audio(path: &Path) -> bool {
         .is_some_and(|e| AUDIO_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
 }
 
+/// The first of the dropped `paths` that is audio we can read; `None` without any paths.
+fn first_audio(paths: Vec<PathBuf>) -> Option<Result<PathBuf, SourceError>> {
+    if paths.is_empty() {
+        return None;
+    }
+    // A folder can be named like a song.
+    let audio = paths
+        .into_iter()
+        .find(|path| is_supported_audio(path) && !path.is_dir());
+    Some(audio.ok_or(SourceError::Unsupported))
+}
+
 /// The local files and folders among dropped `file:` URLs.
 pub fn local_paths(uris: &[String]) -> Vec<PathBuf> {
     uris.iter()
@@ -221,8 +227,10 @@ pub struct JobModel {
     pub options: JobOptions,
     pub use_gpu: bool,
     pub gpu_limit_pct: u32,
-    source_kind: SourceKind,
+    /// The song as a file. Without one it comes from the link in the [`JobForm`].
     pub file: Option<PathBuf>,
+    /// The official instrumental as a file, in place of its link. With neither, a new song is
+    /// made without one.
     pub inst_file: Option<PathBuf>,
     /// One-off output base folder chosen for this job; overrides `options.output_dir`.
     pub output_dir_override: Option<PathBuf>,
@@ -257,7 +265,6 @@ impl JobModel {
             options,
             use_gpu,
             gpu_limit_pct,
-            source_kind: SourceKind::Url,
             file: None,
             inst_file: None,
             output_dir_override: None,
@@ -370,22 +377,7 @@ impl JobModel {
 
     // -- source -------------------------------------------------------------------------
 
-    /// Changed with [`Self::choose_source`] and by dropping a file.
-    pub fn source_kind(&self) -> SourceKind {
-        self.source_kind
-    }
-
-    /// A new song comes from a file or a link now; also during a job. Returns whether it changed.
-    pub fn choose_source(&mut self, kind: SourceKind) -> bool {
-        let change = self.source_kind != kind;
-        if change {
-            self.source_kind = kind;
-            self.form_changed();
-        }
-        change
-    }
-
-    /// Use `path` as the song, if it is audio we can read.
+    /// Use `path` as the song in place of the link, if it is audio we can read; also during a job.
     pub fn pick_file(&mut self, path: PathBuf) -> Result<(), SourceError> {
         if !is_supported_audio(&path) {
             return Err(SourceError::Unsupported);
@@ -395,22 +387,21 @@ impl JobModel {
         Ok(())
     }
 
-    /// Files were dropped on the window: use the first that is audio we can read as the song,
-    /// whatever kind of source was chosen before. With none, the source stays as it was. `None`
-    /// when the drop doesn't count, as it has no files (a link).
-    pub fn pick_dropped(&mut self, paths: Vec<PathBuf>) -> Option<Result<(), SourceError>> {
-        if paths.is_empty() {
-            return None;
+    /// Back to the link. Returns whether there was a file.
+    pub fn clear_file(&mut self) -> bool {
+        let had = self.file.take().is_some();
+        if had {
+            self.form_changed();
         }
-        // A folder can be named like a song.
-        let audio = paths
-            .into_iter()
-            .find(|path| is_supported_audio(path) && !path.is_dir());
-        let Some(path) = audio else {
-            return Some(Err(SourceError::Unsupported));
-        };
-        self.source_kind = SourceKind::File;
-        Some(self.pick_file(path))
+        had
+    }
+
+    /// Files were dropped on the window: use the first that is audio we can read as the song.
+    /// With none, the source stays as it was. `None` when the drop doesn't count, as it has no
+    /// files (a link).
+    pub fn pick_dropped(&mut self, paths: Vec<PathBuf>) -> Option<Result<(), SourceError>> {
+        let audio = first_audio(paths)?;
+        Some(audio.and_then(|path| self.pick_file(path)))
     }
 
     /// Use `path` as the official instrumental, if it is audio we can read.
@@ -423,38 +414,60 @@ impl JobModel {
         Ok(())
     }
 
-    /// The official instrumental's link: `None` when a file is picked or the box is empty.
-    pub fn inst_link(&self, form: &JobForm) -> Result<Option<String>, SourceError> {
-        if self.inst_file.is_some() {
-            return Ok(None);
+    /// Back to the official instrumental's link. Returns whether there was a file.
+    pub fn clear_inst_file(&mut self) -> bool {
+        let had = self.inst_file.take().is_some();
+        if had {
+            self.form_changed();
+        }
+        had
+    }
+
+    /// Files were dropped on the official instrumental: as [`Self::pick_dropped`], but the song
+    /// stays as it was.
+    pub fn pick_inst_dropped(&mut self, paths: Vec<PathBuf>) -> Option<Result<(), SourceError>> {
+        let audio = first_audio(paths)?;
+        Some(audio.and_then(|path| self.pick_inst_file(path)))
+    }
+
+    /// The official instrumental as a file or as a link; neither when it isn't filled in, as a
+    /// song doesn't need one.
+    fn instrumental(
+        &self,
+        form: &JobForm,
+    ) -> Result<(Option<PathBuf>, Option<String>), SourceError> {
+        if let Some(path) = &self.inst_file {
+            return if path.is_file() {
+                Ok((Some(path.clone()), None))
+            } else {
+                Err(SourceError::InstFileGone)
+            };
         }
         let link = form.inst_url.trim();
         if link.is_empty() {
-            Ok(None)
+            Ok((None, None))
         } else if is_web_link(link) {
-            Ok(Some(link.to_string()))
+            Ok((None, Some(link.to_string())))
         } else {
             Err(SourceError::InstBadUrl)
         }
     }
 
     fn source(&self, form: &JobForm) -> Result<Source, SourceError> {
-        match self.source_kind {
-            SourceKind::File => match &self.file {
-                Some(path) if path.is_file() => Ok(Source::File(path.clone())),
-                Some(_) => Err(SourceError::FileGone),
-                None => Err(SourceError::NeedFile),
-            },
-            SourceKind::Url => {
-                let url = form.url.trim();
-                if is_web_link(url) {
-                    Ok(Source::Url(url.to_string()))
-                } else if url.is_empty() {
-                    Err(SourceError::NeedUrl)
-                } else {
-                    Err(SourceError::BadUrl)
-                }
-            }
+        if let Some(path) = &self.file {
+            return if path.is_file() {
+                Ok(Source::File(path.clone()))
+            } else {
+                Err(SourceError::FileGone)
+            };
+        }
+        let url = form.url.trim();
+        if url.is_empty() {
+            Err(SourceError::NeedSource)
+        } else if is_web_link(url) {
+            Ok(Source::Url(url.to_string()))
+        } else {
+            Err(SourceError::BadUrl)
         }
     }
 
@@ -468,12 +481,10 @@ impl JobModel {
         form: &JobForm,
     ) -> Result<JobRunParams, SourceError> {
         let source = self.source(form)?;
-        if self.inst_file.as_ref().is_some_and(|path| !path.is_file()) {
-            return Err(SourceError::InstFileGone);
-        }
+        let (inst_file, inst_url) = self.instrumental(form)?;
         Ok(JobRunParams {
-            inst_file: self.inst_file.clone(),
-            inst_url: self.inst_link(form)?,
+            inst_file,
+            inst_url,
             output_dir: self.effective_output_dir(),
             ..self.form_params(mode, catalog, form, source)
         })
@@ -904,17 +915,14 @@ mod tests {
     }
 
     #[test]
-    fn source_checks_each_kind() {
+    fn a_file_goes_before_the_link_until_it_is_cleared() {
         let mut job = model();
         let mut form = JobForm::default();
-        assert_eq!(source(&job, &form), Err(SourceError::NeedUrl));
+        assert_eq!(source(&job, &form), Err(SourceError::NeedSource));
         form.url = "youtube.com/x".into();
         assert_eq!(source(&job, &form), Err(SourceError::BadUrl));
         assert_eq!(source(&job, &url_form()), Ok("https://youtu.be/abc".into()));
 
-        assert!(job.choose_source(SourceKind::File));
-        assert!(!job.choose_source(SourceKind::File));
-        assert_eq!(source(&job, &form), Err(SourceError::NeedFile));
         assert_eq!(
             job.pick_file("song.ogg".into()),
             Err(SourceError::Unsupported)
@@ -924,9 +932,16 @@ mod tests {
             std::env::temp_dir().join(format!("vopre-core-source-{}.wav", std::process::id()));
         std::fs::write(&path, b"").unwrap();
         assert_eq!(job.pick_file(path.clone()), Ok(()));
-        assert_eq!(source(&job, &form), Ok(path.display().to_string()));
+        for form in [&JobForm::default(), &form, &url_form()] {
+            assert_eq!(source(&job, form), Ok(path.display().to_string()));
+        }
         std::fs::remove_file(&path).unwrap();
-        assert_eq!(source(&job, &form), Err(SourceError::FileGone));
+        assert_eq!(source(&job, &url_form()), Err(SourceError::FileGone));
+
+        assert!(job.clear_file());
+        assert!(!job.clear_file());
+        assert_eq!(source(&job, &url_form()), Ok("https://youtu.be/abc".into()));
+        assert_eq!(source(&job, &form), Err(SourceError::BadUrl));
     }
 
     #[test]
@@ -969,12 +984,11 @@ mod tests {
         std::fs::remove_dir(&folder).unwrap();
         assert_eq!(dropped, refused, "a folder isn't a song, whatever its name");
         assert_eq!(mixed, Some(Ok(())));
-        assert_eq!((job.source_kind, &job.file), (SourceKind::Url, &None));
+        assert_eq!(job.file, None);
 
         // The first audio file among several.
         let several = ["cover.jpg", "one.FLAC", "two.mp3"].map(PathBuf::from);
         assert_eq!(job.pick_dropped(several.to_vec()), Some(Ok(())));
-        assert_eq!(job.source_kind, SourceKind::File);
         assert_eq!(job.file, Some("one.FLAC".into()));
         assert_eq!(job.pick_dropped(vec!["notes.txt".into()]), refused);
         assert_eq!(
@@ -988,7 +1002,12 @@ mod tests {
     fn official_instrumental_is_a_file_or_a_link() {
         let mut job = model();
         let mut form = url_form();
-        assert_eq!(job.inst_link(&form), Ok(None));
+        // A song doesn't need one.
+        for empty in ["", "  "] {
+            form.inst_url = empty.into();
+            let params = new_song(&job, &form).unwrap();
+            assert_eq!((params.inst_file, params.inst_url), (None, None));
+        }
         form.inst_url = "nope".into();
         assert_eq!(new_song(&job, &form).err(), Some(SourceError::InstBadUrl));
         form.inst_url = " https://youtu.be/inst ".into();
@@ -996,6 +1015,7 @@ mod tests {
         assert_eq!(params.inst_url.as_deref(), Some("https://youtu.be/inst"));
 
         // A picked file wins, even over a bad link.
+        let good_link = form.clone();
         form.inst_url = "nope".into();
         assert_eq!(
             job.pick_inst_file("inst.txt".into()),
@@ -1004,16 +1024,55 @@ mod tests {
         let path = std::env::temp_dir().join(format!("vopre-core-inst-{}.wav", std::process::id()));
         std::fs::write(&path, b"").unwrap();
         job.pick_inst_file(path.clone()).unwrap();
-        let params = new_song(&job, &form).unwrap();
-        assert_eq!(params.inst_url, None);
-        assert_eq!(params.inst_file.as_ref(), Some(&path));
+        for form in [&form, &good_link] {
+            let params = new_song(&job, form).unwrap();
+            assert_eq!(params.inst_url, None);
+            assert_eq!(params.inst_file.as_ref(), Some(&path));
+        }
         std::fs::remove_file(&path).unwrap();
-        assert_eq!(new_song(&job, &form).err(), Some(SourceError::InstFileGone));
+        assert_eq!(
+            new_song(&job, &good_link).err(),
+            Some(SourceError::InstFileGone)
+        );
+
+        assert!(job.clear_inst_file());
+        assert!(!job.clear_inst_file());
+        let params = new_song(&job, &good_link).unwrap();
+        assert_eq!(params.inst_url.as_deref(), Some("https://youtu.be/inst"));
+        assert_eq!(new_song(&job, &form).err(), Some(SourceError::InstBadUrl));
 
         // The song's own problem is reported first.
-        job.inst_file = None;
         form.url.clear();
-        assert_eq!(new_song(&job, &form).err(), Some(SourceError::NeedUrl));
+        assert_eq!(new_song(&job, &form).err(), Some(SourceError::NeedSource));
+    }
+
+    #[test]
+    fn audio_dropped_on_the_official_instrumental_leaves_the_song_alone() {
+        let mut job = model();
+        job.pick_file("song.wav".into()).unwrap();
+        assert_eq!(job.pick_inst_dropped(Vec::new()), None);
+        let refused = Some(Err(SourceError::Unsupported));
+        assert_eq!(job.pick_inst_dropped(vec!["cover.jpg".into()]), refused);
+        let folder =
+            std::env::temp_dir().join(format!("vopre-core-inst-drop-{}.mp3", std::process::id()));
+        std::fs::create_dir(&folder).unwrap();
+        let dropped = job.pick_inst_dropped(vec![folder.clone()]);
+        let mixed = model().pick_inst_dropped(vec![folder.clone(), "inst.mp3".into()]);
+        std::fs::remove_dir(&folder).unwrap();
+        assert_eq!(dropped, refused, "a folder isn't a song, whatever its name");
+        assert_eq!(mixed, Some(Ok(())));
+        assert_eq!(job.inst_file, None);
+
+        let several = ["cover.jpg", "one.FLAC", "two.mp3"].map(PathBuf::from);
+        assert_eq!(job.pick_inst_dropped(several.to_vec()), Some(Ok(())));
+        assert_eq!(job.inst_file, Some("one.FLAC".into()));
+        assert_eq!(job.pick_inst_dropped(vec!["notes.txt".into()]), refused);
+        assert_eq!(
+            job.inst_file,
+            Some("one.FLAC".into()),
+            "a refused file isn't kept"
+        );
+        assert_eq!(job.file, Some("song.wav".into()));
     }
 
     #[test]

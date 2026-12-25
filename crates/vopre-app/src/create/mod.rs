@@ -49,14 +49,15 @@ pub struct Create {
 
     // What the user typed or picked; the options are in the job's model.
     url: Signal<String>,
-    /// The official instrumental as a YouTube link (used when no file is picked for it).
+    /// The official instrumental as a YouTube link. The model has the files that take the place of
+    /// the links.
     inst_url: Signal<String>,
     lyrics: Signal<String>,
     /// Shown when Start was pressed without a usable source, or a file of another kind was picked.
     source_error: Signal<Option<(Field, SourceError)>>,
+    /// What the files that are being dragged over the window would be used for.
+    dragged: Signal<Option<Field>>,
 
-    /// The official instrumental is being added; it also shows while there is one.
-    show_inst: Signal<bool>,
     show_midi: Signal<bool>,
     show_lyrics: Signal<bool>,
     /// The step the open model picker is for.
@@ -65,7 +66,8 @@ pub struct Create {
 
     /// The scroll view of the form.
     form: ElementRef,
-    /// What a problem with the source is about gets the focus.
+    /// What a problem with the source is about gets the focus. The buttons choose a file, in place
+    /// of the link or of another file; the boxes are there only without one.
     file_button: ElementRef,
     url_box: ElementRef,
     inst_url_box: ElementRef,
@@ -85,7 +87,7 @@ impl Create {
             inst_url: signal(String::new()),
             lyrics: signal(String::new()),
             source_error: signal(None),
-            show_inst: signal(false),
+            dragged: signal(None),
             show_midi: signal(false),
             show_lyrics: signal(true),
             picking: signal(None),

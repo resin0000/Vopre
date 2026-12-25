@@ -78,7 +78,7 @@ impl Create {
     /// Scroll to what is wrong with the source, and have it take the focus.
     fn show_source_error(self, err: SourceError) {
         let (field, control) = match err {
-            SourceError::NeedUrl | SourceError::BadUrl => (Field::Song, self.url_box),
+            SourceError::NeedSource | SourceError::BadUrl => (Field::Song, self.url_box),
             SourceError::InstBadUrl => (Field::Instrumental, self.inst_url_box),
             SourceError::InstFileGone => (Field::Instrumental, self.inst_button),
             _ => (Field::Song, self.file_button),
@@ -170,32 +170,51 @@ impl Create {
 
     // -- source -------------------------------------------------------------------------
 
-    pub(super) fn choose_file(self) {
-        let prompt = t!("job.source.choose_prompt");
-        self.choose_audio(Field::Song, prompt, JobModel::pick_file);
-    }
-
-    pub(super) fn choose_inst_file(self) {
-        let prompt = t!("job.source.inst_prompt");
-        self.choose_audio(Field::Instrumental, prompt, JobModel::pick_inst_file);
-    }
-
-    fn choose_audio(
-        self,
-        field: Field,
-        prompt: String,
-        pick: fn(&mut JobModel, PathBuf) -> Result<(), SourceError>,
-    ) {
+    pub(super) fn choose_file(self, field: Field) {
+        let (prompt, pick): (_, fn(&mut JobModel, PathBuf) -> _) = match field {
+            Field::Song => (t!("job.source.choose_prompt"), JobModel::pick_file),
+            Field::Instrumental => (t!("job.source.inst_prompt"), JobModel::pick_inst_file),
+        };
         work::spawn_in(self.job.scope, async move {
             if let Some(path) = files::pick_audio(prompt).await {
-                let mut error = None;
-                self.job.change(|model| {
-                    error = pick(model, path).err();
-                    true
-                });
-                self.source_error.set(error.map(|error| (field, error)));
+                self.take_file(field, |model| Some(pick(model, path)));
             }
         });
+    }
+
+    /// Have `pick` put a file in the link's place, and show what is wrong with it. `None` from it
+    /// changes nothing.
+    pub(super) fn take_file(
+        self,
+        field: Field,
+        pick: impl FnOnce(&mut JobModel) -> Option<Result<(), SourceError>>,
+    ) {
+        let had_link = untracked(|| self.file(field).is_none());
+        let mut picked = None;
+        self.job.change(|model| {
+            picked = pick(model);
+            picked.is_some()
+        });
+        let Some(result) = picked else {
+            return;
+        };
+        if had_link && result.is_ok() {
+            // The link's box and its button go and would take the focus with them.
+            self.focus();
+        }
+        self.source_error
+            .set(result.err().map(|error| (field, error)));
+    }
+
+    /// Back to the link of `field`, which was kept.
+    pub(super) fn clear_file(self, field: Field) {
+        self.job.change(match field {
+            Field::Song => JobModel::clear_file,
+            Field::Instrumental => JobModel::clear_inst_file,
+        });
+        self.source_error.set(None);
+        // The button goes and would take the focus with it.
+        self.focus();
     }
 
     pub(super) fn choose_output_dir(self) {

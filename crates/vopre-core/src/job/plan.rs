@@ -170,7 +170,7 @@ impl JobModel {
 mod tests {
     use super::super::open::tests::{opened, song};
     use super::super::tests::{catalog, model, url_form};
-    use super::super::{JobForm, SourceKind, StartPage};
+    use super::super::{JobForm, StartPage};
     use super::*;
 
     /// What a page lists is what its job needs, and nothing else is found missing at Start.
@@ -204,17 +204,17 @@ mod tests {
         let pages = [JobMode::Separate, JobMode::Mmo]
             .map(|mode| [StartPage::Create(mode), StartPage::Redo(mode)])
             .concat();
-        let sources = [SourceKind::File, SourceKind::Url];
+        // From a link, and from a file in its place.
+        let sources = [None, Some(file.clone())];
         let cases = pages
             .iter()
-            .flat_map(|page| sources.map(|source| (*page, source)))
+            .flat_map(|page| sources.each_ref().map(|source| (*page, source)))
             .flat_map(|(page, source)| LyricLanguage::ALL.map(|lang| (page, source, lang)));
         for (page, source, language) in cases {
             for bits in 0..32_u32 {
                 let on = |bit: u32| bits & (1 << bit) != 0;
                 let mut job = opened(model(), song("Demo", "songs/Demo"));
-                job.choose_source(source);
-                job.file = Some(file.clone());
+                job.file = source.clone();
                 job.missing = every_model.iter().map(|id| id.to_string()).collect();
                 job.edit_options(|o| {
                     (o.midi_enabled, o.run_main_midi, o.run_backing_midi) = (on(0), on(1), on(2));

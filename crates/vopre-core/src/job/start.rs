@@ -9,9 +9,7 @@ use vopre_env::CancelToken;
 use vopre_protocol::{JobMode, JobRunParams, ModelCatalog, SepStep, Source};
 
 use super::plan::{lacks_model, models_of};
-use super::{
-    JobForm, JobModel, ModelRole, OpenSong, RedoForm, Run, Saved, SourceError, SourceKind,
-};
+use super::{JobForm, JobModel, ModelRole, OpenSong, RedoForm, Run, Saved, SourceError};
 use crate::settings::JobOptions;
 
 /// The pages with a Start button.
@@ -254,13 +252,9 @@ impl JobModel {
 
     /// The source as it stands in the form, good or not; `None` while nothing is chosen.
     fn chosen_source(&self, form: &JobForm) -> Option<Source> {
-        match self.source_kind() {
-            SourceKind::File => self.file.clone().map(Source::File),
-            SourceKind::Url => {
-                let url = form.url.trim();
-                (!url.is_empty()).then(|| Source::Url(url.to_string()))
-            }
-        }
+        let url = form.url.trim();
+        let link = || (!url.is_empty()).then(|| Source::Url(url.to_string()));
+        self.file.clone().map(Source::File).or_else(link)
     }
 
     /// "Models for this job" on `page`, in download order, also while no song is chosen.
@@ -554,7 +548,6 @@ mod tests {
         run(&mut job, &params);
         // The form stays usable.
         assert!(job.edit_options(|o| o.midi_enabled = false));
-        assert!(job.choose_source(SourceKind::File));
         assert_eq!(job.pick_dropped(vec!["next.wav".into()]), Some(Ok(())));
         assert_eq!(job.file, Some("next.wav".into()));
 

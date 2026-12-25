@@ -251,9 +251,11 @@ Bind in `view()`, so that the key lives as long as the view: `on_key("escape", m
 
 - **Dropped files** (`create/file_drop.rs`): a view with `on_file_drop` gets everything dropped in it,
   except under a dialog. It can't refuse: the pointer says "copy" over a busy screen and for a web
-  link too. On Windows nsh leaves out files with a `\\server\` path and then reports no drop. Keep
-  "files are over it" in a signal of the view, which ends with it: a view that goes during a drag
-  hears no leave.
+  link too. On Windows nsh leaves out files with a `\\server\` path and then reports no drop. Of two
+  such views, one in the other, only the inner one gets the drop, and nsh sends leave and enter when
+  the drag goes from one to the other: the rows of the official instrumental are in the window, where
+  a file is the song. `Create::dragged` has which of them files are over. A view that goes during a
+  drag hears no leave, so each clears that in its `cleanup`.
 
 ## nsh rules here
 

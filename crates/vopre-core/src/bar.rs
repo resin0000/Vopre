@@ -280,7 +280,7 @@ mod tests {
     use vopre_sidecar::{Error, RequestId};
 
     use super::*;
-    use crate::job::{Cleaning, SourceKind};
+    use crate::job::Cleaning;
     use crate::library::Enqueued;
     use crate::settings::{JobOptions, SepMethod};
 
@@ -404,7 +404,6 @@ mod tests {
         let mut app = App::new();
         assert_eq!(app.bar(None), BarState::Nothing);
         assert_eq!(app.bar(STEMS), BarState::NoSong);
-        app.job.choose_source(SourceKind::File);
         assert_eq!(app.bar(MMO), BarState::NoSong);
         // Whether the file is there is looked at when Start is pressed.
         app.job.pick_file("gone/My song.wav".into()).unwrap();
@@ -425,9 +424,12 @@ mod tests {
         assert_eq!(app.bar(MMO), BarState::Ready(Ready { makes, ..ready }));
         assert_eq!(app.bar(None), BarState::Nothing);
 
-        app.job.choose_source(SourceKind::Url);
+        assert!(app.job.clear_file());
+        assert_eq!(app.bar(STEMS), BarState::NoSong);
         app.form.url = "not a link".into();
         assert!(is_ready(&app.bar(STEMS)), "told when Start is pressed");
+        app.form.inst_url = "not a link".into();
+        assert!(is_ready(&app.bar(STEMS)), "so is a bad instrumental");
     }
 
     #[test]
