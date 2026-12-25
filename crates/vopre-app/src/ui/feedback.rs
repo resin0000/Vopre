@@ -5,10 +5,10 @@ use nsh_core::element::Animation;
 use nsh_core::prelude::*;
 
 use super::tokens::{
-    accent, accent_text, card_line, control_radius, danger_color, groove_color, secondary_color,
-    subtle_color, success_color, warning_color,
+    accent, accent_text, card_line, control_color, control_radius, danger_color, divider_color,
+    groove_color, secondary_color, subtle_color, success_color, warning_color,
 };
-use super::{Icon, card_title, icon, label, rem};
+use super::{Icon, card_title, icon, label, muted, rem, row};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tone {
@@ -183,6 +183,34 @@ pub fn tag(tone: Tone, content: impl IntoReactive<SharedString>) -> View {
                 .number_of_lines(1_u32)
                 .text_color(move || tone.color()),
         )
+}
+
+/// A key or a mouse button and what it does: "[Right-click] Paste". Screen readers hear `spoken`
+/// instead of the two parts.
+pub fn key_hint(
+    key_icon: Icon,
+    key: impl IntoReactive<SharedString>,
+    action: impl IntoReactive<SharedString>,
+    spoken: impl IntoReactive<SharedString>,
+) -> View {
+    let keycap = view()
+        .flex_row()
+        .items_center()
+        .flex_none()
+        .gap(rem(0.25))
+        .px(rem(0.375))
+        .py(rem(0.125))
+        .rounded(rem(0.25))
+        .border_1()
+        .border_color(divider_color)
+        .bg(control_color)
+        .child(icon(key_icon, 1.0).text_color(secondary_color))
+        .child(muted(key).number_of_lines(1_u32));
+    row()
+        .accessible(true)
+        .label(spoken)
+        .child(keycap)
+        .child(muted(action))
 }
 
 /// A gray bar in place of a line that is still loading, `width` rems wide.

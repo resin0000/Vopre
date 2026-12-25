@@ -284,6 +284,12 @@ fn feedback() -> View {
                     .child(tag(Tone::Success, "Success"))
                     .child(tag(Tone::Warning, "Warning"))
                     .child(tag(Tone::Danger, "Danger"))
+                    .child(key_hint(
+                        Icon::MouseRight,
+                        "Right-click",
+                        "Paste",
+                        "Right-click to paste",
+                    ))
                     .child(spinner(1.0))
                     .child(skeleton(8.0)),
             )

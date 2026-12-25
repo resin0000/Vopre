@@ -2105,12 +2105,25 @@ create:
       zh-CN: "更换…"
       ja: "変更…"
       ko: "변경…"
-    link_hint:
-      en: "The audio is downloaded, then processed. Right-click the box to paste."
-      zh-TW: "會先下載音訊再處理。在框內按右鍵可直接貼上。"
-      zh-CN: "会先下载音频再处理。在框内右键可直接粘贴。"
-      ja: "音声をダウンロードしてから処理します。枠内を右クリックすると貼り付けられます。"
-      ko: "오디오를 다운로드한 뒤 처리합니다. 칸을 오른쪽 클릭하면 바로 붙여 넣습니다."
+    paste_hint:
+      key:
+        en: "Right-click"
+        zh-TW: "右鍵"
+        zh-CN: "右键"
+        ja: "右クリック"
+        ko: "오른쪽 클릭"
+      action:
+        en: "Paste"
+        zh-TW: "貼上"
+        zh-CN: "粘贴"
+        ja: "貼り付け"
+        ko: "붙여넣기"
+      spoken:
+        en: "Right-click the box to paste."
+        zh-TW: "在框內按右鍵可直接貼上。"
+        zh-CN: "在框内右键可直接粘贴。"
+        ja: "枠内を右クリックすると貼り付けられます。"
+        ko: "칸을 오른쪽 클릭하면 바로 붙여 넣습니다."
   instrumental:
     title:
       en: "Official instrumental"

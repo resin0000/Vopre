@@ -44,6 +44,7 @@ icons! {
     MicOff => "icons/mic-off.svg",
     Minus => "icons/minus.svg",
     Moon => "icons/moon.svg",
+    MouseRight => "icons/mouse-right.svg",
     Music => "icons/music.svg",
     PauseFill => "icons/pause-fill.svg",
     Pencil => "icons/pencil.svg",

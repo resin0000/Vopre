@@ -181,7 +181,7 @@ See them all with `--gallery`; `src/demo/gallery.rs` is the example code.
 - **Input**: `text_input`, `text_area`, `number_input` (`None` = empty).
 - **Feedback**: `alert(Tone, text)` (add a button with `.child`), `titled_alert(Tone, title, text)`,
   `progress_bar(name, fraction)` (0 to 1, `None` = unknown: a part of it moves), `spinner`, `tag`,
-  `skeleton`.
+  `skeleton`, `key_hint` (a keycap and what it does).
 - **Lists**: `virtual_list(count, row_height, row)`. A row is built once per cell and reused: read
   `at.index()` inside the closures.
 - **Icons**: `icon(Icon::X, rems)`, Lucide only. Add another in `ui/icons.rs` with its SVG.

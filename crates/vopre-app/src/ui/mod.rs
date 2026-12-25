@@ -30,7 +30,7 @@ pub use self::{
         dialog_actions, is_asking,
     },
     face::{Face, button_face, face},
-    feedback::{Tone, alert, progress_bar, skeleton, spinner, tag, titled_alert},
+    feedback::{Tone, alert, key_hint, progress_bar, skeleton, spinner, tag, titled_alert},
     icons::{Icon, icon},
     input::{number_input, text_area, text_input},
     list::virtual_list,

@@ -16,7 +16,7 @@ use crate::services::work;
 use crate::t;
 use crate::ui::{
     Button, Choice, Icon, button, col, control_radius_outer, custom_row, danger_color,
-    divider_color, group, icon, icon_button, label, name_with_path, option_row, rem, row,
+    divider_color, group, icon, icon_button, key_hint, label, name_with_path, option_row, rem, row,
     secondary, secondary_color, segments, subtle_color, switch, text_input,
 };
 
@@ -151,8 +151,14 @@ impl Create {
                     .on_submit(move |_: &str| self.submit(mode)),
             )
             .child(
-                when(wrong, move || self.error_line(Field::Song))
-                    .otherwise(|| secondary(|| t!("create.song.link_hint"))),
+                when(wrong, move || self.error_line(Field::Song)).otherwise(|| {
+                    key_hint(
+                        Icon::MouseRight,
+                        || t!("create.song.paste_hint.key"),
+                        || t!("create.song.paste_hint.action"),
+                        || t!("create.song.paste_hint.spoken"),
+                    )
+                }),
             )
     }
 
