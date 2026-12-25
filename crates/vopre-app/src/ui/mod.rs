@@ -13,6 +13,7 @@ mod feedback;
 mod icons;
 mod input;
 mod list;
+mod menu;
 mod rows;
 mod toast;
 mod tokens;
@@ -34,6 +35,7 @@ pub use self::{
     icons::{Icon, icon},
     input::{number_input, text_area, text_input},
     list::virtual_list,
+    menu::{MenuEntry, more_menu},
     rows::{
         custom_row, expander, group, link_row, name_with_path, option_row, sub_row, titled_group,
         value_text, with_placeholder,

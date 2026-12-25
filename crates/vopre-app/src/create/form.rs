@@ -25,7 +25,7 @@ impl Create {
             JobMode::Mmo => form
                 .child(group(
                     || t!("create.mix.title"),
-                    [self.level_row(), self.separation_models()],
+                    [self.level_row(), self.separation_models(page)],
                 ))
                 .child(self.job_models(page))
                 .child(group(

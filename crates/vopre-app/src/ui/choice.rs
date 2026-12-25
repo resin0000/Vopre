@@ -253,13 +253,30 @@ pub fn slider(
         )
 }
 
-/// How many drop-downs are open.
+/// How many drop-downs and menus are open.
 #[derive(Clone, Copy, Default)]
 struct OpenSelects(usize);
 
-/// Whether a drop-down is open. Tracked. For shortcuts: the keys are the list's then.
+/// Whether a drop-down or a menu is open. Tracked. For shortcuts: the keys are the list's then.
 pub fn select_open() -> bool {
     global::<OpenSelects>().with(|open| open.0 > 0)
+}
+
+/// For something that [`select_open`] counts: call what it returns with whether it is open.
+pub(super) fn count_open() -> std::rc::Rc<dyn Fn(bool)> {
+    let open = std::cell::Cell::new(false);
+    let note_open = std::rc::Rc::new(move |now: bool| {
+        if open.replace(now) != now {
+            global::<OpenSelects>().update(|open| match now {
+                true => open.0 += 1,
+                false => open.0 -= 1,
+            });
+        }
+    });
+    // It can go while its list is open.
+    let gone = note_open.clone();
+    cleanup(move || gone(false));
+    note_open
 }
 
 /// A drop-down of `choices`, a closure so that texts and items follow what it reads. Shows
@@ -275,18 +292,7 @@ pub fn select<T: Clone + PartialEq + 'static>(
     let value = value.into_reactive();
     let disabled = signal_like_bool(disabled);
     let choices = computed(choices);
-    let open = std::cell::Cell::new(false);
-    let note_open = std::rc::Rc::new(move |now: bool| {
-        if open.replace(now) != now {
-            global::<OpenSelects>().update(|open| match now {
-                true => open.0 += 1,
-                false => open.0 -= 1,
-            });
-        }
-    });
-    // It can go while its list is open.
-    let gone = note_open.clone();
-    cleanup(move || gone(false));
+    let note_open = count_open();
     // nsh's select knows items by a string: their position.
     let picked = computed(move || {
         let value = value.get()?;

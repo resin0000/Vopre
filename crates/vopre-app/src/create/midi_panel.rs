@@ -1,5 +1,5 @@
-//! "Vocals to MIDI" in the extras: what to transcribe, the models for it if they are chosen by hand,
-//! and "MIDI details" with de-reverb, harmony and quantize.
+//! "Vocals to MIDI" in the extras: what to transcribe, on the Redo page also whose models do it, and
+//! "MIDI details" with de-reverb, harmony and quantize.
 
 use nsh_core::prelude::*;
 use vopre_core::job::StartPage;
@@ -43,7 +43,9 @@ impl Create {
         view()
             .child(master)
             .child(more_rows(on, move || {
-                let lead = view().child(self.lead_row()).child(self.lead_models(page));
+                let redo = matches!(page, StartPage::Redo(_));
+                let models = redo.then(|| self.redo_models(page));
+                let lead = view().child(self.lead_row()).children(models);
                 vec![lead, self.backing_row()]
             }))
             .child(when(any, move || {
@@ -66,11 +68,11 @@ impl Create {
         )
     }
 
-    /// The models that only the MIDI of the lead vocal takes, chosen by hand. A redo has no
-    /// separation to choose the level at, so it is here.
-    fn lead_models(self, page: StartPage) -> View {
+    /// A redo has no separation to choose the models at, so those for the MIDI of the lead vocal
+    /// are here. A new song has them in the preset's box.
+    fn redo_models(self, page: StartPage) -> View {
         let on = computed(move || self.transcribes(page));
-        let level = move || on.get() && matches!(page, StartPage::Redo(_));
+        let level = move || on.get();
         let custom = move || on.get() && self.job.option(|o| o.is_manual());
         let sub = |row: View| row.pl(rem(SUB_SUB));
         view()
@@ -98,7 +100,7 @@ impl Create {
     }
 
     fn midi_details(self) -> View {
-        // By hand, de-reverb is one of the models under the lead vocal.
+        // By hand, de-reverb is one of the models.
         let dereverb = move || {
             self.job
                 .option(|o| !o.is_manual() && o.effective_main_midi())

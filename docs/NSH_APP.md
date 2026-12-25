@@ -57,9 +57,11 @@ Pages:
 - `Page::Redo(mode)` makes things from the open song again: `Separate` its MIDI and lyrics, `Mmo` a
   backing track. It shows the cards of `create` (`create/redo.rs`), which take a `StartPage` to
   know whose tempo and lyrics they edit: those typed on Redo are in the model's `RedoForm`.
-- A model that is chosen by hand ("Custom") has its row where its step belongs: the separation models
-  under the level, those for MIDI under the lead vocal (`create/model_steps.rs`). "Models for this
-  job" always shows, below everything that changes it, so that it never moves what is being pressed.
+- The models chosen by hand ("Custom") are in one box under the level, with the preset that holds them
+  as its header (`create/presets.rs`); those for MIDI are in it only while the lead vocal becomes MIDI.
+  Redo has no separation: there the level and the models for MIDI are under the lead vocal, without
+  presets. "Models for this job" always shows, below everything that changes it, so that it never
+  moves what is being pressed.
 - The form can be changed while a job runs: the job has its own copy of what it was started with.
 - Every page has its own `.key(..)` in `shell/view.rs`. Without one, nsh makes the new page out of the
   views of the old one where they are alike, and it stays scrolled as far as that was.
@@ -178,6 +180,8 @@ See them all with `--gallery`; `src/demo/gallery.rs` is the example code.
   Something else that is pressed gets the same look from `button_face`.
 - **Choices**: `segments` (with `Choice::new(value, text)`), `select` (`with_placeholder` for a hint
   in it), `switch`, `slider(..)`, plus `.on_change_end(..)` for what is applied after a drag.
+- **Menu**: `more_menu(name, groups)`, a "…" button for what doesn't need a button of its own, with
+  `MenuEntry::new(text, action)`, `.disabled(..)`, `.danger()`. `select_open()` counts it too.
 - **Input**: `text_input`, `text_area`, `number_input` (`None` = empty).
 - **Feedback**: `alert(Tone, text)` (add a button with `.child`), `titled_alert(Tone, title, text)`,
   `progress_bar(name, fraction)` (0 to 1, `None` = unknown: a part of it moves), `spinner`, `tag`,

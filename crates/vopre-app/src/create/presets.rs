@@ -1,18 +1,22 @@
-//! Saved manual setups: pick, save, rename, delete.
+//! The box of the models chosen by hand: the saved preset they come from as its header, then a row
+//! for each model. A preset holds all of them.
 
 use nsh_core::prelude::*;
+use vopre_core::job::StartPage;
+use vopre_core::settings::JobOptions;
+use vopre_protocol::SepStep;
 
 use super::Create;
-use super::parts::words;
+use super::parts::below;
 use crate::t;
 use crate::ui::{
-    Icon, Tone, button, col, custom_row, danger_color, dialog, dialog_actions, icon_button, label,
-    muted, rem, row, secondary, secondary_color, select, tag, text_color, text_input,
-    view_of_width, with_placeholder,
+    MenuEntry, Tone, button, col, control_radius_outer, danger_color, dialog, dialog_actions,
+    divider, divider_color, more_menu, muted, rem, row, secondary, select, subtle_color, tag,
+    text_input, with_placeholder,
 };
 
-/// The width of the drop-down, in rems.
-const PRESET: f32 = 11.0;
+/// The width of the drop-down, in rems; less where there is little room.
+const PRESET: f32 = 14.0;
 
 /// What the preset name dialog does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,34 +26,39 @@ pub(super) enum PresetDialog {
 }
 
 impl Create {
-    pub(super) fn preset_row(self) -> View {
+    pub(super) fn preset_box(self, page: StartPage) -> View {
+        let midi = computed(move || self.transcribes(page));
+        view().px(rem(1.0)).pb(rem(1.0)).child(
+            view()
+                .overflow_hidden()
+                .rounded(control_radius_outer())
+                .border_1()
+                .border_color(divider_color)
+                .child(self.preset_header())
+                .child(divider())
+                .child(self.step_row(SepStep::Vocals))
+                .child(below(self.step_row(SepStep::Karaoke)))
+                .child(when(midi, move || {
+                    view()
+                        .child(below(self.step_row(SepStep::Dereverb)))
+                        .child(below(self.transcription_row()))
+                })),
+        )
+    }
+
+    fn preset_header(self) -> View {
         let known = computed(move || self.job.option(|o| o.current_preset().is_some()));
         let modified = computed(move || self.job.option(|o| o.preset_modified()));
-        // A select ignores a pick of what it shows already. A changed preset can be loaded again,
-        // so it counts as not picked, with its name in the placeholder's place.
         let picked = computed(move || {
-            let name = self.job.option(|o| o.preset.clone());
-            name.filter(|_| known.get() && !modified.get())
+            self.job
+                .option(|o| o.current_preset().map(|preset| preset.name.clone()))
         });
-        let unpicked = move || {
-            if modified.get() {
-                self.job.option(|o| o.preset.clone()).unwrap_or_default()
-            } else {
-                t!("job.preset.unsaved")
-            }
-        };
         let choices = move || {
             self.job.option(|o| {
                 let names = o.presets.iter().map(|preset| preset.name.clone());
                 names.map(|name| (name.clone(), name)).collect()
             })
         };
-        let name = words(
-            label(|| t!("job.preset.label")),
-            when(modified, || {
-                row().child(tag(Tone::Warning, || t!("job.preset.modified")))
-            }),
-        );
         let pick = select(
             || t!("job.preset.label"),
             picked,
@@ -59,44 +68,104 @@ impl Create {
         );
         let pick = with_placeholder(
             pick,
-            move || picked.with(Option::is_none),
-            move || {
-                muted(unpicked).text_color(move || {
-                    if modified.get() {
-                        text_color()
-                    } else {
-                        secondary_color()
-                    }
-                })
-            },
+            move || !known.get(),
+            || muted(|| t!("job.preset.unsaved")),
         );
-        let rename = move || {
-            icon_button(|| Icon::Pencil, || t!("job.preset.rename"))
-                .on_press(move || self.preset_dialog.set(Some(PresetDialog::Rename)))
-        };
-        let delete = move || {
-            icon_button(|| Icon::Trash, || t!("job.preset.delete")).on_press(move || {
-                self.job.update_options(|o| {
-                    if let Some(name) = o.preset.clone() {
-                        o.delete_preset(&name);
-                    }
-                });
-                // The button goes and would take the focus with it.
-                self.focus();
-            })
-        };
-        custom_row(
-            name,
-            row()
-                .child(view_of_width(PRESET).flex_row().child(pick))
-                .child(when(known, move || {
-                    row().gap(rem(0.125)).child(rename()).child(delete())
-                }))
-                .child(
-                    button(|| t!("create.models.save_preset"))
-                        .on_press(move || self.preset_dialog.set(Some(PresetDialog::Save))),
-                ),
+        let save = button(move || {
+            if known.get() {
+                t!("job.preset.confirm")
+            } else {
+                t!("create.models.save_preset")
+            }
+        })
+        .disabled(move || known.get() && !modified.get())
+        .on_press(move || self.save_preset());
+        // The buttons go to a second line before the drop-down gets too narrow.
+        row()
+            .flex_wrap()
+            .px(rem(1.0))
+            .py(rem(0.625))
+            .bg(subtle_color)
+            .child(
+                row()
+                    .flex_grow(1.0)
+                    .flex_shrink(1.0)
+                    .min_w_0()
+                    .child(muted(|| t!("job.preset.label")).flex_none())
+                    .child(
+                        view()
+                            .flex_row()
+                            .w(rem(PRESET))
+                            .min_w(rem(5.0))
+                            .flex_shrink(1.0)
+                            .child(pick),
+                    )
+                    .child(when(modified, || {
+                        tag(Tone::Warning, || t!("job.preset.modified")).flex_none()
+                    })),
+            )
+            .child(
+                row()
+                    .flex_none()
+                    .child(save)
+                    .child(self.preset_menu(known, modified)),
+            )
+    }
+
+    /// What else can be done with the preset.
+    fn preset_menu(self, known: Memo<bool>, modified: Memo<bool>) -> impl IntoElement {
+        let ask = move |dialog| self.preset_dialog.set(Some(dialog));
+        more_menu(
+            || t!("job.preset.more"),
+            move || {
+                vec![
+                    vec![
+                        MenuEntry::new(
+                            || t!("job.preset.save_as"),
+                            move || ask(PresetDialog::Save),
+                        ),
+                        MenuEntry::new(
+                            || t!("job.preset.undo"),
+                            move || self.with_preset(|o, name| o.load_preset(name)),
+                        )
+                        .disabled(move || !modified.get()),
+                    ],
+                    vec![
+                        MenuEntry::new(
+                            || t!("job.preset.rename"),
+                            move || ask(PresetDialog::Rename),
+                        )
+                        .disabled(move || !known.get()),
+                        MenuEntry::new(
+                            || t!("job.preset.delete"),
+                            move || self.with_preset(|o, name| o.delete_preset(name)),
+                        )
+                        .danger()
+                        .disabled(move || !known.get()),
+                    ],
+                ]
+            },
         )
+    }
+
+    /// Into the preset in use, or a new one if there is none.
+    fn save_preset(self) {
+        if untracked(|| self.job.option(|o| o.current_preset().is_none())) {
+            self.preset_dialog.set(Some(PresetDialog::Save));
+            return;
+        }
+        self.with_preset(|o, name| o.save_preset(name));
+        // The button is off now and would take the focus with it.
+        self.focus();
+    }
+
+    /// Change the options with the name of the preset in use.
+    fn with_preset(self, f: impl FnOnce(&mut JobOptions, &str)) {
+        self.job.update_options(|o| {
+            if let Some(name) = o.preset.clone() {
+                f(o, &name);
+            }
+        });
     }
 
     pub(super) fn preset_name_dialog(self) -> impl IntoElement {
@@ -116,7 +185,8 @@ impl Create {
                 let kind = self.preset_dialog.get_untracked();
                 let rename = kind == Some(PresetDialog::Rename);
                 let current = self.job.model.with(|model| model.options.preset.clone());
-                let name = signal(current.unwrap_or_default());
+                // A new preset gets a name of its own: `Save` is what replaces the one in use.
+                let name = signal(current.filter(|_| rename).unwrap_or_default());
                 let taken = signal(false);
                 let submit = move || {
                     let name = name.get_untracked();

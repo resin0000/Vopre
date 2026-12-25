@@ -34,6 +34,7 @@ icons! {
     CircleX => "icons/circle-x.svg",
     Close => "icons/x.svg",
     Dash => "icons/dash.svg",
+    Ellipsis => "icons/ellipsis.svg",
     FileText => "icons/file-text.svg",
     FolderOpen => "icons/folder-open.svg",
     HardDrive => "icons/hard-drive.svg",

@@ -139,7 +139,20 @@ fn choices() -> View {
                     .child(switch(true, "Off", true, |_| {}))
                     .child(switch(false, "Off", true, |_| {})),
             )
-            .child(line().child(language(false)).child(language(true)))
+            .child(
+                line()
+                    .child(language(false))
+                    .child(language(true))
+                    .child(more_menu("More", || {
+                        vec![
+                            vec![
+                                MenuEntry::new("Rename…", || {}),
+                                MenuEntry::new("Off", || {}).disabled(true),
+                            ],
+                            vec![MenuEntry::new("Delete", || {}).danger()],
+                        ]
+                    })),
+            )
             .child(
                 row()
                     .gap(rem(1.0))

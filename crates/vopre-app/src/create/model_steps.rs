@@ -1,5 +1,5 @@
-//! The models chosen by hand: a row for each step, beside the options the step belongs to, and the
-//! picker they open.
+//! The models chosen by hand: a row for each step, in the preset's box (`presets.rs`) or on the Redo
+//! page under the lead vocal, and the picker they open.
 
 use nsh_core::prelude::*;
 use vopre_core::job::StartPage;
