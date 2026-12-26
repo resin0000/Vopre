@@ -112,7 +112,10 @@ Between screens:
 - **`Activity`** (`Copy`): `JobHandle` sets `job_busy`, the library sets `library_busy`. Whoever
   installs or deletes a model calls `models_changed()`; the others follow `models_revision()`.
 - **The update of the app** belongs to the shell (`shell/update.rs`), so it goes on when the engine is
-  replaced. Settings only shows it and sends `CheckUpdates` and `InstallUpdate`. It is a `Watched`
+  replaced. Settings only shows it and sends `CheckUpdates`, `InstallUpdate` and `RestartToUpdate`.
+  Once it is installed the app restarts by itself, but only if `Shell::can_restart`: not in first run
+  or setup, nor while `JobHandle::is_at_work`, which counts deletions too. Else a toast says so, and
+  the button in Settings restarts it. It is a `Watched`
   (`services/watched.rs`) that changes many times a second during an install: a `dynamic` that needs
   something of it reads a memo without the progress, or it makes its views anew each time.
 - **Engine**: an `Arc<Engine>` in the props. Await its requests in a `work::spawn_in` task; run what
@@ -295,6 +298,9 @@ some that open slowly, fail to open the first time or can't be deleted (`demo/so
 fails. One with MIDI has a step without a percentage and a skipped one. A cancelled job finishes its
 step first.
 
-Both are only in debug builds. Without `--data-dir` the app uses the real data folder. Setup with
+Add `--demo-update` for a pretend update of the app: installing it takes about 5 seconds and restarts
+this program. It works without `--demo` too.
+
+These are only in debug builds. Without `--data-dir` the app uses the real data folder. Setup with
 invented steps: set `VOPRE_PREVIEW_SETUP` (see `setup/preview.rs`). *Change folder…* leads
 to the first run from there; the folder isn't saved as the choice then.

@@ -56,7 +56,10 @@ impl SettingsScreen {
     fn update_text(self) -> String {
         const VERSION: &str = env!("CARGO_PKG_VERSION");
         self.update.with(|state| {
-            if let Some(pct) = state.installing {
+            if state.installed.is_some() {
+                let version = state.available.as_ref().map_or("", |found| &found.version);
+                t!("settings_tab.about.installed", version = version)
+            } else if let Some(pct) = state.installing {
                 t!("settings_tab.about.installing", percent = pct)
             } else if state.install_failed {
                 self.update_error.get()
@@ -71,12 +74,16 @@ impl SettingsScreen {
     }
 
     fn update_buttons(self) -> View {
+        let installed = computed(move || self.update.with(|state| state.installed.is_some()));
         let can_install = computed(move || self.update.with(|state| state.can_install()));
         let only_page = computed(move || {
-            self.update.with(|state| state.available.is_some()) && !can_install.get()
+            self.update.with(|state| state.available.is_some())
+                && !can_install.get()
+                && !installed.get()
         });
         row()
             .flex_none()
+            .child(when(installed, move || self.restart_button()))
             .child(when(can_install, move || self.install_button()))
             .child(when(only_page, move || {
                 button(|| t!("settings_tab.about.download_update"))
@@ -93,12 +100,30 @@ impl SettingsScreen {
                         }
                     })
             }))
-            .child(
-                button(|| t!("settings_tab.about.check_update"))
-                    .loading(move || self.update.with(|state| state.checking))
-                    .disabled(move || self.update.with(|state| state.installing.is_some()))
-                    .on_press(move || self.emit(SettingsEvent::CheckUpdates)),
-            )
+            .child(when(
+                move || !installed.get(),
+                move || {
+                    button(|| t!("settings_tab.about.check_update"))
+                        .loading(move || self.update.with(|state| state.checking))
+                        .disabled(move || self.update.with(|state| state.installing.is_some()))
+                        .on_press(move || self.emit(SettingsEvent::CheckUpdates))
+                },
+            ))
+    }
+
+    fn restart_button(self) -> impl IntoElement {
+        button(|| t!("settings_tab.about.restart_now"))
+            .primary()
+            .icon(Icon::RefreshCw)
+            .disabled(move || self.job.is_at_work())
+            .tooltip(move || {
+                if self.job.is_at_work() {
+                    t!("settings_tab.about.restart_busy")
+                } else {
+                    t!("settings_tab.about.restart_now")
+                }
+            })
+            .on_press(move || self.emit(SettingsEvent::RestartToUpdate))
     }
 
     fn install_button(self) -> impl IntoElement {

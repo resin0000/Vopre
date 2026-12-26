@@ -166,11 +166,11 @@ impl Shell {
 
     /// The app's own controls, then the system's window buttons. Logo and name are on the page.
     fn title_bar(self) -> View {
-        // Not while it is being installed: the button leads to the release page.
+        // Not once it is being installed: the button leads to the release page.
         let update = computed(move || {
             self.update.with(|state| {
                 let found = state.available.clone();
-                found.filter(|_| state.installing.is_none())
+                found.filter(|_| state.installing.is_none() && state.installed.is_none())
             })
         });
         row()

@@ -16,20 +16,28 @@ pub struct UpdateState {
     pub installing: Option<u8>,
     /// Installing failed (e.g. the app folder isn't writable), so offer the release page instead.
     pub install_failed: bool,
+    /// The new version is in place of this one: the executable to start. Nothing more can be
+    /// installed until then, as the files can be swapped only once while the app runs.
+    pub installed: Option<PathBuf>,
 }
 
 impl UpdateState {
     /// The app looked for a newer release by itself when it started. The user may have begun another
     /// check since, which goes on, or an install.
     pub fn found_at_start(&mut self, found: Option<ReleaseUpdate>) {
-        if found.is_some() && self.installing.is_none() {
+        if found.is_some() && !self.is_settled() {
             self.available = found;
         }
     }
 
-    /// Returns `false` when a check is already running, or an install.
+    /// `available` names what is being installed, or is installed already: it has to stay.
+    fn is_settled(&self) -> bool {
+        self.installing.is_some() || self.installed.is_some()
+    }
+
+    /// Returns `false` when a check is already running, or an install, or after one.
     pub fn begin_check(&mut self) -> bool {
-        if self.checking || self.installing.is_some() {
+        if self.checking || self.is_settled() {
             return false;
         }
         self.checking = true;
@@ -37,10 +45,10 @@ impl UpdateState {
         true
     }
 
-    /// During an install `available` stays: it names what is being installed.
+    /// It may have begun before an install that runs now, or has ended since.
     pub fn finish_check(&mut self, found: Option<ReleaseUpdate>) {
         self.checking = false;
-        if self.installing.is_some() {
+        if self.is_settled() {
             return;
         }
         if found.is_some() {
@@ -55,13 +63,14 @@ impl UpdateState {
             .as_ref()
             .is_some_and(|u| u.installer.is_some())
             && !self.install_failed
+            && self.installed.is_none()
     }
 
     /// Returns what to pass to [`download_and_apply`], or `None` when there is nothing to
     /// install or it can't be done now.
     pub fn begin_install(&mut self, job_busy: bool) -> Option<UpdateAsset> {
         let asset = self.available.as_ref()?.installer.clone()?;
-        if self.installing.is_some() || job_busy {
+        if self.is_settled() || job_busy {
             return None;
         }
         self.installing = Some(0);
@@ -79,12 +88,15 @@ impl UpdateState {
         }
     }
 
-    pub fn finish_install(&mut self, ok: bool) {
+    /// `installed` is what [`download_and_apply`] returned, `None` when it failed.
+    pub fn finish_install(&mut self, installed: Option<PathBuf>) {
         self.installing = None;
-        self.install_failed = !ok;
+        self.install_failed = installed.is_none();
+        self.installed = installed;
     }
 
-    /// What closing the app would cut short.
+    /// What closing the app would cut short. Not an update that is installed: the next start is the
+    /// new version.
     pub fn unfinished(&self) -> Option<Work> {
         self.installing.map(|_| Work::Update)
     }
@@ -141,8 +153,31 @@ mod tests {
             assert_eq!(u.available, Some(release(true)));
             assert_eq!(u.installing, Some(0));
             assert!(!u.begin_check(), "no new one until the install ends");
-            u.finish_install(false);
+            u.finish_install(None);
             assert!(u.begin_check());
+        }
+    }
+
+    #[test]
+    fn an_installed_update_only_waits_for_the_restart() {
+        for result in [None, newer()] {
+            let mut u = found();
+            assert!(u.begin_check());
+            assert!(u.begin_install(false).is_some());
+            u.finish_install(Some("vopre.exe".into()));
+            assert_eq!((u.installing, u.unfinished()), (None, None));
+            assert!(!u.install_failed && !u.can_install());
+            u.found_at_start(result.clone());
+            u.finish_check(result);
+            assert!(!u.checking && !u.up_to_date);
+            assert_eq!(
+                u.available,
+                Some(release(true)),
+                "it names what is installed"
+            );
+            assert!(!u.begin_check());
+            assert_eq!(u.begin_install(false), None);
+            assert_eq!(u.installed, Some("vopre.exe".into()));
         }
     }
 
@@ -200,7 +235,7 @@ mod tests {
         assert_eq!(u.installing, Some(100));
         assert!(u.can_install());
         assert_eq!(u.unfinished(), Some(Work::Update));
-        u.finish_install(false);
+        u.finish_install(None);
         assert_eq!((u.installing, u.unfinished()), (None, None));
         assert!(!u.can_install());
     }

@@ -32,11 +32,16 @@ impl Shell {
         if let Some(window) = self.window.get() {
             window.focus();
         }
-        if matches!(self.closing.get(), Some(asked) if untracked(|| is_asking(asked))) {
+        if self.is_asking_to_close() {
             return;
         }
         let asked = confirm_while(self.root, move || self.unfinished().map(question), quit);
         self.closing.replace(Some(asked));
+    }
+
+    /// The question about closing the app is open.
+    pub(super) fn is_asking_to_close(self) -> bool {
+        matches!(self.closing.get(), Some(asked) if untracked(|| is_asking(asked)))
     }
 }
 

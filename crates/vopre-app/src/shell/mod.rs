@@ -76,6 +76,8 @@ struct Shell {
     update: Watched<UpdateState>,
     /// Why installing the update failed, in the language it failed in.
     update_error: Signal<String>,
+    /// The new version was started and this one is closing. A second press must not start another.
+    restarting: Stored<bool>,
     save: work::Debounce,
     /// The folder whose settings wait for `save`.
     unsaved: Stored<Option<PathBuf>>,
@@ -138,6 +140,7 @@ impl Shell {
             page: signal(Page::Stems),
             update: Watched::new(UpdateState::default()),
             update_error: signal(String::new()),
+            restarting: stored(false),
             // Settings change in bursts (sliders); write once things settle.
             save: work::Debounce::new(Duration::from_millis(400)),
             unsaved: stored(None),
@@ -153,13 +156,11 @@ impl Shell {
                 }
             }
         });
+        shell.check_updates_at_start();
         #[cfg(debug_assertions)]
         if shell.start_demo(launch) {
             return shell;
         }
-        work::run(shell.root, vopre_env::check_latest_release, move |found| {
-            shell.update.change(|state| state.found_at_start(found));
-        });
         if launch.data_root.is_some() {
             shell.show_setup();
         } else {
@@ -172,8 +173,6 @@ impl Shell {
     /// screen at all.
     #[cfg(debug_assertions)]
     fn start_demo(self, launch: &'static Launch) -> bool {
-        self.update
-            .change(|state| state.found_at_start(launch.demo.update()));
         let (true, Some(root)) = (launch.demo.engine, launch.data_root.clone()) else {
             return launch.demo.gallery;
         };
@@ -472,6 +471,11 @@ impl Shell {
             SettingsEvent::CacheCleared => pages.songs.load_songs(),
             SettingsEvent::CheckUpdates => self.check_updates(),
             SettingsEvent::InstallUpdate => self.install_update(),
+            SettingsEvent::RestartToUpdate => {
+                if self.can_restart() {
+                    self.restart_to_update();
+                }
+            }
         }
     }
 

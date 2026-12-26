@@ -128,6 +128,12 @@ impl JobHandle {
         self.read_run(JobModel::unfinished)
     }
 
+    /// Whether a job, a download or a deletion is at work, so that the app doesn't restart by itself.
+    /// Not a cleanup of the cache: closing the app doesn't wait for that either. Tracked.
+    pub fn is_at_work(self) -> bool {
+        self.source_locked.get() || self.activity.is_library_busy()
+    }
+
     /// Settings changed one of these: take it over without emitting `OptionsChanged`, the shell
     /// saves it.
     pub fn set_sound(self, sound: bool) {

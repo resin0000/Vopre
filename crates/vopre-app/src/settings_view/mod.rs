@@ -49,8 +49,10 @@ pub enum SettingsEvent {
     /// The song cache was emptied by this screen: the job screen reads its songs again.
     CacheCleared,
     CheckUpdates,
-    /// Install the release that was found, and restart.
+    /// Install the release that was found, and restart unless something is at work then.
     InstallUpdate,
+    /// Start the installed version. Ignored while something is at work.
+    RestartToUpdate,
 }
 
 /// Lives as long as the engine; its view comes and goes with the pages. This screen also cleans up
