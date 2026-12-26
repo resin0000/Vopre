@@ -190,8 +190,10 @@ in any folder, counts as taken (`Song_2`).
   false while files that decide this can't be opened; the job then fails with the reason.
 - Finished files are looked for in the default songs folder and in the folders of
   `<data>/song_folders.json` (`{"folders": [path], "filled": bool}`). Each job adds the folder it writes to,
-  except the default one; `filled` says that the folders of earlier jobs were added once. Folders that are
-  missing now are skipped, not removed.
+  except the default one. The folders of earlier jobs are added from the caches, also those that are missing
+  now (an unplugged drive). `filled` says that this is done; it stays false, and the next list tries again, while
+  a file that decides it can't be opened, or a missing folder has the same name as the default one (it could belong
+  to the data folder this one was copied from). Folders that are missing now are skipped, not removed.
 - The same source under the same name in two folders is listed once: the folder the cache remembers while
   it exists, else the one with the newest finished file.
 - When the folder above a cached song's is missing (an unplugged drive), the song keeps its `dir`, and

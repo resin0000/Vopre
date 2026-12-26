@@ -444,16 +444,73 @@ def test_folders_of_earlier_jobs_are_filled_in_once(app):
     app.separate("Two", "2", output_dir=unmarked)
     app.separate("Three", "3", output_dir=gone)
     app.separate("Four", "4")
+    app.separate("Five", "5", output_dir=app.tmp / "deleted")
     # Another song's marker: that folder says nothing about this one
     _write(unmarked / "Two" / ".vopre.json", '{"source_id": "file:other"}')
     shutil.rmtree(gone)
+    # What a deletion that was cut off leaves
+    shutil.rmtree(app.tmp / "deleted")
+    (app.cache / "Five").rename(app.cache / f"Five{song_cache.DELETING}")
     app.folders_file.unlink()
     app.listed()
-    assert _folders(app) == {"folders": [str(custom)], "filled": True}
+    # The missing folder may be on a drive that isn't connected
+    assert set(_folders(app)["folders"]) == {str(custom), str(gone)}
+    assert _folders(app)["filled"] is True
 
     app.folders_file.write_text('{"folders": [], "filled": true}', encoding="utf-8")
     app.listed()
     assert _folders(app)["folders"] == []
+
+
+@pytest.mark.parametrize("mount_point_stays", [False, True])
+def test_a_song_on_an_unplugged_drive_is_listed_again_after_a_trim(app, mount_point_stays):
+    usb, away = app.tmp / "usb", app.tmp / "away"
+    app.separate("Song", "a", output_dir=usb)
+    app.folders_file.unlink()
+    usb.rename(away)
+    if mount_point_stays:
+        usb.mkdir()
+    app.listed()
+    app.trim("Song")
+    assert app.listed() == []
+    if mount_point_stays:
+        usb.rmdir()
+    away.rename(usb)
+    assert app.pairs() == [("Song", str(usb))]
+
+
+@pytest.mark.parametrize("of_another_vopre", [False, True])
+def test_a_missing_folder_named_like_the_default_one_is_added_when_it_can_be_checked(app, of_another_vopre):
+    """It may be the songs folder of the data folder that this one was copied from."""
+    place, away, gone = app.tmp / "place", app.tmp / "away", app.tmp / "gone"
+    app.separate("Song", "a", output_dir=place / "songs")
+    app.separate("Other", "b", output_dir=gone)
+    if of_another_vopre:
+        (place / "cache" / "songs").mkdir(parents=True)
+    app.folders_file.unlink()
+    shutil.rmtree(gone)
+    place.rename(away)
+    for _ in range(2):
+        app.listed()
+        assert _folders(app) == {"folders": [str(gone)], "filled": False}
+
+    away.rename(place)
+    app.listed()
+    added = [] if of_another_vopre else [str(place / "songs")]
+    assert _folders(app) == {"folders": [str(gone), *added], "filled": True}
+
+
+def test_a_marker_that_cannot_be_opened_is_looked_at_again(app, monkeypatch):
+    one, two = app.tmp / "one", app.tmp / "two"
+    app.separate("One", "1", output_dir=one)
+    app.separate("Two", "2", output_dir=two)
+    app.folders_file.unlink()
+    with monkeypatch.context() as patch:
+        _refuse(patch, song_cache, "read_json", one / "One" / ".vopre.json")
+        app.listed()
+    assert _folders(app) == {"folders": [str(two)], "filled": False}
+    app.listed()
+    assert _folders(app) == {"folders": [str(two), str(one)], "filled": True}
 
 
 def test_a_job_before_the_first_list_does_not_stop_the_fill(app):
