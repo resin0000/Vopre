@@ -895,6 +895,30 @@ mod tests {
     }
 
     #[test]
+    fn cancelling_as_a_model_finishes_counts_what_still_waits() {
+        // `a` is being checked, which can't be interrupted, so it still ends well.
+        for (waiting, outcome) in [
+            (true, DownloadOutcome::Cancelled),
+            (false, DownloadOutcome::Installed),
+        ] {
+            let mut lib = library();
+            let (queue, cancel) = start(&mut lib, "a");
+            if waiting {
+                assert!(matches!(lib.enqueue("b", false), Enqueued::Waiting));
+            }
+            let result = run(&mut lib, &queue, &cancel, |lib, id| {
+                assert_eq!(id, "a", "nothing is fetched after a cancel");
+                lib.cancel_download();
+                Ok(())
+            });
+            assert_eq!(lib.finish_download(result), outcome);
+            assert_eq!(lib.row_state("a"), RowState::Installed);
+            assert_eq!(lib.row_state("b"), RowState::NotInstalled);
+            assert!(lib.next_download().is_none());
+        }
+    }
+
+    #[test]
     fn deleting_blocks_everything_else() {
         let mut lib = library();
         assert!(!lib.begin_delete("a", true));

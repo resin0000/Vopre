@@ -11,7 +11,7 @@ use super::DownloadEvent;
 #[derive(Debug, Default)]
 struct Waiting {
     ids: VecDeque<String>,
-    /// The thread won't take any more.
+    /// No more can be added.
     closed: bool,
 }
 
@@ -47,8 +47,8 @@ impl DownloadQueue {
         at.and_then(|at| waiting.ids.remove(at)).is_some()
     }
 
-    /// The next model, or close the queue. One step under one lock: a model is either added
-    /// before it and taken, or refused.
+    /// The next model, also from a closed queue; close it when there is none. One step under one
+    /// lock: a model is either added before it and taken, or refused.
     fn take_or_close(&self) -> Option<String> {
         let mut waiting = self.lock();
         let next = waiting.ids.pop_front();
@@ -56,11 +56,9 @@ impl DownloadQueue {
         next
     }
 
-    /// Forget what is waiting and take nothing more.
+    /// Refuse new models. What waits stays: that is how [`drain`] tells that a cancel left some out.
     pub(super) fn close(&self) {
-        let mut waiting = self.lock();
-        waiting.ids.clear();
-        waiting.closed = true;
+        self.lock().closed = true;
     }
 }
 
