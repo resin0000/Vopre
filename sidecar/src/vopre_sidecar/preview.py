@@ -4,6 +4,7 @@
 所有音軌共用成品的時間軸（第一小節對齊格線），所以 App 切換音軌時可以停在同一秒。
 成品本身已補好前置空白；沒補空白的檔（原曲）用 lead_in_sec 說明要晚幾秒開始。
 """
+import io
 import os
 import sys
 
@@ -99,14 +100,30 @@ def _has_stems(paths):
     return any(os.path.exists(p) for p in (paths.out_inst, paths.out_main, paths.out_backing))
 
 
+def parse_midi(data):
+    """
+    MIDI 檔內容的 (速度, 有沒有音符)，速度取兩位小數；讀不懂時是 None。
+    只收內容、不自己開檔：mido 對壞掉的內容也丟 OSError，和檔案打不開分不出來。
+    """
+    try:
+        messages = [m for track in mido.MidiFile(file=io.BytesIO(data), charset="utf8").tracks for m in track]
+        tempo = next(m.tempo for m in messages if m.type == "set_tempo")
+        return round(mido.tempo2bpm(tempo), 2), any(m.type == "note_on" and m.velocity > 0 for m in messages)
+    except Exception:  # noqa: BLE001 - 壞掉的檔案什麼錯都可能有
+        return None
+
+
 def saved_bpm(paths):
     """目前成品的速度，讀自最後寫出的 MIDI；沒有 MIDI 或讀不懂時是空字串。"""
     path = _newest([paths.main_mid, paths.backing_mid])
     if path is None:
         return ""
     try:
-        tempo = next(m.tempo for track in mido.MidiFile(path, charset="utf8").tracks for m in track if m.type == "set_tempo")
-        return fmt_bpm(round(mido.tempo2bpm(tempo), 2))
+        with open(path, "rb") as f:
+            parsed = parse_midi(f.read())
+        if parsed is None:
+            raise ValueError("not a MIDI file with a tempo")
+        return fmt_bpm(parsed[0])
     except Exception as exc:  # noqa: BLE001 - 壞掉的 MIDI 只是不顯示速度
         print(f"[sidecar] could not read the tempo of {path}: {exc!r}", file=sys.stderr, flush=True)
         return ""

@@ -100,8 +100,15 @@ for the same lead-in as the stems, and as long as they are. It goes into the `.r
 `.dawproject`. A video already in the song folder is remade whenever the lead-in changes. A video
 failure is reported in `summary_md` and doesn't fail the job.
 
-The tempo of a `separate` job is the first of: `manual_bpm` when it is 20 or more, the song's corrected
-tempo, the detected one, 120. The corrected tempo is `"bpm"` in the `.vopre.json` of the song's folder
+The tempo of a `separate` job is the first of: `manual_bpm` when it is 20 or more, the tempo of the MIDI file
+that is kept, the song's corrected tempo, the detected one, 120.
+
+A MIDI file is kept when the job makes only one of the two and the folder it writes to already has the other one,
+with notes in it. The two have to fit each other and the stems. So the job fails before it writes anything, with a
+message for the user, when `manual_bpm` differs from the tempo of the kept file. The stems and the new MIDI get the
+lead-in of the kept file; when that isn't known (see `midi_lead_in_sec` in [Songs](#songs)) it is worked out as usual.
+
+The corrected tempo is `"bpm"` in the `.vopre.json` of the song's folder
 (20 to 400, anything else is ignored). `remember_bpm` (default `false`) saves `manual_bpm` there once the
 job has written everything; a cancelled or failed job leaves it as it was. Choosing the detected tempo
 removes the corrected one instead. The corrected tempo is kept when the cache is cleared, goes along
@@ -231,9 +238,10 @@ source and fields it doesn't know. It fails without deleting anything when the f
 `.vopre.json`, when the folder above it is missing, or when another program holds one of the files open.
 
 `.vopre.json` in a song's folder survives clearing the cache. It holds `source_id`, `bpm` (the corrected
-tempo), `lead_in_sec` (of the stems in that folder), `key` (`"A minor"`, the same in every language) and
-`backing_voices`. Unknown fields are kept. When a song is written to another folder, `bpm`, `key` and
-`backing_voices` go along; `lead_in_sec` doesn't.
+tempo), `lead_in_sec` (of the stems in that folder), `midi_lead_in_sec` (of the MIDI files that the last job
+wrote there; missing for songs from before this field and after a job that stopped while it made the MIDI), `key`
+(`"A minor"`, the same in every language) and `backing_voices`. Unknown fields are kept. When a song is written to
+another folder, `bpm`, `key` and `backing_voices` go along; `lead_in_sec` and `midi_lead_in_sec` don't.
 
 A file that is open elsewhere is tried again for up to 2 seconds before a job or a deletion gives up.
 

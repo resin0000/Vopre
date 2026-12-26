@@ -136,6 +136,12 @@ error.delete_in_use:
   en: "A file is open in another program. Close it and try again: {path}"
   ja: "ファイルが別のアプリで使用中です。閉じてからもう一度お試しください：{path}"
   ko: "파일이 다른 프로그램에서 사용 중입니다. 닫은 후 다시 시도해 주세요: {path}"
+error.tempo_differs:
+  zh-TW: "這次不會重做這首歌的另一個 MIDI（{bpm} BPM），所以新的 MIDI 不能用別的速度。請把速度留空，或把主唱與和聲的 MIDI 一起重做。"
+  zh-CN: "这次不会重做这首歌的另一个 MIDI（{bpm} BPM），所以新的 MIDI 不能用别的速度。请把速度留空，或把主唱与和声的 MIDI 一起重做。"
+  en: "This job leaves the song's other MIDI file as it is, at {bpm} BPM, so the new one can't have another tempo. Leave the tempo empty, or make both the lead and the backing MIDI."
+  ja: "この曲のもう一方の MIDI（{bpm} BPM）は作り直さないため、新しい MIDI を別のテンポにはできません。テンポを空欄にするか、メインとハモリの MIDI を両方作ってください。"
+  ko: "이번 작업에서는 이 곡의 다른 MIDI({bpm} BPM)를 그대로 두므로 새 MIDI를 다른 템포로 만들 수 없습니다. 템포를 비워 두거나 리드 보컬과 화음 MIDI를 함께 만드세요."
 
 # Punctuation
 punct.list_separator:
@@ -170,6 +176,12 @@ bpm.source.corrected:
   en: "corrected"
   ja: "修正済み"
   ko: "수정됨"
+bpm.source.kept:
+  zh-TW: "與另一個 MIDI 相同"
+  zh-CN: "与另一个 MIDI 相同"
+  en: "same as the other MIDI"
+  ja: "もう一方の MIDI と同じ"
+  ko: "다른 MIDI와 동일"
 bpm.source.default:
   zh-TW: "預設值"
   zh-CN: "默认值"

@@ -45,13 +45,13 @@ from .config import (
     resolve_compute_device,
     resolve_sep_mode,
 )
-from .file_locks import wait_unlocked
+from .file_locks import retry_locked, wait_unlocked
 from .i18n import in_each_language, tr
 from .midi_transcribe import transcribe_backing_vocal, transcribe_main_vocal
 from .mmo_export import mix_mmo_audio
 from .music_key import estimate_key, estimate_key_segments
 from .pack_export import resolve_midi_tempo, write_exports_and_info
-from .preview import mmo_tracks, save_original, stem_tracks
+from .preview import mmo_tracks, parse_midi, save_original, stem_tracks
 from .progress import StepProgress, report_stage
 from .song_cache import (
     MMO_FORMATS,
@@ -60,6 +60,7 @@ from .song_cache import (
     corrected_bpm,
     load_meta,
     marked_lead_in,
+    marked_midi_lead_in,
     migrate_legacy_layout,
     redo_paths,
     resolve_song_paths,
@@ -71,6 +72,7 @@ from .song_cache import (
 )
 from .song_library import remember_song_folder
 from .source_video import sync_video, youtube_url
+from .user_errors import UserError
 
 
 @dataclass
@@ -171,6 +173,43 @@ def _remember_bpm(paths, settings, meta):
     if detected is not None and bpm == resolve_midi_tempo(detected)[0]:
         bpm = None
     set_corrected_bpm(paths, meta.get("source_id"), bpm)
+
+
+def _kept_bpm(paths, run_main_midi, run_backing_midi):
+    """
+    只做其中一個 MIDI 時，資料夾裡留著的另一個是什麼速度；兩個要對得上，所以這次也得用它。
+    沒有留著的、讀不懂、或裡面沒有音符（沒有和聲的歌）時是 None。
+    """
+    if bool(run_main_midi) == bool(run_backing_midi):
+        return None
+    path = paths.backing_mid if run_main_midi else paths.main_mid
+
+    def read():
+        with open(path, "rb") as f:
+            return f.read()
+
+    try:
+        parsed = parse_midi(retry_locked(read))
+    except FileNotFoundError:
+        return None
+    except PermissionError as exc:  # 不能當成沒有這個檔
+        raise UserError("error.file_in_use", path=path) from exc
+    return parsed[0] if parsed is not None and parsed[1] else None
+
+
+def _song_tempo(detected, settings, corrected, kept):
+    """這次用的 (BPM, 來源的訊息鍵)。kept 見 _kept_bpm：有的話就用它，手動指定了別的速度則不能做。"""
+    bpm, source = resolve_midi_tempo(detected, settings.manual_bpm, corrected)
+    if kept is None or bpm == kept:
+        return bpm, source
+    if source == "bpm.source.manual":
+        raise UserError("error.tempo_differs", bpm=fmt_bpm(kept))
+    return kept, "bpm.source.kept"
+
+
+def _check_tempo(paths, settings, run_main_midi, run_backing_midi):
+    """指定的速度和留著的 MIDI 不合時，在前端放開檔案、寫入任何東西之前就丟出錯誤。"""
+    _song_tempo(None, settings, None, _kept_bpm(paths, run_main_midi, run_backing_midi))
 
 
 def _name_song(paths, progress, on_song):
@@ -274,8 +313,14 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
             meta["inst_chroma"], meta["inst_chroma_blocks"] = chroma_job.result()
 
     # 2. 決定 BPM 與前置空白，輸出補好空白的分軌
-    bpm, bpm_source = resolve_midi_tempo(meta["bpm_detected"], settings.manual_bpm, corrected)
-    pad_sec = compute_bar_padding(meta["first_downbeat_sec"], bpm)
+    #    有留著的 MIDI 時空白也要和它一樣；重新分離後第一拍可能偵測得不同，不能重算
+    kept = _kept_bpm(paths, run_main_midi, run_backing_midi)
+    bpm, bpm_source = _song_tempo(meta["bpm_detected"], settings, corrected, kept)
+    midi_lead_in = marked_midi_lead_in(paths)
+    if kept is not None and midi_lead_in is not None:
+        pad_sec = midi_lead_in
+    else:
+        pad_sec = compute_bar_padding(meta["first_downbeat_sec"], bpm)
     meta["bar_padding_sec"] = pad_sec
     save_meta(paths, meta)
     _checkpoint(cancel_event, "analyze_key")
@@ -293,6 +338,8 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
     # 3. 主唱 MIDI（先用伴奏估全曲調性與轉調區段，讓轉譜在半音間優先選該段調內音）
     prelim_key = estimate_key(meta["inst_chroma"])
     prelim_mod_segs = estimate_key_segments(meta.get("inst_chroma_blocks"), prelim_key, pad_sec=pad_sec)
+    if midi_lead_in != pad_sec:
+        update_marker(paths, source_id, midi_lead_in_sec=None)  # 和 _write_stems 一樣：中斷時寧可沒有紀錄
     if run_main_midi:
         report_stage(progress, "main_midi")
         wait_unlocked(paths.main_mid)
@@ -345,6 +392,7 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
         )
         update_marker(paths, source_id, backing_voices=int(used_voices or 0))
         _checkpoint(cancel_event, "backing_midi")
+    update_marker(paths, source_id, midi_lead_in_sec=pad_sec)
 
     video, video_failed = _make_video(
         paths, paths.video, paths.out_inst, pad_sec, keep_video, use_gpu, temp_dir, progress, cancel_event,
@@ -411,11 +459,12 @@ def _effective_throttle(use_gpu, gpu_limit_pct):
 
 
 def _prepare_stems(url, source_file, sep_mode, custom_sep, inst_file, reuse_stem_cache, output_dir,
-                   use_gpu, device_label, temp_dir, progress, cancel_event, inst_url=None, on_song=None):
+                   use_gpu, device_label, temp_dir, progress, cancel_event, inst_url=None, on_song=None, check=None):
     """
     找出（或建立）這首歌的快取，需要時才重新分離三軌。回傳 (SongPaths, 是否沿用了快取的分軌)。
     快取在資料夾裡，所以換輸出資料夾、或改做 MMO，同一來源都會沿用同一份分軌。
     官方伴奏可給本機檔（inst_file）或 YouTube 連結（inst_url）；連結只在真的要重新分離時才下載。
+    check(paths)：一知道是哪首歌就呼叫，這次不能做的話由它丟出錯誤。
     """
     mode_info = resolve_sep_mode(sep_mode, custom_sep)
     if inst_url:
@@ -426,6 +475,8 @@ def _prepare_stems(url, source_file, sep_mode, custom_sep, inst_file, reuse_stem
     title, source_id = probe_source(url, source_file)
     _checkpoint(cancel_event, "probe_source")
     paths = resolve_song_paths(title, source_id, base_dir=output_dir)  # 同名不同來源會自動加流水編號
+    if check is not None:
+        check(paths)
     _name_song(paths, progress, on_song)
     touch_last_used(paths)
     migrate_legacy_layout(paths)
@@ -470,6 +521,7 @@ def run_full_pipeline(url, source_file, sep_mode, reuse_stem_cache, settings, te
         paths, stems_ready = _prepare_stems(
             url, source_file, sep_mode, custom_sep, inst_file, reuse_stem_cache, output_dir,
             use_gpu, device_label, temp_dir, progress, cancel_event, inst_url=inst_url, on_song=on_song,
+            check=lambda paths: _check_tempo(paths, settings, run_main_midi, run_backing_midi),
         )
         return _produce_outputs(
             paths, settings, use_gpu, temp_dir, progress, reused_stems=stems_ready, cancel_event=cancel_event,
@@ -478,9 +530,11 @@ def run_full_pipeline(url, source_file, sep_mode, reuse_stem_cache, settings, te
         )
 
 
-def _open_saved_song(song_name, song_dir, output_dir, progress, on_song):
-    """要重做的歌這次寫到哪裡；不能寫的話在碰任何檔案之前就丟出錯誤。"""
+def _open_saved_song(song_name, song_dir, output_dir, progress, on_song, check=None):
+    """要重做的歌這次寫到哪裡；不能寫（或 check(paths) 不同意）的話在碰任何檔案之前就丟出錯誤。"""
     home, target = redo_paths(song_name, song_dir, output_dir)
+    if check is not None:
+        check(target)
     _name_song(target, progress, on_song)
     bring_up_to_date(home)
     touch_last_used(target)
@@ -491,7 +545,10 @@ def run_midi_only_pipeline(song_name, settings, temp_dir, progress, cancel_event
                            output_dir=None, run_main_midi=True, run_backing_midi=True,
                            use_gpu_pref=True, gpu_limit_pct=100, song_dir=None, on_song=None):
     """song_dir：使用者打開的那個歌曲資料夾（同名的歌可能不只一首）；沒給就用快取記下的。"""
-    paths = _open_saved_song(song_name, song_dir, output_dir, progress, on_song)
+    paths = _open_saved_song(
+        song_name, song_dir, output_dir, progress, on_song,
+        check=lambda paths: _check_tempo(paths, settings, run_main_midi, run_backing_midi),
+    )
 
     use_gpu, _ = _effective_gpu_choice(use_gpu_pref)
     with compute_device_context(use_gpu), gpu_throttle(_effective_throttle(use_gpu, gpu_limit_pct)):

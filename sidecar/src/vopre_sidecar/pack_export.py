@@ -105,7 +105,7 @@ def write_exports_and_info(
     回傳 ({語言代碼: 介面摘要 Markdown}, dawproject 路徑或 None)。
     摘要每種語言各做一份，介面切換語言時直接換用。bpm_source / badge 是訊息鍵。
     main_midi / backing_midi：本次有沒有寫出該軌 MIDI。只有本次寫出的才放進工程檔，
-    資料夾裡上次留下的 .mid（速度、前置空白可能不同）不會混進來；樂譜只在本次有主唱 MIDI 時才出。
+    資料夾裡上次留下的 .mid 不會放進去；樂譜只在本次有主唱 MIDI 時才出。
     key_segments：轉調區段 [(開始秒, 結束秒, KeyInfo)]，在各語言摘要裡各自格式化。
     project_bpm：bpm 為 None（不寫進資訊檔）時工程檔用的速度，預設 120。
     video：已和分軌對齊的靜音影片 (路徑, 秒數)，只放進 .rpp（DAWproject 的影片沒有 DAW 確定讀得到）。

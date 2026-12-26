@@ -944,7 +944,9 @@ def _set(folder, **fields):
 def test_what_a_job_writes_into_the_marker(app):
     app.separate("Song", "a")
     marker = _marker(app.songs / "Song")
-    assert marker == {"source_id": "file:a", "lead_in_sec": 1.5, "key": "C major", "backing_voices": 2}
+    assert marker == {
+        "source_id": "file:a", "lead_in_sec": 1.5, "midi_lead_in_sec": 1.5, "key": "C major", "backing_voices": 2,
+    }  # fmt: skip
 
 
 def test_every_field_survives_later_jobs(app):
@@ -954,19 +956,20 @@ def test_every_field_survives_later_jobs(app):
 
     app.job({"song": "Song"}, mode="mmo")
     assert _marker(folder) == {
-        "source_id": "file:a", "bpm": 60.0, "lead_in_sec": 1.5, "key": "F# minor", "backing_voices": 3,
-        "later": {"x": 1},
+        "source_id": "file:a", "bpm": 60.0, "lead_in_sec": 1.5, "midi_lead_in_sec": 1.5, "key": "F# minor",
+        "backing_voices": 3, "later": {"x": 1},
     }  # fmt: skip
     app.job({"song": "Song"}, **NO_MIDI)
     marker = _marker(folder)
     assert marker.pop("lead_in_sec") == 0.0, "the stems are written without one now"
     assert marker == {
-        "source_id": "file:a", "bpm": 60.0, "key": "F# minor", "backing_voices": 3, "later": {"x": 1},
+        "source_id": "file:a", "bpm": 60.0, "midi_lead_in_sec": 1.5, "key": "F# minor", "backing_voices": 3,
+        "later": {"x": 1},
     }  # fmt: skip
     app.job({"song": "Song"}, run_backing_midi=False)
     assert _marker(folder) == {
-        "source_id": "file:a", "bpm": 60.0, "lead_in_sec": 3.5, "key": "C major", "backing_voices": 3,
-        "later": {"x": 1},
+        "source_id": "file:a", "bpm": 60.0, "lead_in_sec": 3.5, "midi_lead_in_sec": 3.5, "key": "C major",
+        "backing_voices": 3, "later": {"x": 1},
     }  # fmt: skip
 
 
