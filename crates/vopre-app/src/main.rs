@@ -1,12 +1,15 @@
 //! Vopre on nsh: pick a data folder, set up the Python engine there, then process songs.
 //!
 //! ```text
-//! shell::App (one window)  ── title bar, tabs, engine banner; owns settings, engine, language
+//! shell::App (one window)  ── sidebar, pages, title bar; owns settings, engine, language
 //!   ├─ first_run       no saved data folder yet
 //!   ├─ setup           uv / FFmpeg / Python env → start the sidecar → default models
-//!   ├─ job             source + options → job.run → result (with the player)
-//!   ├─ settings_view   the Settings tab
-//!   └─ models          model library: search, download, delete
+//!   ├─ bar             the bottom bar over every page: Start, the job or download at work, its end
+//!   ├─ create          the form: source, options, models
+//!   ├─ job             the run: models to download → job.run → its end
+//!   ├─ songs           the Songs page, the page of a song with the player
+//!   ├─ settings_view   the Settings page
+//!   └─ models          the Models page: search, download, delete
 //! ui/        styled controls      shared/    pieces several screens show
 //! services/  work, files, sounds  window.rs  the window and its material
 //! ```
@@ -20,6 +23,8 @@
 rust_i18n::i18n!("locales", fallback = "en");
 
 mod activity;
+mod bar;
+mod create;
 #[cfg(debug_assertions)]
 mod demo;
 mod first_run;
@@ -34,8 +39,7 @@ mod settings_view;
 mod setup;
 mod shared;
 mod shell;
-// Some controls are only in the gallery so far, which is in debug builds.
-#[cfg_attr(not(debug_assertions), allow(dead_code))]
+mod songs;
 mod ui;
 mod window;
 

@@ -14,11 +14,7 @@ impl Shell {
         match self.screen.get() {
             Screen::Blank | Screen::FirstRun(_) => None,
             Screen::Setup(setup) => setup.unfinished(),
-            Screen::Job(running) => running
-                .job
-                .unfinished()
-                .or_else(|| running.settings.unfinished())
-                .or_else(|| running.models.get()?.unfinished()),
+            Screen::Job(pages) => pages.get().unfinished(),
         }
     }
 

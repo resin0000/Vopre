@@ -9,6 +9,8 @@ use nsh_base::theme;
 use nsh_core::element::color;
 use nsh_core::prelude::*;
 
+use crate::ui::groove_color;
+
 /// Bars across the card, whatever its width.
 pub const BARS: usize = 140;
 /// Share of a bar's slot that is filled; the rest is the gap.
@@ -33,7 +35,7 @@ fn bars_canvas(bars: Signal<Vec<f32>>, place: Memo<f32>) -> impl IntoElement {
         bars.with(|bars| {
             let painter = Painter::new().fill_color(color(theme().primary));
             let painter = add_bars(painter, bars, 0..played, area);
-            let painter = painter.fill_color(color(theme().border));
+            let painter = painter.fill_color(color(groove_color()));
             add_bars(painter, bars, played..bars.len(), area)
         })
     })

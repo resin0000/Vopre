@@ -11,7 +11,9 @@ import mido
 import soundfile as sf
 
 from .beat_grid import fmt_bpm
-from .song_cache import MMO_FORMATS
+from .file_locks import wait_unlocked
+from .music_key import parse_key
+from .song_cache import MMO_FORMATS, load_marker, load_meta, marked_lead_in
 
 
 def save_original(source_wav, paths):
@@ -21,12 +23,15 @@ def save_original(source_wav, paths):
     """
     try:
         os.makedirs(paths.cache_dir, exist_ok=True)
+        wait_unlocked(paths.original)
         data, sr = sf.read(source_wav, dtype="float32", always_2d=True)
         sf.write(paths.original, data, sr, format="FLAC", subtype="PCM_16")
     except Exception as exc:  # noqa: BLE001 - 試聽副本不是必要的
         print(f"[sidecar] could not keep the original for preview: {exc}", file=sys.stderr, flush=True)
-        if os.path.exists(paths.original):
+        try:
             os.remove(paths.original)
+        except OSError:
+            pass
 
 
 def _tracks(*candidates):
@@ -60,13 +65,38 @@ def mmo_tracks(paths, mmo_path):
 # ---------------------------------------------------------------------------
 # 已處理的歌曲：只看資料夾裡還在的檔案
 # ---------------------------------------------------------------------------
-def saved_tracks(paths):
-    """以前處理過的歌還能播的音軌；成品都不在了就是空的（只剩原曲不算）。"""
+def saved_tracks(paths, owns_cache, lead_in):
+    """
+    以前處理過的歌還能播的音軌；成品都不在了就是空的（只剩原曲不算）。
+    owns_cache：快取是這首歌的，才能播裡面的原曲與和聲。
+    lead_in：成品分軌補的空白；None = 不知道，這時沒補空白的檔（原曲、MMO）對不齊分軌，不列出來。
+    """
     mmo_path = _newest([paths.mmo(ext) for ext in MMO_FORMATS])
-    if any(os.path.exists(p) for p in (paths.out_inst, paths.out_main, paths.out_backing)):
-        lead_in = _lead_in_of_stems(paths)
-        return stem_tracks(paths, lead_in) + (_tracks(("mmo", mmo_path, lead_in)) if mmo_path else [])
-    return mmo_tracks(paths, mmo_path) if mmo_path else []
+    if _has_stems(paths):
+        tracks = stem_tracks(paths, lead_in or 0.0) + (_tracks(("mmo", mmo_path, lead_in)) if mmo_path else [])
+        unknown = {"original", "mmo"} if lead_in is None else set() if owns_cache else {"original"}
+        return [t for t in tracks if t["kind"] not in unknown]
+    if mmo_path is None:
+        return []
+    return [t for t in mmo_tracks(paths, mmo_path) if owns_cache or t["kind"] == "mmo"]
+
+
+def saved_lead_in(paths, owns_cache):
+    """成品分軌前面補了幾秒空白；不知道時是 None。"""
+    marked = marked_lead_in(paths)
+    if marked is not None:
+        return marked
+    return _lead_in_of_stems(paths) if owns_cache else None
+
+
+def saved_key(paths, owns_cache):
+    """歌的調性（KeyInfo）；不知道時是 None。"""
+    key = parse_key((load_marker(paths) or {}).get("key"))
+    return parse_key(load_meta(paths).get("key")) if key is None and owns_cache else key
+
+
+def _has_stems(paths):
+    return any(os.path.exists(p) for p in (paths.out_inst, paths.out_main, paths.out_backing))
 
 
 def saved_bpm(paths):
@@ -89,7 +119,7 @@ def _newest(files):
 
 def _lead_in_of_stems(paths):
     """
-    成品比原始分軌長出來的秒數，就是當初補的前置空白。
+    成品比原始分軌長出來的秒數，就是當初補的前置空白；沒有一軌能比時回傳 None。
     不用 meta 的 bar_padding_sec：只做分軌時不會更新它，留著的是更早一次的值。
     """
     for raw, out in ((paths.raw_inst, paths.out_inst), (paths.raw_main, paths.out_main), (paths.raw_backing, paths.out_backing)):
@@ -97,4 +127,4 @@ def _lead_in_of_stems(paths):
             return max(0.0, round(sf.info(out).duration - sf.info(raw).duration, 6))
         except Exception:  # noqa: BLE001 - 少了其中一個檔就看下一軌
             continue
-    return 0.0
+    return None

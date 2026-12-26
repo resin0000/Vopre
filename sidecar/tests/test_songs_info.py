@@ -117,7 +117,16 @@ def test_mmo_only_lists_the_newest_format(song, info):
 
 
 def test_nothing_left_in_the_folder(song, info):
-    assert info() == {"dir": song.song_dir, "bpm": "", "can_delete": True, "preview": []}
+    assert info() == {
+        "dir": song.song_dir,
+        "bpm": "",
+        "can_delete": True,
+        "can_redo": True,
+        "has_midi": False,
+        "has_main_midi": False,
+        "has_backing_midi": False,
+        "preview": [],
+    }
 
 
 @pytest.mark.parametrize("name", ["Other", "../Song", "", None, 5, ["Song"]])
@@ -161,6 +170,10 @@ def test_asking_changes_no_file(song, info, tmp_path):
 # --- songs from old versions --------------------------------------------------
 
 
+def _names(reply):
+    return [(song["name"], song["dir"]) for song in reply["result"]["songs"]]
+
+
 def _assert_delete_agrees(result):
     try:
         delete_song("Song", result["dir"])
@@ -175,9 +188,9 @@ def test_oldest_layout_with_stems_in_the_song_folder(call, info):
     _stems(paths, 1.0)
     result = info()
     assert _listed(result) == [("instrumental", 0.0), ("main_vocal", 0.0), ("backing_vocal", 0.0)]
-    assert result["can_delete"] is False
+    assert (result["can_delete"], result["can_redo"]) == (False, True)
     assert not os.path.exists(paths.marker_path)
-    assert call("songs.list")["result"]["songs"] == [{"name": "Song", "dir": paths.song_dir}]
+    assert _names(call("songs.list")) == [("Song", paths.song_dir)]
     _assert_delete_agrees(result)
 
 
@@ -191,7 +204,7 @@ def test_cache_in_the_song_folder_without_an_output_dir(call, info):
     result = info()
     assert [kind for kind, _ in _listed(result)] == ["instrumental", "main_vocal", "backing_vocal"]
     assert result["can_delete"] is False
-    assert call("songs.list")["result"]["songs"] == [{"name": "Song", "dir": paths.song_dir}]
+    assert _names(call("songs.list")) == [("Song", paths.song_dir)]
     _assert_delete_agrees(result)
 
 
@@ -207,9 +220,10 @@ def test_can_delete_agrees_with_delete(song, info, change):
         os.remove(song.marker_path)
     elif change == "another song":
         song_cache.mark_song_dir(song, "src-2")
+        _midi(song.main_mid, 90)
     elif change == "broken marker":
         with open(song.marker_path, "w", encoding="utf-8") as f:
             f.write("{")
     result = info()
-    assert result["can_delete"] is (change in ("none", "folder gone"))
+    assert result["can_delete"] is (change in ("none", "folder gone", "another song"))
     _assert_delete_agrees(result)

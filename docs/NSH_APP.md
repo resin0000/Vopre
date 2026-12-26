@@ -9,8 +9,8 @@ All screens have the same form:
 
 - `Screen::new(props, on_event)` runs once, under an owner made for the screen. The screen is a
   `Copy` struct of signals; keep `scope: Owner::current()` in it.
-- `view(self)` is called each time the screen is shown. Tabs drop the view and call it again later,
-  so state belongs in `new`, not in `view`.
+- `view(self)` is called each time the screen is shown. Going to another page drops the view, so
+  state belongs in `new`, not in `view`: also how far it is scrolled (`ui::scroll_from`).
 - Requests to the shell are events. Don't write settings: send the event. The shell saves
   `settings.toml`, 400 ms after the last change.
 - When the shell replaces the screen it disposes the scope: signals, tasks and timers end, and
@@ -20,22 +20,96 @@ All screens have the same form:
 |---|---|---|---|
 | `FirstRun` | until a folder is chosen | `view` | `Language`, `Chosen` |
 | `Setup` | until the engine is ready | `unfinished stop_installer view` | `TierChosen`, `Ready` (last), `ChangeFolder` |
-| `Job` | as long as the engine | `focus is_busy unfinished mode set_mode set_sound set_gpu_limit set_default_output_dir load_songs on_progress on_engine_exited view` | `OptionsChanged`, `ComputeChanged`, `Ended`, `SongDeleted` |
-| `Models` | from first opening, as long as the engine | `show hide unfinished view` | `Back` |
-| `SettingsScreen` | as long as the engine | `scan_cache_size unfinished view` | see `SettingsEvent` |
+| `Pages` (`shell/pages.rs`) | as long as the engine | `switch title caption action view unfinished` | those of the next ones |
+| ├ `JobHandle` | as long as the engine | `start request_cancel dismiss unfinished set_sound set_default_output_dir on_progress on_engine_exited` | `OptionsChanged`, `ComputeChanged`, `Ended` |
+| ├ `Songs` | as long as the engine | `list_page list_actions song_page song_actions open_name open_result start_redo redo_again show_player load_songs` | `Show`, `Redo`, `Separate`, `Deleted` |
+| ├ `Models` | from first opening, as long as the engine | `show hide count_text search read cancel_download dismiss_outcome unfinished view` | `on_download_end` |
+| ├ `Create` | as long as the engine | `create_form redo_form form redo_params start submit show_missing_model accept_files` | none |
+| ├ `Bar` | as long as the engine | `view is_open close covers` | see `BarEvent` |
+| └ `SettingsScreen` | as long as the engine | `scan_cache_size unfinished view` | see `SettingsEvent` |
+
+Pages:
+
+- `Page` (`shell/page.rs`) says what the content shows, which page a subpage goes back to and how
+  wide it is. `Shell::go` is the only way to another one: `Pages::switch` tells the screens that one
+  page was left and another is about to show. A new page needs a variant, a title, a view and, if it
+  is not a subpage, a row in `shell/sidebar.rs`.
+- The sidebar has icons only while the width of the window / UI scale is below 1008.
+- The title of the page is in the title bar of the window (`Shell::title_line`): what can be pressed
+  there needs `.window_drag(false)` around it. The banner of a stopped engine is over every page.
+- First run and setup have no sidebar but a plain title bar (`Shell::plain`), and one card in the
+  middle: `shared::start_page` with a `start_card`. `on_enter` presses its main button. When a step
+  takes away what had the focus, the card takes it, not a text field of the next step: that submits
+  again and again while Enter is held.
+- `Material` (`window.rs`) says what is behind the window. Windows before 11 22H2 has nothing there,
+  so `ui::content_layer`, `sidebar_layer` and `card_fill` are solid. See it on a newer Windows with
+  `VOPRE_PREVIEW_BUILD=22000` (debug builds).
+- The open song is `JobModel::open_song`, a name **and** a folder: two songs can share a name. It
+  stays open when its page is left, and has nothing to do with the Create form. `Page::Song` shows it,
+  or the job, deletion or cleanup that has its files (`open_use`).
+- What the list of songs is searched, filtered and sorted by, and how far it is scrolled, is in `Songs`,
+  so it stays when the page is left. `songs/lines.rs` makes the lines of the list: a group's title is a
+  line as high as a song's, since `ui::virtual_list` has one height for all, and each song draws its
+  piece of the card.
+- `services/clock.rs` has the time zone: the standard library doesn't know it.
+- The buttons of the title bar are outside of `Pages::root`: what hands the focus back after a question
+  (`shell/keys.rs`) has to know `Songs::delete_button` too.
+- `Page::Redo(mode)` makes things from the open song again: `Separate` its MIDI and lyrics, `Mmo` a
+  backing track. It shows the cards of `create` (`create/redo.rs`), which take a `StartPage` to
+  know whose tempo and lyrics they edit: those typed on Redo are in the model's `RedoForm`.
+- The models chosen by hand ("Custom") are in one box under the level, with the preset that holds them
+  as its header (`create/presets.rs`); those for MIDI are in it only while the lead vocal becomes MIDI.
+  Redo has no separation: there the level and the models for MIDI are under the lead vocal, without
+  presets. "Models for this job" always shows, below everything that changes it, so that it never
+  moves what is being pressed.
+- The form can be changed while a job runs: the job has its own copy of what it was started with.
+- Every page has its own `.key(..)` in `shell/view.rs`. Without one, nsh makes the new page out of the
+  views of the old one where they are alike, and it stays scrolled as far as that was.
+- To focus something on a page you just went to: `scope.run(|| after_answer(move || control.focus()))`.
+  Timers without a delay (`work::after`) run before its views are there.
+- The player exists only while the Song page shows, so leaving it stops the player.
+- What scrolls on a page ends with `pb(rem(ui::BAR_ROOM))`: the bar floats over its last rows.
+
+The bottom bar (`bar/`):
+
+- One bar over every page, put in by `Shell::with_sidebar`: Start, a job or a download at work, how it
+  ended. **What it shows is decided in `vopre_core::bar::bar_state`**, not here. `Pages` gathers what
+  that needs (`bar_of`) and `Shell::on_bar_event` does what a button asks for. No page shows a run or
+  has a Start button of its own.
+- The view is made from `Shape`, which stays the same while a job goes on: progress changes only
+  texts and lines. Keep numbers out of `Shape`.
+- A new shape replaces the buttons. If the focus was in the bar, the bar itself takes it, not the next
+  button, which a second Return would press.
+- Screen readers hear `texts::spoken` when it changes. Keep percentages out of it.
+- In a narrow bar the elapsed time gives way first, then the step count, then the text of Dismiss
+  (`Room`). The other buttons never do.
+- `covers()` is how high it reaches, opened too: the toasts stand on it.
 
 Between screens:
 
-- **Job → Player**: `scope.run(|| Player::open(&tracks, volume, on_volume))`, then `view`, `toggle`,
-  `step_track`, `skip`, `close`. The job screen binds the keys, the player doesn't. `close` frees
+- **`job`, `create`, `songs`**: `job` has the engine, the model and the run, and knows neither of the
+  others. `Create` (the form) and `Songs` (the list, the open song, the player) each hold a copy of
+  the `JobHandle` and don't import each other; `Pages` puts them together. `Songs` hears of the
+  run through `JobHandle::follow`, in the same update as the views: with an effect, the Song page
+  would be built before its player. Never call `on_run_changed` while `model` is borrowed.
+- **Songs → Player**: `scope.run(|| Player::open(&tracks, volume, on_volume))`, then `view`, `toggle`,
+  `step_track`, `skip`, `close`. `Songs` binds the keys, the player doesn't. `close` frees
   the player's signals: take its view away first (set the signal holding it to `None`), then close.
-- **Job → ModelPicker**: made inside the content of a `ui::dialog` that the job screen owns; the
-  example is in `models/picker.rs`. It reports `Chosen` or `Cancelled` and the job closes the dialog.
-- **The job's right side** shows the run or a song processed earlier, as `JobModel::saved_in_view`
-  says. Call `on_run_changed` after a transition of the model: the player follows the song in view.
-  Start and the tempo buttons (`job/tempo_redo.rs`) both go through `run_with_models`, which
-  downloads missing models first.
-- **`Activity`** (`Copy`): the job screen sets `job_busy`, the library sets `library_busy`. Whoever
+- **Create → ModelPicker**: made inside the content of a `ui::dialog` that the form owns; the
+  example is in `models/picker.rs`. It reports `Chosen` or `Cancelled` and the form closes the dialog.
+- **Starting a job**: only `JobHandle::start`, which downloads missing models first. It is called for
+  the bar's button and Ctrl+Return; `Pages::try_again` runs the last one again. A job on the open
+  song goes through `Songs::start_redo`: it closes the player, starts in the next update and shows the
+  Song page. `Songs::redo_again` does it for "Try again": another song that is open by then plays on.
+  A Create job that turns out to be about the open song closes the player when `job.progress` names
+  the song.
+- **After a job or a deletion** `Songs` reads the list and the open song again. Call `on_run_changed`
+  after a transition of the model: the player follows what the page plays.
+- **A download of the library ended**: the job model hears of it before the library changes
+  (`ModelsProps::on_download_end`), so that the bar shows the newer of two results.
+- **Cleaning the cache** is between `JobHandle::begin_cleaning` and `finish_cleaning`. `Clear` takes the
+  files of every song; `Trim` leaves the open one, whose name goes to `storage::auto_clean`.
+- **`Activity`** (`Copy`): `JobHandle` sets `job_busy`, the library sets `library_busy`. Whoever
   installs or deletes a model calls `models_changed()`; the others follow `models_revision()`.
 - **Engine**: an `Arc<Engine>` in the props. Await its requests in a `work::spawn_in` task; run what
   blocks (downloads, disk scans) in `work::run`. Only the shell reads engine events and kills the
@@ -50,10 +124,10 @@ Use the models of `vopre-core` (`JobModel`, `SetupModel`, ...) for the logic, in
 A component body and `view()` run once. Only closures, signals and memos given to a setter update.
 
 ```rust
-label(move || t!("models.title"))                       // follows the language
-label(t!("models.title"))                               // WRONG: stays in the first language
+label(move || t!("songs.redo_midi"))                    // follows the language
+label(t!("songs.redo_midi"))                            // WRONG: stays in the first language
 let ready = computed(move || !url.with(String::is_empty) && !busy.get());
-button(|| t!("job.start")).primary().disabled(move || !ready.get()).on_press(move || self.start())
+button(|| t!("bar.separate")).primary().disabled(move || !ready.get()).on_press(move || self.start())
 when(open, move || details()).otherwise(|| hint())   // structure
 each(move || songs.get(), |song| song.id.clone(), |song, _at| row_of(song))
 ```
@@ -90,34 +164,46 @@ open::path(&folder); open::url(&link); sound::play(sound::Cue::Done);
 ```
 
 **Always pass the screen's scope.** nsh's own `spawn`, `set_timeout` and `set_interval` belong to
-the current owner, and in a button's handler that is the button: the task ends when the tab
+the current owner, and in a button's handler that is the button: the task ends when the page
 changes. Cancelling a task stops its callbacks, not blocking work, which needs a `CancelToken`.
 
 ## Controls (`crate::ui`)
 
 See them all with `--gallery`; `src/demo/gallery.rs` is the example code.
 
-- **Layout**: `page(max_width, content)`, `card`, `row`, `col`, `field_box`, `divider`,
-  `view_of_width`, `rem(n)`. Text: `heading`, `card_title`, `label`, `body_text`, `secondary`,
-  `muted`, `code`, `full_text_on_hover(text, look)`.
+- **Layout**: `card`, `surface`, `row`, `col`, `divider`, `view_of_width`, `scroll_from`, `rem(n)`.
+  Rows of settings: `group`, `titled_group`, `option_row`, `custom_row`, `sub_row`, `link_row`, `expander`, and
+  `value_text` beside a slider. Text: `heading`, `card_title`, `label`, `body_text`, `secondary`,
+  `muted`, `code`, `full_text_on_hover(text, look)`, `name_with_path`.
 - **Buttons**: `button(text)`, `icon_button(icon, name)`; then `.primary() .ghost() .danger()
-  .danger_outline() .info()`, `.small() .xsmall() .grow()`, `.icon(..) .disabled(..) .loading(..)
-  .selected(..) .tooltip(..) .on_press(..)`. A loading button can't be pressed.
-- **Choices**: `segments`, `radio_group` (both with `Choice::new(value, text)`), `select`,
-  `checkbox`, `switch`, `slider(..)`, plus `.on_change_end(..)` for what is applied after a drag.
-- **Input**: `text_input`, `text_area`, `search_input`, `number_input` (`None` = empty).
-- **Feedback**: `alert(Tone, text)` (add a button with `.child`), `progress_bar(name, fraction)`
-  (0 to 1, `None` = unknown), `spinner`, `tag`, `kbd`, `skeleton`, `info_hint`, `with_hint`.
-- **Lists**: `disclosure_button` with `collapsible`; `virtual_list(count, row_height, row)`. A row
-  is built once per cell and reused: read `at.index()` inside the closures.
+  .info()`, `.small() .xsmall()`, `.icon(..) .icon_from(..) .disabled(..)
+  .loading(..) .tooltip(..) .element_ref(..) .on_press(..)`. A loading button can't be pressed.
+  Something else that is pressed gets the same look from `button_face`.
+- **Choices**: `segments` (with `Choice::new(value, text)`), `select` (`with_placeholder` for a hint
+  in it), `switch`, `slider(..)`, plus `.on_change_end(..)` for what is applied after a drag.
+- **Menu**: `more_menu(name, groups)`, a "…" button for what doesn't need a button of its own, with
+  `MenuEntry::new(text, action)`, `.disabled(..)`, `.danger()`. `select_open()` counts it too.
+- **Input**: `text_input`, `text_area`, `number_input` (`None` = empty).
+- **Feedback**: `alert(Tone, text)` (add a button with `.child`), `titled_alert(Tone, title, text)`,
+  `progress_bar(name, fraction)` (0 to 1, `None` = unknown: a part of it moves), `spinner`, `tag`,
+  `skeleton`, `key_hint` (a keycap and what it does).
+- **Lists**: `virtual_list(count, row_height, row)`. A row is built once per cell and reused: read
+  `at.index()` inside the closures.
 - **Icons**: `icon(Icon::X, rems)`, Lucide only. Add another in `ui/icons.rs` with its SVG.
 
 Every control takes a `name` or text for screen readers. Give it a translated one.
 
+What an option does is said in the caption of its row, in one short line. There are no icons that
+hide an explanation: leave out what the user doesn't need to decide.
+
+Compiler warnings show what no screen uses any more, in `ui` too: remove it, with its row in the
+gallery. The gallery is only in debug builds, so look at a release check as well. For texts,
+`i18n_check.rs` tests that every key used exists, not that every key is used.
+
 ```rust
 confirm(self.scope, Confirm { title, body, action, keep: None, danger: true }, move || self.delete(id));
 toast(ToastKind::Error, t!("job.failed.title"));
-dialog(open, || t!("models.title"), 40.0, move || open.set(false), move || content())
+dialog(open, || t!("songs.redo_midi"), 40.0, move || open.set(false), move || content())
 ```
 
 The shell shows confirmations and toasts; toasts also appear above an open dialog. `dialog(..)`
@@ -129,7 +215,8 @@ goes anywhere in your view and disappears with it.
 - A second question opens above the first, which is there again afterwards.
 
 Sizes: use `ui::rem(..)` for widths, heights and icons, or they ignore the UI scale. The shortcuts
-`.p_4()`, `.gap_3()` don't scale (known limit of nsh).
+`.p_4()`, `.gap_3()` don't scale (known limit of nsh). A value given as a closure wins over a
+fixed one: `.p(rem(1.5)).pt(px(0.0))` still has room at the top.
 
 ## Keys
 
@@ -138,6 +225,10 @@ Bind in `view()`, so that the key lives as long as the view: `on_key("escape", m
 - The newest binding wins, and nsh also fires a window's keys under an open dialog or drop-down.
   `ui::dialog` and `ui::confirm` take Escape themselves; bind other keys only while
   `!confirming() && !select_open()` and none of the screen's own dialogs is open.
+- The keys of the pages are in `shell/keys.rs`, bound by the page that shows. Escape, after dialogs
+  and drop-downs: closes the opened bar, then goes back from a subpage, then asks to cancel the job.
+  The download before a job stops without a question, so not from a text field: there Escape only
+  leaves the field.
 - Plain keys and Escape don't fire while a text field has the focus. For that use `on_key_with` and
   `KeyOptions { when: When::Always, .. }`.
 - Return and Space belong to the focused control. `over_focused: OverFocused::Pointer` takes them
@@ -165,11 +256,13 @@ Bind in `view()`, so that the key lives as long as the view: `on_key("escape", m
 - Reading a signal inside `Stored::with` or `Memo::with` can reach the same value again and panic.
   Read it first.
 
-- **Dropped files** (`job/file_drop.rs`): a view with `on_file_drop` gets everything dropped in it,
+- **Dropped files** (`create/file_drop.rs`): a view with `on_file_drop` gets everything dropped in it,
   except under a dialog. It can't refuse: the pointer says "copy" over a busy screen and for a web
-  link too. On Windows nsh leaves out files with a `\\server\` path and then reports no drop. Keep
-  "files are over it" in a signal of the view, which ends with it: a view that goes during a drag
-  hears no leave.
+  link too. On Windows nsh leaves out files with a `\\server\` path and then reports no drop. Of two
+  such views, one in the other, only the inner one gets the drop, and nsh sends leave and enter when
+  the drag goes from one to the other: the rows of the official instrumental are in the window, where
+  a file is the song. `Create::dragged` has which of them files are over. A view that goes during a
+  drag hears no leave, so each clears that in its `cleanup`.
 
 ## nsh rules here
 
@@ -177,10 +270,10 @@ Bind in `view()`, so that the key lives as long as the view: `on_key("escape", m
   registry or profile. Nothing may be written outside the data folder.
 - Rust only: no TSX, no webview, no installer, nothing system-wide.
 - Code for one OS goes behind `#[cfg(target_os = "..")]`.
-- nsh source and docs: `%CARGO_HOME%\git\checkouts\nsh-*\d596c3c`, docs in `website/docs`, Rust
-  examples in `examples/gallery-rs`. Always build with `--locked`, or the `nightly` tag may move.
-- Showing a toast logs one `a signal was written in a component body` warning from `toast/root.rs`.
-  That one is nsh's own; any other is yours.
+- nsh comes from crates.io. Its source: `%CARGO_HOME%\registry\src\*\nsh-*`. Its docs (`website/docs`)
+  and Rust examples (`examples/gallery-rs`) are only in https://github.com/longbridge/nsh, at the tag
+  of our version. Always build with `--locked`.
+- A `a signal was written in a component body` warning in the log is about our code.
 
 ## Run and look
 
@@ -189,5 +282,13 @@ cargo run -p vopre-app --locked -- --demo --data-dir <new folder>      # with a 
 cargo run -p vopre-app --locked -- --gallery --data-dir <new folder>   # every control
 ```
 
+The demo has songs of today, this week and long ago: two of one name, one whose cache is gone, one
+without MIDI, one too fast to double, one with nothing to play, one about which little is known, and
+some that open slowly, fail to open the first time or can't be deleted (`demo/songs.rs`). Set
+`VOPRE_PREVIEW_SONGS` to `none`, `slow` or `fail` for the other states of the list. A job at 66 BPM
+fails. One with MIDI has a step without a percentage and a skipped one. A cancelled job finishes its
+step first.
+
 Both are only in debug builds. Without `--data-dir` the app uses the real data folder. Setup with
-invented steps: set `VOPRE_PREVIEW_SETUP` (see `setup/preview.rs`).
+invented steps: set `VOPRE_PREVIEW_SETUP` (see `setup/preview.rs`). *Change folder…* leads
+to the first run from there; the folder isn't saved as the choice then.

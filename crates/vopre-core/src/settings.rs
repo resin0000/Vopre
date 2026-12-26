@@ -390,8 +390,35 @@ impl JobOptions {
         self.manual.game = game.unwrap_or(self.tier.game());
     }
 
+    /// Without what no job depends on.
+    pub(crate) fn for_jobs(&self) -> Self {
+        let unrelated = Self::default();
+        Self {
+            sound: unrelated.sound,
+            preview_volume: unrelated.preview_volume,
+            preset: unrelated.preset,
+            presets: unrelated.presets,
+            tier_pending: unrelated.tier_pending,
+            ..self.clone()
+        }
+    }
+
     pub fn is_manual(&self) -> bool {
         self.method == SepMethod::Manual
+    }
+
+    /// Whose models run: a tier's, or `None` for those chosen by hand.
+    pub fn level(&self) -> Option<Tier> {
+        (!self.is_manual()).then_some(self.tier)
+    }
+
+    /// The models chosen by hand are kept while a tier's run. A step that has none uses the last
+    /// tier's.
+    pub fn set_level(&mut self, level: Option<Tier>) {
+        match level {
+            Some(tier) => (self.method, self.tier) = (SepMethod::Auto, tier),
+            None => self.method = SepMethod::Manual,
+        }
     }
 
     /// The model a step runs (de-reverb: whether or not it is on). Auto: the tier's model,
@@ -548,6 +575,10 @@ pub struct Settings {
     /// BCP 47 tag (`zh-TW`, `en`, `ja`); `None` follows the system language.
     pub language: Option<String>,
     pub theme: ThemeChoice,
+    /// Follow the system's light or dark mode instead of `theme`. Not a third `ThemeChoice`: an
+    /// older Vopre would reject the whole file. Files from before this keep their theme.
+    #[serde(default)]
+    pub follow_system: bool,
     #[serde(default = "default_true")]
     pub use_gpu: bool,
     #[serde(default = "default_100")]
@@ -564,6 +595,7 @@ impl Default for Settings {
         Self {
             language: None,
             theme: ThemeChoice::default(),
+            follow_system: true,
             use_gpu: true,
             gpu_limit_pct: MAX_GPU_LIMIT_PCT,
             ui_scale_pct: DEFAULT_UI_SCALE_PCT,
@@ -677,6 +709,7 @@ mod tests {
         let settings = Settings {
             language: Some("ja".into()),
             theme: ThemeChoice::Dark,
+            follow_system: false,
             use_gpu: false,
             gpu_limit_pct: 75,
             ui_scale_pct: 115,
@@ -697,6 +730,45 @@ mod tests {
         assert!(fresh.tier_pending);
         let upgraded: JobOptions = toml::from_str("tier = \"quality\"").unwrap();
         assert!(!upgraded.tier_pending);
+    }
+
+    #[test]
+    fn only_new_installs_follow_the_system_theme() {
+        assert!(Settings::default().follow_system);
+        for theme in ["light", "dark"] {
+            let old = load_text(theme, &format!("theme = \"{theme}\"\n"));
+            assert!(!old.follow_system, "{theme}");
+        }
+        assert!(!load_text("no-theme", "ui_scale_pct = 100\n").follow_system);
+        assert!(load_text("follows", "theme = \"dark\"\nfollow_system = true\n").follow_system);
+    }
+
+    #[test]
+    fn an_older_vopre_reads_a_new_file() {
+        /// The theme as versions without `follow_system` read it.
+        #[derive(Deserialize)]
+        #[serde(default)]
+        struct Older {
+            theme: ThemeChoice,
+            ui_scale_pct: u32,
+        }
+        impl Default for Older {
+            fn default() -> Self {
+                Self {
+                    theme: ThemeChoice::Light,
+                    ui_scale_pct: 100,
+                }
+            }
+        }
+        let new = Settings {
+            theme: ThemeChoice::Dark,
+            ui_scale_pct: 120,
+            ..Settings::default()
+        };
+        assert!(new.follow_system);
+        let text = toml::to_string_pretty(&new).unwrap();
+        let old: Older = toml::from_str(&text).unwrap();
+        assert_eq!((old.theme, old.ui_scale_pct), (ThemeChoice::Dark, 120));
     }
 
     #[test]
@@ -851,6 +923,31 @@ mod tests {
         assert_eq!(job.dereverb_request(&catalog), Some(None));
         job.manual.game = GameChoice::Small;
         assert_eq!(job.game(), GameChoice::Small);
+    }
+
+    #[test]
+    fn a_level_keeps_the_models_chosen_by_hand() {
+        let catalog = catalog();
+        let mut job = JobOptions {
+            method: SepMethod::Manual,
+            ..with_midi()
+        };
+        job.manual.vocals = Some("mine.ckpt".into());
+        job.save_preset("Mine");
+        let chosen = job.manual.clone();
+        // The tier that is stored already, and another one.
+        for tier in [job.tier, Tier::Quality] {
+            job.set_level(None);
+            assert_eq!(job.level(), None);
+            job.set_level(Some(tier));
+            assert_eq!(job.level(), Some(tier));
+            assert_eq!(job.sep_request(&catalog), Some((tier.into(), None)));
+        }
+        job.set_level(None);
+        assert_eq!(job.manual, chosen);
+        assert_eq!(job.preset.as_deref(), Some("Mine"));
+        let vocals = job.sep_model(&catalog, SepStep::Vocals);
+        assert_eq!(vocals, Some("mine.ckpt"));
     }
 
     #[test]

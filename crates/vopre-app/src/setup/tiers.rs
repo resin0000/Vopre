@@ -1,8 +1,7 @@
 //! The step where the user picks a tier: three cards, the models the picked one still needs, and
 //! the button that downloads them.
 
-use nsh_base::{RadioElement, radio, radio_group, theme};
-use nsh_core::element::{ElementRef, KeyOptions, on_key_with};
+use nsh_base::{RadioElement, radio, radio_group};
 use nsh_core::geometry::Axis;
 use nsh_core::prelude::*;
 use vopre_core::engine::download_bytes;
@@ -11,87 +10,88 @@ use vopre_core::setup::{Phase, tier_index};
 use vopre_core::units;
 
 use super::Setup;
-use crate::shared::{ModelRow, ModelState, model_list};
+use crate::shared::{ModelRow, ModelState, model_list, on_enter_in, start_actions, tier_label};
 use crate::t;
 use crate::ui::{
-    Icon, Tone, body_text, button, card, card_title, col, heading, label, muted, row, tag,
+    Tone, accent, body_text, button, card_line, card_title, col, control_color, control_hover,
+    control_radius, control_radius_outer, focus_ring, heading, muted, outline_color, rem, row,
+    scale, secondary, subtle_color, tag,
 };
+
+/// Below this width of the window, in units of the UI scale, the tiers are one below the other.
+const SIDE_BY_SIDE: f32 = 720.0;
 
 impl Setup {
     pub(super) fn tiers(self) -> View {
-        let missing = computed(move || self.missing(self.read(|model| model.tier)));
+        let missing = computed(move || self.missing(self.tier()));
         let nothing_missing = computed(move || missing.with(Vec::is_empty));
         let rows = computed(move || missing.with(|ids| self.model_rows(ids)));
+        let stacked = computed(move || is_stacked(nsh_core::element::window().width.0, scale()));
+        // As high for every tier, so that the buttons stay in place.
+        let most = Tier::ALL.map(|tier| untracked(|| self.missing(tier)).len());
+        let most = most.into_iter().max().unwrap_or(0).max(1) as f32;
         let cards = element_ref();
-        self.confirm_from(cards);
+        on_enter_in(cards, move || self.confirm());
         col()
-            .gap_3()
-            .child(heading(|| t!("setup.models.title")))
-            .child(body_text(|| t!("setup.models.body")))
+            .gap(rem(1.0))
             .child(
-                view().element_ref(&cards).child(
-                    radio_group()
-                        .axis(Axis::Horizontal)
-                        .accessibility_label(|| Some(t!("setup.models.title").into()))
-                        .flex_row()
-                        .items_stretch()
-                        .gap_3()
-                        .children(Tier::ALL.into_iter().map(|tier| self.tier_card(tier))),
-                ),
+                col()
+                    .child(heading(|| t!("setup.models.title")))
+                    .child(body_text(|| t!("setup.models.body"))),
             )
             .child(
-                when(nothing_missing, view)
-                    .otherwise(move || card().child(model_list(move || rows.get()))),
+                view()
+                    .element_ref(&cards)
+                    .child(dynamic(move || self.tier_cards(stacked.get()))),
             )
             .child(
-                row()
-                    .justify_end()
+                view()
+                    .min_h(rem(1.5 * most + 1.25))
+                    .p(rem(0.75))
+                    .rounded(control_radius())
+                    .bg(subtle_color)
                     .child(
-                        button(|| t!("setup.models.later"))
-                            .ghost()
-                            .on_press(move || self.finish()),
-                    )
-                    .child(
-                        button(move || {
-                            if nothing_missing.get() {
-                                t!("setup.models.use")
-                            } else {
-                                let size = missing.with(|ids| self.size_of(ids));
-                                t!("setup.models.download", size = size)
-                            }
-                        })
-                        .primary()
-                        .icon(Icon::ArrowDown)
-                        .on_press(move || self.download_tier()),
+                        when(nothing_missing, || muted(|| t!("setup.models.installed")))
+                            .otherwise(move || model_list(move || rows.get())),
                     ),
             )
     }
 
-    /// A tier with the keyboard focus would take Enter for itself, to pick what is picked already.
-    fn confirm_from(self, cards: ElementRef) {
-        let focused = signal(false);
-        cards.on_focus_in(move || focused.set(true));
-        cards.on_focus_out(move || focused.set(false));
-        effect(move || {
-            if focused.get() {
-                let options = KeyOptions {
-                    for_focus: true,
-                    ..KeyOptions::default()
-                };
-                on_key_with("enter", options, move |_| self.confirm());
-            }
-        });
+    pub(super) fn tier_buttons(self) -> View {
+        let missing = computed(move || self.missing(self.tier()));
+        start_actions()
+            .child(button(|| t!("setup.models.later")).on_press(move || self.finish()))
+            .child(
+                button(move || {
+                    missing.with(|ids| {
+                        if ids.is_empty() {
+                            t!("setup.models.use")
+                        } else {
+                            t!("setup.models.download", size = self.size_of(ids))
+                        }
+                    })
+                })
+                .primary()
+                .on_press(move || self.download_tier()),
+            )
+    }
+
+    fn tier_cards(self, stacked: bool) -> impl IntoElement {
+        let group = radio_group()
+            .accessibility_label(|| Some(t!("setup.models.title").into()))
+            .gap(rem(if stacked { 0.5 } else { 0.75 }));
+        let group = if stacked {
+            group.axis(Axis::Vertical)
+        } else {
+            group.axis(Axis::Horizontal).flex_row().items_stretch()
+        };
+        group.children(Tier::ALL.map(|tier| self.tier_card(tier, stacked)))
     }
 
     /// One tier to pick: name, a hardware suggestion and what it still needs to download.
-    fn tier_card(self, tier: Tier) -> RadioElement {
-        let on = computed(move || self.read(|model| model.tier == tier));
+    fn tier_card(self, tier: Tier, stacked: bool) -> RadioElement {
+        let on = computed(move || self.tier() == tier);
         let recommended = computed(move || self.read(|model| model.recommended_tier() == tier));
-        let name = move || match tier {
-            Tier::Fast => t!("job.tier.fast"),
-            Tier::Balanced => t!("job.tier.balanced"),
-            Tier::Quality => t!("job.tier.quality"),
-        };
         let hardware = move || match tier {
             Tier::Fast => t!("setup.tier.fast_hw"),
             Tier::Balanced => t!("setup.tier.balanced_hw"),
@@ -107,52 +107,47 @@ impl Setup {
                 }
             })
         };
-        radio()
+        let card = radio()
             .checked(on)
             .accessibility_label(move || {
-                let default = recommended.get().then(|| t!("setup.models.recommended"));
-                let name = [Some(name()), default].into_iter().flatten();
+                let tag = recommended.get().then(|| t!("setup.models.recommended"));
+                let name = [Some(tier_label(tier)), tag].into_iter().flatten();
                 let name = name.collect::<Vec<_>>().join(", ");
                 Some(format!("{name}. {} {}", hardware(), size()).into())
             })
             .on_change(move |_: &bool| self.change(|model| model.tier = tier))
+            .gap(rem(0.5))
+            .p(rem(0.75))
+            .rounded(control_radius_outer())
+            .border_1()
+            .border_color(move || if on.get() { accent() } else { card_line() })
+            .bg(control_color)
+            .hover(|s| s.bg(control_hover))
+            .focus_visible(focus_ring);
+        let name = row()
+            .flex_wrap()
+            .child(mark(on))
+            .child(card_title(move || tier_label(tier)))
+            .child(when(recommended, || {
+                tag(Tone::Info, || t!("setup.models.recommended"))
+            }));
+        if stacked {
+            card.child(name.child(view().flex_1()).child(muted(size)))
+                .child(secondary(hardware))
+        } else {
             // Share the row equally and let the text wrap instead of widening the card.
-            .flex_1()
-            .min_w_0()
-            .gap_2()
-            .p_3()
-            .rounded(|| theme().radius)
-            .border_2()
-            .border_color(move || {
-                if on.get() {
-                    theme().primary
-                } else {
-                    theme().border
-                }
-            })
-            .bg(move || {
-                if on.get() {
-                    theme().secondary
-                } else {
-                    theme().card.opacity(0.4)
-                }
-            })
-            .hover(|s| s.bg(|| theme().secondary))
-            .focus_visible(|s| {
-                s.outline(px(2.0))
-                    .outline_color(|| theme().ring)
-                    .outline_offset(px(1.0))
-            })
-            .child(
-                row()
-                    .flex_wrap()
-                    .child(card_title(name))
-                    .child(when(recommended, || {
-                        tag(Tone::Neutral, || t!("setup.models.recommended"))
-                    })),
-            )
-            .child(label(hardware))
-            .child(muted(size))
+            card.flex_1()
+                .min_w_0()
+                .child(name)
+                .child(secondary(hardware))
+                .child(view().flex_1())
+                .child(muted(size))
+        }
+    }
+
+    /// The picked tier. Tracked.
+    fn tier(self) -> Tier {
+        self.read(|model| model.tier)
     }
 
     /// The models `tier` still needs. Tracked.
@@ -187,5 +182,35 @@ impl Setup {
                 }
             })
             .collect()
+    }
+}
+
+/// The circle of a radio button.
+fn mark(on: Memo<bool>) -> View {
+    view()
+        .size(rem(1.0))
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .border_1()
+        .border_color(move || if on.get() { accent() } else { outline_color() })
+        .child(when(on, || view().size(rem(0.5)).rounded_full().bg(accent)))
+}
+
+fn is_stacked(window_width: f32, scale: f32) -> bool {
+    window_width / scale < SIDE_BY_SIDE
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_stacked;
+
+    #[test]
+    fn the_tiers_are_stacked_where_the_card_is_narrow() {
+        assert!(!is_stacked(1280.0, 1.0));
+        assert!(!is_stacked(1280.0, 1.5));
+        assert!(!is_stacked(920.0, 1.0));
+        assert!(is_stacked(920.0, 1.5));
     }
 }

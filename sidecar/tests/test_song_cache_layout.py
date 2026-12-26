@@ -94,9 +94,9 @@ def test_cached_song_goes_back_to_its_last_output_folder(dirs):
     assert song_cache.cached_song_paths("Song").song_dir == str(out / "Song")
     assert song_cache.list_cached_songs() == ["Song"]
 
-    # The remembered folder is gone (e.g. an unplugged drive): fall back to the default one.
+    # The remembered folder is gone (e.g. an unplugged drive): not the default one, which may hold another song.
     shutil.rmtree(out)
-    assert song_cache.cached_song_paths("Song").song_dir == str(songs / "Song")
+    assert song_cache.cached_song_paths("Song").song_dir == str(out / "Song")
 
 
 def _fake_output(paths):

@@ -1,5 +1,5 @@
 //! The model library's logic without any UI: which models a search and the filters show, in
-//! what order, what a selection adds up to, and how far a multi-model download has got.
+//! what order, and how far a multi-model download has got.
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -115,29 +115,17 @@ pub enum Size {
     Unknown,
 }
 
-/// What the selected models add up to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct SelectionTotal {
-    pub count: usize,
-    /// Sum of the sizes that are known.
-    pub bytes: u64,
-    /// How many have no size (yet).
-    pub unknown: usize,
-}
-
-pub fn selection_total<'a>(
-    selected: impl IntoIterator<Item = &'a String>,
+/// What the models `ids` add up to; `None` while the size of one isn't known.
+pub fn total_size<'a>(
+    ids: impl IntoIterator<Item = &'a String>,
     sizes: &HashMap<String, Size>,
-) -> SelectionTotal {
-    let mut total = SelectionTotal::default();
-    for id in selected {
-        total.count += 1;
-        match sizes.get(id) {
-            Some(Size::Known(bytes)) => total.bytes += bytes,
-            _ => total.unknown += 1,
-        }
-    }
-    total
+) -> Option<u64> {
+    ids.into_iter()
+        .map(|id| match sizes.get(id) {
+            Some(Size::Known(bytes)) => Some(*bytes),
+            _ => None,
+        })
+        .sum()
 }
 
 /// Bytes received during a download of several models, each of one or more files. The
@@ -177,6 +165,11 @@ impl ByteTally {
         self.previous_models + self.previous_files + self.file_done
     }
 
+    /// Only the models finished or given up on.
+    pub fn finished(&self) -> u64 {
+        self.previous_models
+    }
+
     /// The current file's progress, for its own bar.
     pub fn file(&self) -> (u64, u64) {
         (self.file_done, self.file_total)
@@ -213,7 +206,7 @@ mod tests {
 
     use super::{
         ByteTally, Filter, Size, StepFilter, list_order, matches_query, overall_fraction,
-        selection_total,
+        total_size,
     };
     use std::collections::HashMap;
     use vopre_protocol::{SepStep, SeparatorInfo};
@@ -309,19 +302,19 @@ mod tests {
     }
 
     #[test]
-    fn selection_totals_count_unknown_sizes() {
+    fn a_total_needs_every_size() {
         let sizes = HashMap::from([
             ("a".to_string(), Size::Known(100)),
             ("b".to_string(), Size::Known(50)),
             ("c".to_string(), Size::Pending),
             ("d".to_string(), Size::Unknown),
         ]);
-        let selected = ["a", "b", "c", "d", "e"].map(String::from);
-        let t = selection_total(&selected, &sizes);
-        assert_eq!((t.count, t.bytes, t.unknown), (5, 150, 3));
-        let t = selection_total(&selected[..2], &sizes);
-        assert_eq!((t.count, t.bytes, t.unknown), (2, 150, 0));
-        assert_eq!(selection_total(&[], &sizes).count, 0);
+        let ids = ["a", "b", "c", "d", "e"].map(String::from);
+        assert_eq!(total_size(&ids[..2], &sizes), Some(150));
+        for unknown in 2..5 {
+            assert_eq!(total_size([&ids[0], &ids[unknown]], &sizes), None);
+        }
+        assert_eq!(total_size(&[], &sizes), Some(0));
     }
 
     #[test]

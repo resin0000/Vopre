@@ -16,123 +16,231 @@ fn section(title: &'static str, content: View) -> View {
 }
 
 fn line() -> View {
-    row().flex_wrap().gap_3()
+    row().flex_wrap().gap(rem(0.75))
 }
 
 pub fn gallery() -> AnyElement {
-    page(
-        64.0,
-        col()
-            .gap_4()
-            .child(buttons())
-            .child(choices())
-            .child(inputs())
-            .child(feedback())
-            .child(overlays())
-            .child(lists())
-            .child(icons()),
-    )
-    .into_element()
+    let all = col()
+        .gap(rem(1.5))
+        .w_full()
+        .max_w(rem(64.0))
+        .child(buttons())
+        .child(choices())
+        .child(options())
+        .child(inputs())
+        .child(feedback())
+        .child(overlays())
+        .child(layers())
+        .child(lists())
+        .child(icons());
+    scroll()
+        .flex_1()
+        .min_h_0()
+        .child(view().w_full().items_center().p(rem(1.5)).child(all))
+        .into_element()
+}
+
+/// Every look, in one state.
+fn looks(set: fn(Button) -> Button) -> View {
+    line()
+        .child(set(button("Primary").primary()))
+        .child(set(button("Standard")))
+        .child(set(button("With icon…").icon(Icon::FolderOpen)))
+        .child(set(button("Quiet").ghost()))
+        .child(set(button("Delete").danger().icon(Icon::Trash)))
+        .child(set(button("Update").info().icon(Icon::ArrowDown)))
+        .child(set(icon_button(|| Icon::Trash, "Delete").standard()))
+        .child(set(icon_button(|| Icon::RefreshCw, "Refresh")))
 }
 
 fn buttons() -> View {
     let busy = signal(false);
-    let selected = signal(true);
     section(
         "Buttons",
         col()
+            .gap(rem(0.75))
+            .child(muted("Normal"))
+            .child(looks(|button| button))
+            .child(muted("Disabled"))
+            .child(looks(|button| {
+                button.disabled(true).tooltip("Why it is off")
+            }))
+            .child(muted("Loading"))
+            .child(looks(|button| button.loading(true)))
+            .child(muted(
+                "Sizes: big (the bottom bar's), normal, small, extra small",
+            ))
             .child(
                 line()
-                    .child(button("Primary").primary())
-                    .child(button("Outline").icon(Icon::FolderOpen))
-                    .child(button("Ghost").ghost())
-                    .child(button("Danger").danger().icon(Icon::Trash))
-                    .child(button("Danger outline").danger_outline())
-                    .child(button("Info").info())
-                    .child(icon_button(|| Icon::RefreshCw, "Refresh")),
+                    .child(button("Separate").primary().big().icon(Icon::PlayFill))
+                    .child(button("Cancel").big())
+                    .child(button("Normal"))
+                    .child(button("Small").small())
+                    .child(button("Extra small").xsmall().icon(Icon::Search)),
             )
             .child(
                 line()
-                    .child(button("Small").small())
-                    .child(button("Extra small").xsmall().icon(Icon::Search))
-                    .child(button("Disabled").disabled(true).tooltip("Why it is off"))
                     .child(
                         button("Load")
                             .primary()
                             .loading(busy)
                             .on_press(move || busy.set(true)),
                     )
-                    .child(button("Stop").on_press(move || busy.set(false)))
-                    .child(
-                        button("Selected")
-                            .ghost()
-                            .selected(selected)
-                            .on_press(move || selected.update(|s| *s = !*s)),
-                    ),
+                    .child(button("Stop").on_press(move || busy.set(false))),
             ),
     )
 }
 
 fn choices() -> View {
     let tier = signal(1);
-    let ticked = signal(true);
     let on = signal(true);
     let volume = signal(40.0);
+    let tiers = || {
+        [
+            Choice::new(0, || t!("job.tier.fast")).tooltip(|| t!("job.tier.fast_hint")),
+            Choice::new(1, || t!("job.tier.balanced")),
+            Choice::new(2, || t!("job.tier.quality")),
+        ]
+    };
+    let language = |off: bool| {
+        view_of_width(10.0).child(select(
+            || t!("app.language"),
+            || Some(i18n::language()),
+            || {
+                Language::ALL
+                    .into_iter()
+                    .map(|one| (one, language_name(one).to_owned()))
+                    .collect()
+            },
+            off,
+            i18n::apply,
+        ))
+    };
     section(
         "Choices",
         col()
-            .gap_3()
-            .child(segments(
-                "Tier",
-                tier,
-                [
-                    Choice::new(0, || t!("job.tier.fast")).tooltip(|| t!("job.tier.fast_hint")),
-                    Choice::new(1, || t!("job.tier.balanced")),
-                    Choice::new(2, || t!("job.tier.quality")).disabled(move || !on.get()),
-                ],
-                false,
-                move |picked| tier.set(picked),
-            ))
+            .gap(rem(0.75))
+            .child(muted("Segments: normal, off, as wide as the card"))
             .child(
                 line()
-                    .child(checkbox(ticked, "Checkbox", false, move |v| ticked.set(v)))
-                    .child(checkbox(ticked, "Off", true, |_| {}))
+                    .child(segments("Tier", tier, tiers(), false, move |v| tier.set(v)))
+                    .child(segments("Off", tier, tiers(), true, |_| {})),
+            )
+            .child(segments("Wide", tier, tiers(), false, move |v| tier.set(v)))
+            .child(
+                line()
                     .child(switch(on, "Switch", false, move |v| on.set(v)))
-                    .child(view_of_width(10.0).child(select(
-                        || t!("app.language"),
-                        || Some(i18n::language()),
-                        || {
-                            Language::ALL
-                                .into_iter()
-                                .map(|one| (one, language_name(one).to_owned()))
-                                .collect()
-                        },
+                    .child(switch(
+                        move || !on.get(),
+                        "Other",
                         false,
-                        i18n::apply,
-                    ))),
+                        move |v| on.set(!v),
+                    ))
+                    .child(switch(true, "Off", true, |_| {}))
+                    .child(switch(false, "Off", true, |_| {})),
+            )
+            .child(
+                line()
+                    .child(language(false))
+                    .child(language(true))
+                    .child(more_menu("More", || {
+                        vec![
+                            vec![
+                                MenuEntry::new("Rename…", || {}),
+                                MenuEntry::new("Off", || {}).disabled(true),
+                            ],
+                            vec![MenuEntry::new("Delete", || {}).danger()],
+                        ]
+                    })),
             )
             .child(
                 row()
+                    .gap(rem(1.0))
                     .child(slider(
                         "Volume",
                         volume,
                         (0.0, 100.0, 5.0),
-                        move || !on.get(),
+                        false,
                         move |v| volume.set(v),
                     ))
-                    .child(muted(move || format!("{:.0}%", volume.get())).w(rem(3.0))),
+                    .child(value_text(move || format!("{:.0}%", volume.get())).w(rem(3.0)))
+                    .child(slider("Off", volume, (0.0, 100.0, 5.0), true, |_| {})),
+            ),
+    )
+}
+
+fn options() -> View {
+    let midi = signal(true);
+    let lead = signal(true);
+    let tier = signal(1);
+    group(
+        "Options in a grouped card",
+        [
+            option_row(
+                "Quality",
+                Some("What the option does, in one line.".into_reactive()),
+                segments(
+                    "Quality",
+                    tier,
+                    [Choice::new(0, "Efficient"), Choice::new(1, "Balanced")],
+                    false,
+                    move |v| tier.set(v),
+                ),
+            ),
+            option_row(
+                "Vocals to MIDI",
+                None,
+                switch(midi, "", false, move |v| midi.set(v))
+                    .accessibility_label(|| Some("Vocals to MIDI".into())),
+            ),
+            sub_row(
+                "Lead vocal",
+                Some("Belongs to the one above.".into_reactive()),
+                switch(lead, "", move || !midi.get(), move |v| lead.set(v))
+                    .accessibility_label(|| Some("Lead vocal".into())),
+            ),
+            option_row("Save to", None, button("Change…")),
+        ],
+    )
+}
+
+/// The colors and corners of what has no control yet: the window's layers and the bottom bar.
+fn layers() -> View {
+    let layer = |name: &'static str, color: fn() -> AdaptiveColor| {
+        view()
+            .p(rem(1.0))
+            .rounded(card_radius())
+            .border_1()
+            .border_color(card_line)
+            .bg(color)
+            .child(label(name))
+    };
+    section(
+        "Layers",
+        col()
+            .gap(rem(1.0))
+            .child(
+                line()
+                    .child(layer("Content", content_layer))
+                    .child(layer("Sidebar", sidebar_layer))
+                    .child(layer("Card", card_fill)),
             )
-            .child(radio_group(
-                "Radio",
-                tier,
-                [
-                    Choice::new(0, "One"),
-                    Choice::new(1, "Two, with a longer text beside it"),
-                    Choice::new(2, "Three"),
-                ],
-                false,
-                move |picked| tier.set(picked),
-            )),
+            .child(
+                floating(row())
+                    .rounded(bar_radius())
+                    .bg(raised_color)
+                    .min_h(rem(4.25))
+                    .pl(rem(1.0))
+                    .pr(rem(0.75))
+                    .child(
+                        col()
+                            .gap(rem(0.125))
+                            .flex_1()
+                            .child(card_title("The bottom bar"))
+                            .child(secondary("Its color, corners, shadow and button")),
+                    )
+                    .child(button("Separate").primary().big().icon(Icon::PlayFill)),
+            ),
     )
 }
 
@@ -148,11 +256,7 @@ fn inputs() -> View {
                 text_input("Name", name, move |text| name.set(text.to_owned()))
                     .placeholder("https://www.youtube.com/watch?v=…"),
             )
-            .child(search_input(
-                || t!("models.search"),
-                name,
-                move |text| name.set(text.to_owned()),
-            ))
+            .child(text_input("Off", "Disabled".to_owned(), |_| {}).disabled(true))
             .child(text_area("Lyrics", 4.0, lyrics, move |text| {
                 lyrics.set(text.to_owned());
             }))
@@ -165,6 +269,7 @@ fn inputs() -> View {
                         false,
                         move |v| bpm.set(v),
                     ))
+                    .child(number_input("Off", bpm, (0.0, 400.0, 1.0), true, |_| {}))
                     .child(muted(move || format!("{:?}", bpm.get())))
                     .child(code(move || name.get())),
             ),
@@ -177,11 +282,12 @@ fn feedback() -> View {
         "Feedback",
         col()
             .gap_3()
+            .child(alert(Tone::Neutral, "A remark."))
             .child(alert(Tone::Info, "Something to know."))
             .child(alert(Tone::Success, "It worked."))
             .child(
                 alert(Tone::Warning, || t!("app.engine_stopped"))
-                    .child(button(|| t!("app.restart_engine")).primary().small()),
+                    .child(button(|| t!("app.restart_engine"))),
             )
             .child(alert(Tone::Danger, "It didn't work."))
             .child(
@@ -191,8 +297,12 @@ fn feedback() -> View {
                     .child(tag(Tone::Success, "Success"))
                     .child(tag(Tone::Warning, "Warning"))
                     .child(tag(Tone::Danger, "Danger"))
-                    .child(kbd("mod+enter"))
-                    .child(kbd("space"))
+                    .child(key_hint(
+                        Icon::MouseRight,
+                        "Right-click",
+                        "Paste",
+                        "Right-click to paste",
+                    ))
                     .child(spinner(1.0))
                     .child(skeleton(8.0)),
             )
@@ -210,7 +320,7 @@ fn overlays() -> View {
     let scope = Owner::current();
     let open = signal(false);
     section(
-        "Dialogs, messages, hints",
+        "Dialogs, messages, tooltips",
         line()
             .child(button("Dialog").on_press(move || open.set(true)))
             .child(button("Confirm").on_press(move || {
@@ -222,6 +332,19 @@ fn overlays() -> View {
                         action: "Delete".into(),
                         keep: None,
                         danger: true,
+                    },
+                    || toast(ToastKind::Success, "Confirmed"),
+                );
+            }))
+            .child(button("Question").on_press(move || {
+                confirm(
+                    scope,
+                    Confirm {
+                        title: "Do this again?".into(),
+                        body: "It takes a few minutes.".into(),
+                        action: "Do it".into(),
+                        keep: None,
+                        danger: false,
                     },
                     || toast(ToastKind::Success, "Confirmed"),
                 );
@@ -240,7 +363,6 @@ fn overlays() -> View {
                     }
                 });
             }))
-            .child(with_hint(label("With a hint"), "The hint."))
             .child(
                 view()
                     .tooltip(tooltip("A tooltip. Long texts wrap: this one says why a button is off and what to do about it.").default_open(true))
@@ -268,7 +390,6 @@ fn overlays() -> View {
 }
 
 fn lists() -> View {
-    let open = signal(true);
     section(
         "Lists",
         col()
@@ -286,12 +407,8 @@ fn lists() -> View {
                     },
                 ]
             }))
+            .child(label("A virtual list of 10 000"))
             .child(
-                row()
-                    .child(label("A virtual list of 10 000").flex_1())
-                    .child(disclosure_button(open, "Show the list")),
-            )
-            .child(collapsible(open, || {
                 view()
                     .h(rem(10.0))
                     .child(virtual_list(10_000_usize, 2.0, |at| {
@@ -305,8 +422,8 @@ fn lists() -> View {
                                     ModelState::Download { bytes: 0 }
                                 }
                             }))
-                    }))
-            })),
+                    })),
+            ),
     )
 }
 

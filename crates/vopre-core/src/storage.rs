@@ -36,8 +36,14 @@ pub fn clear_cache(data: &DataDir) -> u64 {
 }
 
 /// Trim the song cache to `limit_mb` (0: no limit), and empty `tmp` when `clear_tmp` is set (only
-/// safe while no job runs). Returns how many songs were deleted and the cache bytes left.
-pub fn auto_clean(data: &DataDir, limit_mb: u32, clear_tmp: bool) -> (usize, u64) {
+/// safe while no job runs). `keep` is the name of the song that is open; its cache stays. Returns
+/// how many songs were deleted and the cache bytes left.
+pub fn auto_clean(
+    data: &DataDir,
+    limit_mb: u32,
+    clear_tmp: bool,
+    keep: Option<&str>,
+) -> (usize, u64) {
     let dirs = cache_dirs(data);
     if clear_tmp {
         clear_dir(&dirs.tmp);
@@ -45,7 +51,8 @@ pub fn auto_clean(data: &DataDir, limit_mb: u32, clear_tmp: bool) -> (usize, u64
     let removed = if limit_mb == 0 {
         0
     } else {
-        cache_prune::prune_song_cache(&dirs.song_cache, cache_prune::limit_bytes(limit_mb))
+        let limit = cache_prune::limit_bytes(limit_mb);
+        cache_prune::prune_song_cache(&dirs.song_cache, limit, keep)
     };
     (removed, measure_cache_bytes(&dirs))
 }
@@ -134,8 +141,8 @@ mod tests {
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::write(dir.join("file.bin"), vec![0u8; bytes]).unwrap();
         }
-        assert_eq!(auto_clean(&data, 0, false), (0, 25));
-        assert_eq!(auto_clean(&data, 200, true), (0, 20));
+        assert_eq!(auto_clean(&data, 0, false, None), (0, 25));
+        assert_eq!(auto_clean(&data, 200, true, None), (0, 20));
         assert_eq!(cache_bytes(&data), 20);
         assert_eq!(clear_cache(&data), 0);
         let _ = std::fs::remove_dir_all(&root);

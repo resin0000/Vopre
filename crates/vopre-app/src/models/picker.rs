@@ -5,7 +5,8 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
-use nsh_base::theme;
+use nsh_core::element::{KeyOptions, on_key_with};
+use nsh_core::keymap::{OverFocused, When};
 use nsh_core::prelude::*;
 use vopre_core::engine::{Engine, download_bytes};
 use vopre_core::model_query;
@@ -17,8 +18,9 @@ use crate::services::work;
 use crate::shared::{ModelState, model_notes, model_status, step_label};
 use crate::t;
 use crate::ui::{
-    Icon, MONO, Tone, button, dialog_actions, icon, label, muted, rem, row, secondary, tag,
-    tooltip, view_of_width,
+    Choice, Icon, MONO, Tone, accent, button, card_line, card_radius, control_radius,
+    dialog_actions, divider_color, focus_ring, icon, label, muted, rem, row, secondary,
+    secondary_color, segments, subtle_color, tag, text_color, tooltip, view_of_width,
 };
 
 /// How wide the job screen makes the dialog, in rems.
@@ -27,7 +29,7 @@ pub const WIDTH: f32 = 56.0;
 /// Column widths (rem). The model takes the rest.
 const COL_ARCH: f32 = 4.5;
 const COL_SDR: f32 = 3.5;
-const COL_STATUS: f32 = 7.5;
+const COL_STATUS: f32 = 8.5;
 
 pub struct PickerProps {
     pub engine: Arc<Engine>,
@@ -275,6 +277,13 @@ impl ModelPicker {
 
     /// Everything below the title, with the buttons.
     pub fn view(self) -> AnyElement {
+        // The search box takes it for Return. It starts a job on the pages and means nothing here.
+        let anywhere = KeyOptions {
+            when: When::Always,
+            over_focused: OverFocused::Always,
+            ..KeyOptions::default()
+        };
+        on_key_with("ctrl+enter", anywhere, |_| {});
         let engine = self.engine.get();
         let all = engine.catalog.separators_for(self.step);
         let total = all.len();
@@ -282,7 +291,7 @@ impl ModelPicker {
         view()
             .min_h_0()
             .flex_shrink_1()
-            .gap_3()
+            .gap(rem(0.75))
             .child(muted(move || {
                 t!("picker.summary", total = total, installed = installed)
             }))
@@ -292,8 +301,8 @@ impl ModelPicker {
                     .min_h_0()
                     .flex_shrink_1()
                     .border_1()
-                    .border_color(|| theme().border)
-                    .rounded(|| theme().radius)
+                    .border_color(card_line)
+                    .rounded(card_radius())
                     .overflow_hidden()
                     .child(self.heads())
                     .child(self.list()),
@@ -329,23 +338,24 @@ impl ModelPicker {
                 .flex_1()
                 .min_w_0(),
             )
-            .child(row().gap_1().children(Show::ALL.map(|show| {
-                button(move || show.text())
-                    .xsmall()
-                    .selected(move || self.show.get() == show)
-                    .on_press(move || self.show.set(show))
-            })))
+            .child(segments(
+                || t!("create.models.filter"),
+                move || self.show.get(),
+                Show::ALL.map(|show| Choice::new(show, move || show.text())),
+                false,
+                move |show| self.show.set(show),
+            ))
     }
 
     fn heads(self) -> View {
         row()
             .flex_none()
-            .gap_3()
-            .px_3()
-            .py_1()
-            .bg(|| theme().muted)
+            .gap(rem(0.75))
+            .px(rem(1.0))
+            .py(rem(0.375))
+            .bg(subtle_color)
             .border_b_1()
-            .border_color(|| theme().border)
+            .border_color(divider_color)
             .child(
                 row()
                     .flex_1()
@@ -374,19 +384,19 @@ impl ModelPicker {
         });
         let ink = move || {
             if descending.get().is_some() {
-                theme().foreground
+                text_color()
             } else {
-                theme().muted_foreground
+                secondary_color()
             }
         };
         row()
             .role(AccessibilityRole::Button)
             .label(text)
-            .gap_1()
+            .gap(rem(0.25))
             .cursor_pointer()
-            .rounded(px(4.0))
+            .rounded(control_radius())
             .hover(|s| s.opacity(0.75))
-            .focus_visible(|s| s.outline(px(2.0)).outline_color(|| theme().ring))
+            .focus_visible(focus_ring)
             .on_press(move || self.toggle_sort(by))
             .child(muted(text).number_of_lines(1_u32).text_color(ink))
             .child(dynamic(move || {
@@ -412,13 +422,13 @@ impl ModelPicker {
                 })
             },
         )
-        .estimated_item_size(px(56.0))
+        .estimated_item_size(rem(3.5))
         .h(rem(25.0))
         .flex_shrink_1()
         .empty(
             view()
-                .p_4()
-                .child(label(|| t!("picker.empty")).text_color(|| theme().muted_foreground)),
+                .p(rem(1.0))
+                .child(label(|| t!("picker.empty")).text_color(secondary_color)),
         )
     }
 
@@ -459,42 +469,41 @@ impl ModelPicker {
             })
             .cursor_pointer()
             .items_start()
-            .gap_3()
-            .px_3()
-            .py_2()
+            .gap(rem(0.75))
+            .px(rem(1.0))
+            .py(rem(0.5))
             .border_b_1()
-            .border_color(|| theme().border)
+            .border_color(divider_color)
             .bg(move || {
-                theme()
-                    .accent
-                    .opacity(if selected.get() { 1.0 } else { 0.0 })
+                if selected.get() {
+                    subtle_color()
+                } else {
+                    AdaptiveColor::TRANSPARENT
+                }
             })
-            .hover(|s| s.bg(|| theme().accent.opacity(0.6)))
-            .focus_visible(|s| {
-                s.outline(px(2.0))
-                    .outline_color(|| theme().ring)
-                    .outline_offset(px(-2.0))
-            })
+            .hover(|s| s.bg(subtle_color))
+            // Inside: the frame of the list cuts off what is around a row.
+            .focus_visible(|s| focus_ring(s).outline_offset(px(-2.0)))
             .child(when(selected, || {
                 view()
                     .absolute()
                     .left_0()
                     .top_0()
                     .bottom_0()
-                    .w(px(2.0))
-                    .bg(|| theme().primary)
+                    .w(px(3.0))
+                    .bg(accent)
             }))
             .child(
                 view()
                     .flex_1()
                     .min_w_0()
-                    .gap(px(2.0))
+                    .gap(rem(0.125))
                     .child(
                         // Long names wrap, and the "in use" tag moves under them.
                         row()
                             .flex_wrap()
-                            .gap_x_2()
-                            .gap_y(px(2.0))
+                            .gap_x(rem(0.5))
+                            .gap_y(rem(0.125))
                             .child(
                                 label(name)
                                     .flex_shrink_1()
@@ -524,7 +533,7 @@ impl ModelPicker {
                         })
                     })
                     .font_family(MONO)
-                    .text_color(|| theme().foreground),
+                    .text_color(text_color),
                 ),
             )
             .child(view_of_width(COL_STATUS).child(model_status(move || {

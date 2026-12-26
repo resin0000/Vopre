@@ -1,4 +1,4 @@
-//! Language, theme, the sound at the end of a job, and the UI scale.
+//! Language, theme, the UI scale, and the sound at the end of a job.
 
 use nsh_core::prelude::*;
 use vopre_core::settings::{
@@ -6,87 +6,74 @@ use vopre_core::settings::{
 };
 use vopre_protocol::Language;
 
-use super::parts::{name_with_hint, setting};
 use super::{SettingsEvent, SettingsScreen};
 use crate::i18n;
 use crate::shared::language_name;
 use crate::t;
 use crate::ui::{
-    Icon, MONO, button, card, card_title, divider, field_box, icon, icon_button, label, rem, row,
-    select, switch, view_of_width,
+    Choice, Face, Icon, button, control_radius, face, group, icon_button, label, option_row, rem,
+    row, segments, select, switch, view_of_width,
 };
 
 impl SettingsScreen {
-    pub(super) fn appearance_card(self) -> View {
-        card()
-            .child(card_title(|| t!("settings_tab.appearance.title")))
-            .child(setting(
-                name_with_hint(
-                    || t!("app.language"),
-                    || t!("settings_tab.appearance.lang_hint"),
-                ),
-                self.language_select(),
-            ))
-            .child(divider())
-            .child(setting(
-                name_with_hint(
+    pub(super) fn appearance(self) -> View {
+        group(
+            || t!("settings_tab.appearance.title"),
+            [
+                option_row(|| t!("app.language"), None, self.language_select()),
+                option_row(
                     || t!("settings_tab.appearance.theme"),
-                    || t!("settings_tab.appearance.theme_hint"),
+                    None,
+                    self.theme_choice(),
                 ),
-                self.theme_button(),
-            ))
-            .child(divider())
-            .child(setting(
-                name_with_hint(
-                    || t!("job.sound"),
-                    || t!("settings_tab.appearance.sound_hint"),
-                ),
-                self.sound_switch(),
-            ))
-            .child(divider())
-            .child(setting(
-                name_with_hint(
+                option_row(
                     || t!("settings_tab.appearance.scale"),
-                    || t!("settings_tab.appearance.scale_hint"),
+                    None,
+                    self.scale_stepper(),
                 ),
-                self.scale_stepper(),
-            ))
+                option_row(
+                    || t!("settings_tab.appearance.sound"),
+                    None,
+                    self.sound_switch(),
+                ),
+            ],
+        )
     }
 
     fn language_select(self) -> View {
-        row()
-            .flex_none()
-            .child(icon(Icon::Globe, 0.875))
-            .child(view_of_width(10.5).child(select(
-                || t!("app.language"),
-                || Some(i18n::language()),
-                || {
-                    Language::ALL
-                        .into_iter()
-                        .map(|one| (one, language_name(one).to_owned()))
-                        .collect()
-                },
-                false,
-                move |language| self.emit(SettingsEvent::SetLanguage(language)),
-            )))
+        view_of_width(10.5).child(select(
+            || t!("app.language"),
+            || Some(i18n::language()),
+            || {
+                Language::ALL
+                    .into_iter()
+                    .map(|one| (one, language_name(one).to_owned()))
+                    .collect()
+            },
+            false,
+            move |language| self.emit(SettingsEvent::SetLanguage(language)),
+        ))
     }
 
-    fn theme_button(self) -> impl IntoElement {
-        let dark = computed(move || self.settings.with(|s| s.theme == ThemeChoice::Dark));
-        // Made anew for the other icon: a text button takes a fixed one.
-        dynamic(move || {
-            let dark = dark.get();
-            button(move || {
-                if dark {
-                    t!("app.light_mode")
-                } else {
-                    t!("app.dark_mode")
-                }
-            })
-            .small()
-            .icon(if dark { Icon::Sun } else { Icon::Moon })
-            .on_press(move || self.emit(SettingsEvent::ToggleTheme))
-        })
+    fn theme_choice(self) -> View {
+        segments(
+            || t!("settings_tab.appearance.theme"),
+            move || {
+                self.settings
+                    .with(|s| (!s.follow_system).then_some(s.theme))
+            },
+            [
+                Choice::new(None, || t!("settings_tab.appearance.theme_system")),
+                Choice::new(Some(ThemeChoice::Light), || {
+                    t!("settings_tab.appearance.theme_light")
+                }),
+                Choice::new(Some(ThemeChoice::Dark), || {
+                    t!("settings_tab.appearance.theme_dark")
+                }),
+            ],
+            false,
+            move |theme| self.emit(SettingsEvent::SetTheme(theme)),
+        )
     }
 
     /// The row names it already, so it has a name for screen readers but no text of its own.
@@ -97,61 +84,49 @@ impl SettingsScreen {
             false,
             move |on| self.emit(SettingsEvent::SetSound(on)),
         )
-        .accessibility_label(move || Some(t!("job.sound").into()))
-        .gap(px(0.0))
-        .flex_none()
+        .accessibility_label(move || Some(t!("settings_tab.appearance.sound").into()))
     }
 
     fn scale_stepper(self) -> View {
         let pct = computed(move || self.ui_scale_pct());
+        let stepper = row()
+            .h(rem(2.0))
+            .px(rem(0.125))
+            .gap(rem(0.125))
+            .rounded(control_radius())
+            .child(
+                icon_button(
+                    || Icon::Minus,
+                    || t!("settings_tab.appearance.scale_decrease"),
+                )
+                .small()
+                .disabled(move || pct.get() <= MIN_UI_SCALE_PCT)
+                .on_press(move || self.set_ui_scale(pct.get_untracked() - UI_SCALE_STEP_PCT)),
+            )
+            .child(
+                view_of_width(3.0)
+                    .items_center()
+                    .child(label(move || format!("{}%", pct.get())).tabular_nums()),
+            )
+            .child(
+                icon_button(
+                    || Icon::Plus,
+                    || t!("settings_tab.appearance.scale_increase"),
+                )
+                .small()
+                .disabled(move || pct.get() >= MAX_UI_SCALE_PCT)
+                .on_press(move || self.set_ui_scale(pct.get_untracked() + UI_SCALE_STEP_PCT)),
+            );
         row()
-            .flex_none()
-            .gap(px(6.0))
             .child(when(
                 move || pct.get() != DEFAULT_UI_SCALE_PCT,
                 move || {
                     button(|| t!("settings_tab.appearance.scale_reset"))
-                        .xsmall()
                         .ghost()
                         .on_press(move || self.set_ui_scale(DEFAULT_UI_SCALE_PCT))
                 },
             ))
-            .child(
-                field_box()
-                    .flex_row()
-                    .items_center()
-                    .px(px(0.0))
-                    .py(px(0.0))
-                    .child(
-                        icon_button(
-                            || Icon::ChevronLeft,
-                            || t!("settings_tab.appearance.scale_decrease"),
-                        )
-                        .small()
-                        .disabled(move || pct.get() <= MIN_UI_SCALE_PCT)
-                        .on_press(move || {
-                            self.set_ui_scale(pct.get_untracked() - UI_SCALE_STEP_PCT);
-                        }),
-                    )
-                    .child(
-                        view().w(rem(4.0)).items_center().child(
-                            label(move || format!("{}%", pct.get()))
-                                .font_weight(FontWeight::MEDIUM)
-                                .font_family(MONO),
-                        ),
-                    )
-                    .child(
-                        icon_button(
-                            || Icon::ChevronRight,
-                            || t!("settings_tab.appearance.scale_increase"),
-                        )
-                        .small()
-                        .disabled(move || pct.get() >= MAX_UI_SCALE_PCT)
-                        .on_press(move || {
-                            self.set_ui_scale(pct.get_untracked() + UI_SCALE_STEP_PCT);
-                        }),
-                    ),
-            )
+            .child(face(stepper, || Face::Neutral, || false))
     }
 
     fn ui_scale_pct(self) -> u32 {

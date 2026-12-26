@@ -1,14 +1,13 @@
-//! Controls that only the library and the picker need so far.
+//! The search box of the Models and Songs pages and of the picker.
 
-use nsh_base::{radio, radio_group, theme};
-use nsh_core::geometry::Axis;
+use nsh_base::theme;
 use nsh_core::prelude::*;
 
 use crate::t;
-use crate::ui::{Icon, icon, icon_button, label, rem, row, text_input};
+use crate::ui::{Icon, icon, icon_button, rem, row, text_input};
 
 /// A search box that takes the focus when it is made, with a button to empty it.
-pub(super) fn search_box(
+pub fn search_box(
     name: impl IntoReactive<SharedString>,
     placeholder: impl Fn() -> String + 'static,
     value: impl Fn() -> String + 'static,
@@ -49,61 +48,5 @@ pub(super) fn search_box(
                         field.focus();
                     }),
             )
-        }))
-}
-
-/// `ui::radio_group` in a row that wraps.
-pub(super) fn radio_row<T: Copy + PartialEq + 'static>(
-    name: impl Fn() -> String + 'static,
-    value: impl Fn() -> T + 'static,
-    choices: impl IntoIterator<Item = (T, fn() -> String)>,
-    on_change: impl Fn(T) + 'static,
-) -> impl IntoElement {
-    let current = computed(move || Some(value()));
-    let on_change = std::rc::Rc::new(on_change);
-    radio_group()
-        .axis(Axis::Horizontal)
-        .accessibility_label(move || Some(name().into()))
-        .flex_row()
-        .flex_wrap()
-        .max_w_full()
-        .gap_x_4()
-        .gap_y_2()
-        .children(choices.into_iter().map(|(value, title)| {
-            let on = computed(move || current.get() == Some(value));
-            let on_change = on_change.clone();
-            radio()
-                .checked(on)
-                .accessibility_label(move || Some(title().into()))
-                .on_change(move |_: &bool| on_change(value))
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .rounded(px(4.0))
-                .focus_visible(|s| {
-                    s.outline(px(2.0))
-                        .outline_color(|| theme().ring)
-                        .outline_offset(px(1.0))
-                })
-                .child(
-                    view()
-                        .size(px(16.0))
-                        .flex_none()
-                        .items_center()
-                        .justify_center()
-                        .rounded_full()
-                        .border_1()
-                        .border_color(move || {
-                            if on.get() {
-                                theme().primary
-                            } else {
-                                theme().input
-                            }
-                        })
-                        .child(when(on, || {
-                            view().size(px(8.0)).rounded_full().bg(|| theme().primary)
-                        })),
-                )
-                .child(label(title))
         }))
 }

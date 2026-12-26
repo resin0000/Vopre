@@ -98,3 +98,16 @@ def test_js_runtimes_fall_back_to_the_system(monkeypatch):
         "deno": {"path": "/usr/bin/deno"},
         "node": {"path": "/usr/bin/node"},
     }
+
+
+@pytest.mark.parametrize("title", ["", " ", ".", ".."])
+def test_a_title_that_cannot_name_a_folder(title):
+    assert audio_sep.sanitize_filename(title) == "Untitled_Song"
+
+
+@pytest.mark.parametrize(
+    ("title", "on_windows"),
+    [("Mr. Wait . ..", "Mr. Wait"), ("...", "Untitled_Song"), (". .", "Untitled_Song"), (".hidden", ".hidden")],
+)
+def test_trailing_dots_are_dropped_only_on_windows(title, on_windows):
+    assert audio_sep.sanitize_filename(title) == (on_windows if os.name == "nt" else title)

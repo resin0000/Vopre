@@ -1,33 +1,8 @@
-//! Long lists and parts that open and close.
+//! Long lists.
 
 use nsh_core::prelude::*;
 
-use super::{Button, Icon, icon_button, rem};
-
-/// The chevron that opens and closes a part of a card. `name` says what it opens.
-pub fn disclosure_button(open: Signal<bool>, name: impl IntoReactive<SharedString>) -> Button {
-    icon_button(
-        move || {
-            if open.get() {
-                Icon::ChevronUp
-            } else {
-                Icon::ChevronDown
-            }
-        },
-        name,
-    )
-    .xsmall()
-    .on_press(move || open.update(|open| *open = !*open))
-}
-
-/// A part that shows while `open`. Its content is made anew each time, so what it edits lives in
-/// the screen's signals, not in the part.
-pub fn collapsible<E: IntoElements>(
-    open: impl IntoReactive<bool>,
-    content: impl Fn() -> E + 'static,
-) -> AnyElement {
-    when(open, content).into_element()
-}
+use super::rem;
 
 /// A scrolling list of rows of one height (rems) of which only the visible ones exist: for the
 /// model library, not for a handful of rows. `row(at)` runs once per visible cell and the cell

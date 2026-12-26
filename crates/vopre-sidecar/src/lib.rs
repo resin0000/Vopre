@@ -79,6 +79,14 @@ pub enum Error {
 }
 
 impl Error {
+    /// What went wrong as a user should read it. `Display` adds the error code, for the log.
+    pub fn user_text(&self) -> String {
+        match self {
+            Self::Rpc { message, .. } => message.clone(),
+            err => err.to_string(),
+        }
+    }
+
     /// The Python traceback, when the sidecar sent one.
     pub fn traceback(&self) -> Option<&str> {
         match self {

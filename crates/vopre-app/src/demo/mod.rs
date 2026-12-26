@@ -11,6 +11,7 @@
 
 mod gallery;
 mod sidecar;
+mod songs;
 
 use std::path::Path;
 

@@ -6,6 +6,7 @@ import os
 from .beat_grid import bpm_hint, fmt_bpm
 from .config import DEFAULT_EXPORT_FORMATS, MODEL_DIR
 from .dawproject_export import generate_dawproject
+from .file_locks import retry_locked, wait_unlocked
 from .i18n import in_each_language, tr
 from .music_key import format_key_modulations
 from .musicxml_export import export_musicxml
@@ -33,7 +34,7 @@ def resolve_midi_tempo(detected_bpm, manual_bpm=0, corrected_bpm=None):
 def _export_safely(label, func, *args, **kwargs):
     """匯出失敗只印警告，不讓單一格式的問題中斷整個流程。回傳是否成功。"""
     try:
-        return func(*args, **kwargs) is not False
+        return retry_locked(func, *args, **kwargs) is not False
     except Exception as exc:
         print(f"[警告] {label} 匯出略過：{exc}")
         return False
@@ -164,6 +165,7 @@ def write_exports_and_info(
     def warnings_text():
         return ", ".join(render_warning(w) for w in overlap_warnings or [])
 
+    wait_unlocked(info_txt_path)
     with open(info_txt_path, "w", encoding="utf-8") as f:
         f.write(tr("info.title", value=song_title) + "\n")
         if bpm is not None:

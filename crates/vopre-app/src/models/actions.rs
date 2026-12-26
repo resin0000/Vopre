@@ -1,25 +1,28 @@
-//! What the library does: size lookups, filtering, downloads and deletes.
+//! What the page reads and how it is filtered and sorted.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use nsh_core::prelude::*;
 use vopre_core::closing::Work;
-use vopre_core::library::{self, DownloadEvent, DownloadOutcome, Library, SortBy};
+use vopre_core::installed::installed_models;
+use vopre_core::library::{Library, SortBy};
 use vopre_core::model_query::{Filter, StepFilter};
 use vopre_core::units;
 use vopre_env::CancelToken;
 use vopre_protocol::SepStep;
 
-use super::{Models, ModelsEvent, ModelsProps, Notice, Running};
+use super::{Models, ModelsProps, Running};
 use crate::services::work;
-use crate::shared::preset_label;
 use crate::t;
-use crate::ui::{Confirm, confirm};
 
 impl Models {
-    pub fn new(props: ModelsProps, on_event: impl Fn(ModelsEvent) + 'static) -> Self {
-        let ModelsProps { engine, activity } = props;
+    pub fn new(props: ModelsProps) -> Self {
+        let ModelsProps {
+            engine,
+            activity,
+            on_download_end,
+        } = props;
         let running = Rc::<RefCell<Running>>::default();
         cleanup({
             let running = running.clone();
@@ -30,6 +33,7 @@ impl Models {
                 }
             }
         });
+        let installed = installed_models(engine.data(), &engine.catalog);
         let this = Self {
             scope: Owner::current(),
             library: stored(Rc::new(RefCell::new(Library::new(
@@ -38,13 +42,16 @@ impl Models {
             )))),
             engine: stored(engine),
             activity,
+            on_download_end: stored(on_download_end),
             changed: signal(0),
-            notice: signal(None),
+            installed: signal(installed),
+            installed_scan: stored(None),
+            delete_failed: signal(None),
             list: element_ref(),
             scrolled: stored(px(0.0)),
+            wide: signal(true),
             size_lookup: stored(None),
             running: stored(running),
-            emit: stored(Box::new(on_event)),
         };
         let seen = stored(untracked(|| activity.models_revision()));
         effect(move || {
@@ -56,13 +63,9 @@ impl Models {
         this
     }
 
-    pub(super) fn emit(self, event: ModelsEvent) {
-        self.emit.with(|emit| emit(event));
-    }
-
     // -- showing and hiding -------------------------------------------------------------
 
-    /// The library is about to show: read what is installed, look up sizes, focus the search box.
+    /// The page is about to show: read what is installed, look up sizes, focus the search box.
     /// `step` first filters the list to the models of that step.
     pub fn show(self, step: Option<SepStep>) {
         if let Some(step) = step {
@@ -78,7 +81,7 @@ impl Models {
         // The search box takes the focus as the view is made.
     }
 
-    /// The library was closed: stop looking up sizes. A download keeps going.
+    /// Another page shows: stop looking up sizes. A download keeps going.
     pub fn hide(self) {
         if let Some(cancel) = self.running.with(|r| r.borrow_mut().sizes.take()) {
             cancel.cancel();
@@ -86,6 +89,19 @@ impl Models {
         if let Some(lookup) = self.size_lookup.replace(None) {
             lookup.cancel();
         }
+    }
+
+    /// How many models are installed, of how many, and what they take. Tracked.
+    pub fn count_text(self) -> String {
+        let total = self.engine.with(|engine| engine.catalog.models.len());
+        self.installed.with(|all| {
+            t!(
+                "models.count",
+                installed = all.len(),
+                total = total,
+                size = units::bytes(all.iter().map(|one| one.bytes).sum())
+            )
+        })
     }
 
     /// What closing the app would cut short. Tracked.
@@ -96,7 +112,7 @@ impl Models {
     // -- data ---------------------------------------------------------------------------
 
     /// Look at the library's state. Tracked.
-    pub(super) fn read<R>(self, f: impl FnOnce(&Library) -> R) -> R {
+    pub fn read<R>(self, f: impl FnOnce(&Library) -> R) -> R {
         self.changed.get();
         let library = self.library.get();
         let library = library.borrow();
@@ -111,9 +127,18 @@ impl Models {
         result
     }
 
-    fn refresh_installed(self) {
+    pub(super) fn refresh_installed(self) {
         let engine = self.engine.get();
         self.change(|library| library.refresh_installed(engine.data(), &engine.catalog));
+        let scan = work::run(
+            self.scope,
+            move || installed_models(engine.data(), &engine.catalog),
+            move |modules| self.installed.set(modules),
+        );
+        // An older scan must not arrive after a newer one.
+        if let Some(old) = self.installed_scan.replace(Some(scan)) {
+            old.cancel();
+        }
     }
 
     /// Ask the servers for the sizes not known yet, until [`Models::hide`].
@@ -152,7 +177,7 @@ impl Models {
         self.size_lookup.replace(Some(lookup));
     }
 
-    // -- filtering and selection --------------------------------------------------------
+    // -- filter and order ---------------------------------------------------------------
 
     fn apply_filter(self) {
         let engine = self.engine.get();
@@ -184,147 +209,31 @@ impl Models {
         self.change_filter(|filter| *filter = Filter::default());
     }
 
-    pub(super) fn toggle_sort(self, by: SortBy) {
-        let engine = self.engine.get();
-        self.change(|library| library.toggle_sort(by, &engine.catalog));
+    pub(super) fn sort_by(self, by: SortBy) {
+        if untracked(|| self.read(order)).0 != by {
+            let engine = self.engine.get();
+            self.scroll_to_top();
+            self.change(|library| library.toggle_sort(by, &engine.catalog));
+        }
+    }
+
+    pub(super) fn reverse_order(self) {
+        self.scroll_to_top();
+        self.change(|library| {
+            let (by, descending) = order(library);
+            library.sort = Some((by, !descending));
+        });
+        self.apply_filter();
     }
 
     fn scroll_to_top(self) {
         self.scrolled.replace(px(0.0));
         self.list.scroll_to_offset(px(0.0), false);
     }
+}
 
-    /// Whether downloading and deleting are possible now. Tracked.
-    pub(super) fn can_modify(self) -> bool {
-        let job_busy = self.activity.is_job_busy();
-        self.read(|library| library.can_modify(job_busy))
-    }
-
-    // -- download -----------------------------------------------------------------------
-
-    pub(super) fn start_download(self) {
-        let job_busy = untracked(|| self.activity.is_job_busy());
-        let Some((queue, cancel)) = self.change(|library| library.begin_download(job_busy)) else {
-            return;
-        };
-        self.notice.set(None);
-        self.activity.set_library_busy(true);
-        self.running
-            .with(|r| r.borrow_mut().download = Some(cancel.clone()));
-        let engine = self.engine.get();
-        work::run_with_progress(
-            self.scope,
-            move |report: &mut dyn FnMut(DownloadEvent)| {
-                library::download_queue(engine.data(), &engine.catalog, &queue, &cancel, report)
-            },
-            move |batch| {
-                if self.change(|library| library.on_download_events(batch)) {
-                    self.activity.models_changed();
-                }
-            },
-            move |result| self.on_download_done(result),
-        );
-    }
-
-    fn on_download_done(self, result: Result<(), vopre_env::Error>) {
-        self.running.with(|r| r.borrow_mut().download = None);
-        let outcome = self.change(|library| library.finish_download(result));
-        self.notice.set(match outcome {
-            DownloadOutcome::Installed => None,
-            DownloadOutcome::Cancelled => Some(Notice::Cancelled),
-            DownloadOutcome::Failed(detail) => Some(Notice::DownloadFailed(detail)),
-            DownloadOutcome::SomeFailed {
-                count,
-                name,
-                detail,
-            } => Some(Notice::SomeFailed {
-                count,
-                name,
-                detail,
-            }),
-        });
-        self.finish_modifying();
-    }
-
-    /// The models are free again. Everyone, this screen too, checks what is installed now.
-    fn finish_modifying(self) {
-        self.activity.set_library_busy(false);
-        self.activity.models_changed();
-    }
-
-    pub(super) fn cancel_download(self) {
-        self.change(|library| {
-            if let Some(download) = &library.download {
-                download.cancel.cancel();
-            }
-        });
-    }
-
-    // -- delete -------------------------------------------------------------------------
-
-    pub(super) fn confirm_delete(self, id: String) {
-        if !untracked(|| self.can_modify()) {
-            return;
-        }
-        let (name, size, preset) = untracked(|| {
-            self.read(|library| {
-                let preset = library.row(&id).and_then(|r| r.presets.first().copied());
-                (
-                    library.display_name(&id).to_owned(),
-                    library.known_size(&id),
-                    preset,
-                )
-            })
-        });
-        let size = size.map_or_else(|| t!("models.size.unknown"), units::bytes);
-        let mut body = t!("models.delete.body", size = size);
-        if let Some(preset) = preset {
-            body.push('\n');
-            body.push_str(&t!(
-                "models.delete.preset_note",
-                preset = preset_label(preset)
-            ));
-        }
-        confirm(
-            self.scope,
-            Confirm {
-                title: t!("models.delete.title", name = name),
-                body,
-                action: t!("models.delete.confirm"),
-                keep: None,
-                danger: true,
-            },
-            move || self.delete(id),
-        );
-    }
-
-    fn delete(self, id: String) {
-        let job_busy = untracked(|| self.activity.is_job_busy());
-        if !self.change(|library| library.begin_delete(&id, job_busy)) {
-            return;
-        }
-        self.notice.set(None);
-        self.activity.set_library_busy(true);
-        let engine = self.engine.get();
-        work::run(
-            self.scope,
-            move || {
-                let result = vopre_env::delete_model(engine.data(), &engine.catalog, &id);
-                (id, result)
-            },
-            move |(id, result)| {
-                let name = self.change(|library| {
-                    library.deleting = None;
-                    library.display_name(&id).to_owned()
-                });
-                if let Err(err) = result {
-                    self.notice.set(Some(Notice::DeleteFailed {
-                        name,
-                        detail: err.to_string(),
-                    }));
-                }
-                self.finish_modifying();
-            },
-        );
-    }
+/// What the list is sorted by, and whether from the end. The order of the catalog is by score, best
+/// first.
+pub(super) fn order(library: &Library) -> (SortBy, bool) {
+    library.sort.unwrap_or((SortBy::Sdr, true))
 }

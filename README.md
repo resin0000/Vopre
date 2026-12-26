@@ -35,12 +35,12 @@ Getting the instrumental, backing-vocal stems and MIDI of a song used to look li
 5. Open your DAW, drag every file in, and line up the beats by hand
 6. Find yet another tool if you want the lyrics aligned
 
-**In Vopre, you paste a link and press Start.** Downloading, separation, transcription, alignment and DAW export all happen in one window, and you get one tidy folder at the end.
+**In Vopre, you paste a link and press Separate.** Downloading, separation, transcription, alignment and DAW export all happen in one window, and you get one tidy folder at the end.
 
 | | The usual way | Vopre |
 |---|---|---|
 | Apps needed | Downloader, separator, transcriber, DAW… | **One** |
-| Steps | Export, import and rename by hand at every stage | **Paste a link → Start** |
+| Steps | Export, import and rename by hand at every stage | **Paste a link → Separate** |
 | Choosing models | Research which model suits each step | **Pick Efficient / Balanced / Quality** |
 | Beat alignment | Drag clips into place in the DAW | **Drop everything at `0:00` and it's on the grid** |
 | Doing it again | Start over from scratch | **Reuse the stems, done in seconds** |
@@ -49,8 +49,8 @@ Getting the instrumental, backing-vocal stems and MIDI of a song used to look li
 
 - **Download and run**: a single `vopre.exe`. No Python to install, no commands to type, nothing to configure.
 - **Guided first launch**: choose your language and a folder; everything else is set up for you.
-- **No need to know AI models**: in Automatic mode just pick Efficient, Balanced or Quality and Vopre chooses the model for every step. Advanced users can switch to Manual and pick each one.
-- **A workflow you can read**: before you start, the right panel lists the steps that will run and the files you'll get; while it runs you see each step's progress and the time elapsed, so you always know what it's doing.
+- **No need to know AI models**: just pick Efficient, Balanced or Quality and Vopre chooses the model for every step. Advanced users can choose each one themselves.
+- **A workflow you can read**: before you start, the bar at the bottom says what you'll get and what has to be downloaded first; while it runs it shows each step's progress and the time elapsed, so you always know what it's doing.
 - **Tells you when it's done**: a sound plays when processing finishes, so you can do something else in the meantime.
 
 ### 🎯 Ready to use the moment it's done
@@ -63,7 +63,7 @@ Getting the instrumental, backing-vocal stems and MIDI of a song used to look li
 
 ### 🔁 Gets easier the more you use it
 
-- **Come back to any song**: listen to its tracks, change MIDI settings, export another format, or make an MMO track from a song you already separated, without separating it again; just choose **Processed song** as the source.
+- **Come back to any song**: listen to its tracks, change MIDI settings, export another format, or make an MMO track from a song you already separated, without separating it again; just open it under **Songs**.
 - **Remembers how you work**: save your favourite settings as presets, and your last options are kept automatically.
 - **Looks after itself**: the cache cleans itself up and updates take one click, so there's no disk space to babysit and no new versions to hunt down.
 
@@ -77,21 +77,21 @@ Getting the instrumental, backing-vocal stems and MIDI of a song used to look li
 
 ## Features
 
-- **Native desktop UI (Rust + nsh)**: two-column workspace with a live **Output workflow preview** and **Compute device** controls on the right, plus top tabs for **3-Stem Separation**, **MMO (Inst + Backing)**, and **Settings**.
+- **Native desktop UI (Rust + nsh)**: a sidebar with **Separate stems**, **Backing track (MMO)**, **Songs**, **Models** and **Settings**, and a bar at the bottom of every page to start a job, follow it and open the result.
 - **Five languages**: English, 繁體中文, 简体中文, 日本語, 한국어 (chosen on first launch, changeable in **Settings**).
-- **Light & dark themes**: warm grey light theme and cool slate-blue dark theme, toggled from the top-right title bar and persisted in `settings.toml`.
+- **Light & dark themes**: choose one in **Settings**, or let Vopre follow the system.
 - **Two main workflows**:
-  - **3-Stem Separation**: splits a song into Instrumental, Main vocal, and Backing vocals, with optional vocal-to-MIDI transcription (off by default for fast stem-only runs).
-  - **MMO (Inst + Backing)**: generates a ready-to-sing Music Minus One track combining the instrumental and backing vocals with the lead vocal removed.
-- **Three input sources**:
+  - **Separate stems**: splits a song into Instrumental, Main vocal, and Backing vocals, with optional vocal-to-MIDI transcription (off by default for fast stem-only runs).
+  - **Backing track (MMO)**: generates a ready-to-sing Music Minus One track combining the instrumental and backing vocals with the lead vocal removed.
+- **Two input sources**:
   - Local audio file (`WAV`, `FLAC`, `MP3`)
   - YouTube link (downloads audio and processes automatically)
-  - Processed song (plays its tracks right away; reuses cached stems and regenerates MIDI/exports only)
+- **Songs you already made**: open one under **Songs** to play its tracks, redo only its MIDI, lyrics and exports from the cached stems, or make a backing track from it.
 - **Optional official instrumental**: provide a local file or YouTube link for the official instrumental to run phase-cancellation subtraction (time alignment + least-squares level matching), clean up remaining bleed with AI, and keep the original high-quality instrumental as output.
 - **On-demand AI Models Library & manual mode**:
   - First-run setup downloads only the separation models for your chosen tier; MIDI, de-reverb, beat, and lyrics models download automatically when first needed.
-  - Open **Models** from the top right to search, filter by step or installed status, sort by any column (Name, Arch, Stems, Vocals SDR, Size, Status), and delete models cleanly (including unpacked folders).
-  - Switch between **Automatic** tiers (**Efficient / Balanced / Quality**) and **Manual** per-step model selection (vocals/instrumental, lead/backing, optional MIDI-only de-reverb **Off / Light / Heavy**), with save/rename/delete preset support.
+  - Open **Models** in the sidebar to search, filter by step or installed status, sort (by name, arch, stems, vocals SDR, size or status), and delete models cleanly (including unpacked folders).
+  - Pick a quality (**Efficient / Balanced / Quality**), or turn on **Choose models yourself** and select one for each step (vocals/instrumental, lead/backing, optional MIDI-only de-reverb **Off / Light / Heavy**), with save/rename/delete preset support.
 - **BPM, Vocal MIDI & quantization**:
   - **BPM**: auto-detected (rounded to the nearest integer) or manually entered (decimals supported). If it came out at half or double the real tempo, redo the song at **×2** or **÷2**; Vopre remembers the corrected tempo for that song.
   - Lead vocal transcription via [GAME](https://github.com/openvpi/GAME) (`Small / Medium / Large`).
@@ -106,7 +106,7 @@ Getting the instrumental, backing-vocal stems and MIDI of a song used to look li
   - `.musicxml`: MuseScore, Dorico, and other notation apps
   - Logic Pro, Ableton Live, FL Studio: drag the output stems and MIDI files directly onto `0:00` — all files share the same short lead-in silence so the first downbeat lands on a bar line.
 - **Hardware acceleration & load control**:
-  - Automatically uses **NVIDIA CUDA** on Windows or **Apple MPS** on macOS when available, with a one-click **GPU acceleration / CPU only** toggle and a **GPU load limit** slider.
+  - Automatically uses **NVIDIA CUDA** on Windows or **Apple MPS** on macOS when available. **Settings** has the choice between **GPU** and **CPU** and a **GPU load limit** slider.
 - **Safe cancel & cache management**: stops cleanly after the current step while keeping finished stems cached. When the cache grows past its limit (200 MB by default, adjustable or off in **Settings**), the songs used longest ago are cleaned up automatically; you can also clear it anytime.
 - **One-click updates**: when a new version is out, press **Update and restart** in **Settings** to download, verify and relaunch.
 

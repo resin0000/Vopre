@@ -2,15 +2,19 @@
 //! asks for to `on_change`, where the screen stores it.
 
 use nsh_base::{
-    CheckboxElement, SelectEvent, SelectItem, SliderElement, SliderValue, SwitchElement,
-    checkbox as checkbox_, radio, radio_group as radio_group_, select as select_,
-    slider as slider_, switch as switch_, theme,
+    SelectEvent, SelectItem, SliderElement, SliderValue, SwitchElement, select as select_,
+    slider as slider_, switch as switch_,
 };
 use nsh_core::element::StyleRefinement;
-use nsh_core::geometry::Axis;
 use nsh_core::prelude::*;
 
-use super::{Icon, full_text_on_hover, icon, label, rem, row, tooltip};
+use super::face::hovered;
+use super::tokens::{
+    accent, body_size, card_radius, control_radius, control_radius_outer, floating_small,
+    groove_color, knob_shadow, raised_color, secondary_color, subtle_color, tertiary_color,
+    text_color, track_line,
+};
+use super::{Face, Icon, button_face, face, full_text_on_hover, icon, label, rem, row, tooltip};
 
 /// One thing to pick, with its text.
 #[must_use]
@@ -18,7 +22,7 @@ pub struct Choice<T> {
     value: T,
     text: Reactive<SharedString>,
     tooltip: Option<Reactive<SharedString>>,
-    disabled: Reactive<bool>,
+    element: Option<ElementRef>,
 }
 
 impl<T> Choice<T> {
@@ -27,7 +31,7 @@ impl<T> Choice<T> {
             value,
             text: text.into_reactive(),
             tooltip: None,
-            disabled: Reactive::Static(false),
+            element: None,
         }
     }
 
@@ -36,17 +40,32 @@ impl<T> Choice<T> {
         self
     }
 
-    /// Only this one; the control's own `disabled` turns off all.
-    pub fn disabled(mut self, disabled: impl IntoReactive<bool>) -> Self {
-        self.disabled = disabled.into_reactive();
+    /// To give it the focus; only in [`segments`].
+    pub fn element_ref(mut self, element: ElementRef) -> Self {
+        self.element = Some(element);
         self
     }
 }
 
-const OFF: f32 = 0.5;
+/// The color of a control's text.
+fn ink(off: Memo<bool>) -> impl Fn() -> AdaptiveColor + Copy + 'static {
+    move || {
+        if off.get() {
+            tertiary_color()
+        } else {
+            text_color()
+        }
+    }
+}
 
-/// One of a few choices, side by side; the picked one is filled. `name` is what screen readers
-/// call the group. The choices share the width: give the view a width or let it grow.
+/// The accent, for the part of a control that shows it is on.
+fn on_color(off: Memo<bool>) -> impl Fn() -> AdaptiveColor + Copy + 'static {
+    move || if off.get() { groove_color() } else { accent() }
+}
+
+/// One of a few choices, side by side in a recessed track; the picked one has a button's face.
+/// `name` is what screen readers call the group. As wide as its texts, or more if it is given a
+/// width: the choices share it.
 pub fn segments<T: Clone + PartialEq + 'static>(
     name: impl IntoReactive<SharedString>,
     value: impl IntoReactive<T>,
@@ -60,7 +79,11 @@ pub fn segments<T: Clone + PartialEq + 'static>(
     let disabled = signal_like_bool(disabled);
     let on_change = std::rc::Rc::new(on_change);
     row()
-        .gap_1()
+        .p(rem(0.1875))
+        .gap(rem(0.125))
+        .rounded(control_radius_outer())
+        .bg(subtle_color)
+        .style_with(|s| s.shadow(track_line()))
         .role(AccessibilityRole::Radiogroup)
         .label(move || name.get().to_string())
         .children(choices.into_iter().map(|choice| {
@@ -68,67 +91,58 @@ pub fn segments<T: Clone + PartialEq + 'static>(
                 value,
                 text: title,
                 tooltip: hint,
-                disabled: one_off,
+                element,
             } = choice;
             let own = value.clone();
             let on = computed(move || current.with(|current| current.as_ref() == Some(&own)));
-            let off = computed(move || disabled.get() || one_off.get());
             let (spoken, on_change) = (title.clone(), on_change.clone());
+            // Room beside the text, which goes first when there is little.
+            let side = || view().w(rem(0.625)).flex_grow(1.0).flex_shrink(1000.0);
+            let kind = move || {
+                if on.get() {
+                    Face::Picked
+                } else {
+                    Face::Unpicked
+                }
+            };
             let segment = nsh_base::button()
                 .on_press(move || {
                     if !on.get_untracked() {
                         on_change(value.clone());
                     }
                 })
-                .disabled(off)
+                .disabled(disabled)
                 .selected(on)
                 .role(AccessibilityRole::Radio)
                 .accessibility_label(move || Some(spoken.get()))
-                .flex_1()
+                .flex_grow(1.0)
+                .flex_shrink(1.0)
                 .min_w_0()
-                .h(rem(1.75))
-                .px_2()
+                .h(rem(1.625))
+                .px(rem(0.25))
+                .flex_row()
                 .items_center()
-                .justify_center()
-                .rounded(|| theme().radius)
-                .border_1()
-                .border_color(move || {
-                    if on.get() {
-                        theme().primary
-                    } else {
-                        theme().input
-                    }
-                })
-                .bg(move || {
-                    if on.get() {
-                        theme().primary
-                    } else {
-                        theme().card.opacity(0.4)
-                    }
-                })
-                .hover(move |s| {
-                    s.bg(move || {
-                        if on.get() {
-                            theme().primary
-                        } else {
-                            theme().accent
-                        }
-                    })
-                })
-                .focus_visible(focus_ring)
-                .opacity(move || if off.get() { OFF } else { 1.0 })
+                .rounded(control_radius())
+                .group()
+                .focus_visible(focus_ring);
+            let segment = button_face(segment, kind, move || disabled.get())
+                .child(side())
                 .child(
-                    text(title)
-                        .text_xs()
+                    body_size(text(title))
+                        .flex_shrink(1.0)
                         .number_of_lines(1_u32)
-                        .text_color(move || {
-                            if on.get() {
-                                theme().primary_foreground
-                            } else {
-                                theme().foreground
-                            }
-                        }),
-                );
+                        .text_color(move || match (disabled.get(), on.get()) {
+                            (true, _) => tertiary_color(),
+                            (false, true) => text_color(),
+                            (false, false) => secondary_color(),
+                        })
+                        .group_hover(move |s| s.text_color(ink(disabled))),
+                )
+                .child(side());
+            let segment = match element {
+                Some(element) => segment.element_ref(&element),
+                None => segment,
+            };
             match hint {
                 Some(hint) => segment.tooltip(tooltip(hint)),
                 None => segment,
@@ -146,51 +160,15 @@ fn signal_like_bool(value: impl IntoReactive<bool>) -> Memo<bool> {
     computed(move || value.get())
 }
 
-pub(super) fn focus_ring(s: StyleRefinement) -> StyleRefinement {
+/// The ring around what the keyboard is on, for `.focus_visible(..)` of a control made elsewhere.
+pub fn focus_ring(s: StyleRefinement) -> StyleRefinement {
     s.outline(px(2.0))
-        .outline_color(|| theme().ring)
+        .outline_color(text_color)
         .outline_offset(px(1.0))
 }
 
-/// A box to tick, with its text.
-pub fn checkbox(
-    value: impl IntoReactive<bool>,
-    title: impl IntoReactive<SharedString>,
-    disabled: impl IntoReactive<bool>,
-    on_change: impl Fn(bool) + 'static,
-) -> CheckboxElement {
-    let value = signal_like_bool(value);
-    let disabled = signal_like_bool(disabled);
-    let title = title.into_reactive();
-    let spoken = title.clone();
-    checkbox_()
-        .checked(value)
-        .disabled(disabled)
-        .accessibility_label(move || Some(spoken.get()))
-        .on_change(move |v: &bool| on_change(*v))
-        .flex_row()
-        .items_center()
-        .gap_2()
-        .opacity(move || if disabled.get() { OFF } else { 1.0 })
-        .indicator_style(move |s| {
-            s.size(px(16.0))
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .rounded(px(4.0))
-                .border_1()
-                .border_color(|| theme().input)
-                .checked(|s| s.bg(|| theme().primary))
-        })
-        .indicator(when(value, || {
-            icon(Icon::Check, 0.75).text_color(|| theme().primary_foreground)
-        }))
-        .rounded(px(4.0))
-        .focus_visible(focus_ring)
-        .child(label(title))
-}
-
-/// An on/off switch, with its text.
+/// An on/off switch, with its text. In a row that has its name already, give it an empty text and
+/// `.accessibility_label(..)`.
 pub fn switch(
     value: impl IntoReactive<bool>,
     title: impl IntoReactive<SharedString>,
@@ -201,6 +179,7 @@ pub fn switch(
     let disabled = signal_like_bool(disabled);
     let title = title.into_reactive();
     let spoken = title.clone();
+    let unnamed = matches!(&title, Reactive::Static(title) if title.is_empty());
     switch_()
         .checked(value)
         .disabled(disabled)
@@ -208,25 +187,36 @@ pub fn switch(
         .on_change(move |v: &bool| on_change(*v))
         .flex_row()
         .items_center()
-        .gap_2()
-        .opacity(move || if disabled.get() { OFF } else { 1.0 })
-        .track_style(|s| {
-            s.w(px(36.0))
+        .gap(rem(0.5))
+        .track_style(move |s| {
+            s.w(rem(2.5))
                 .flex_none()
-                .p(px(2.0))
+                .p(rem(0.125))
                 .rounded_full()
-                .bg(|| theme().input)
-                .checked(|s| s.bg(|| theme().primary))
+                .bg(groove_color)
+                .checked(move |s| s.bg(on_color(disabled)))
         })
-        .thumb_style(|s| {
-            s.size(px(16.0))
+        .thumb_style(move |s| {
+            s.size(rem(1.0))
                 .rounded_full()
-                .bg(|| theme().popover)
-                .checked(|s| s.translate_x(px(16.0)))
+                .style_with(knob(0.12, disabled))
+                .checked(|s| s.translate_x(rem(1.25)))
         })
         .rounded_full()
         .focus_visible(focus_ring)
-        .child(label(title))
+        .children((!unnamed).then(|| label(title).flex_shrink(1.0).text_color(ink(disabled))))
+}
+
+/// The knob of a switch or slider: white, with a hairline of this strength.
+fn knob(line: f32, off: Memo<bool>) -> impl Fn(StyleRefinement) -> StyleRefinement + 'static {
+    move |s| {
+        if off.get() {
+            // Opaque: the track runs under it.
+            s.bg(AdaptiveColor::rgb(0xBDBDBD, 0x8A8A8A))
+        } else {
+            s.bg(rgb(0xFF_FFFF)).shadow(knob_shadow(line))
+        }
+    }
 }
 
 /// A slider from `min` to `max`; it takes the free width of its row. `on_change` runs all along a
@@ -250,26 +240,43 @@ pub fn slider(
         .accessibility_label(move || Some(name.get()))
         .on_change(move |v: &SliderValue| on_change(v.end()))
         .flex_1()
-        .opacity(move || if disabled.get() { OFF } else { 1.0 })
-        .track_style(|s| s.h(px(6.0)).rounded_full().bg(|| theme().input))
+        .track_style(|s| s.h(rem(0.25)).rounded_full().bg(groove_color))
         .indicator_style(|s| s.h_full())
-        .range_style(|s| s.rounded_full().bg(|| theme().primary))
-        .thumb_style(|s| {
-            s.size(px(16.0))
+        .range_style(move |s| s.rounded_full().bg(on_color(disabled)))
+        .thumb_style(move |s| {
+            s.size(rem(1.125))
                 .rounded_full()
-                .bg(|| theme().popover)
-                .border_1()
-                .border_color(|| theme().primary)
+                .style_with(knob(0.18, disabled))
         })
+        .thumb_class(
+            "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring",
+        )
 }
 
-/// How many drop-downs are open.
+/// How many drop-downs and menus are open.
 #[derive(Clone, Copy, Default)]
 struct OpenSelects(usize);
 
-/// Whether a drop-down is open. Tracked. For shortcuts: the keys are the list's then.
+/// Whether a drop-down or a menu is open. Tracked. For shortcuts: the keys are the list's then.
 pub fn select_open() -> bool {
     global::<OpenSelects>().with(|open| open.0 > 0)
+}
+
+/// For something that [`select_open`] counts: call what it returns with whether it is open.
+pub(super) fn count_open() -> std::rc::Rc<dyn Fn(bool)> {
+    let open = std::cell::Cell::new(false);
+    let note_open = std::rc::Rc::new(move |now: bool| {
+        if open.replace(now) != now {
+            global::<OpenSelects>().update(|open| match now {
+                true => open.0 += 1,
+                false => open.0 -= 1,
+            });
+        }
+    });
+    // It can go while its list is open.
+    let gone = note_open.clone();
+    cleanup(move || gone(false));
+    note_open
 }
 
 /// A drop-down of `choices`, a closure so that texts and items follow what it reads. Shows
@@ -285,18 +292,7 @@ pub fn select<T: Clone + PartialEq + 'static>(
     let value = value.into_reactive();
     let disabled = signal_like_bool(disabled);
     let choices = computed(choices);
-    let open = std::cell::Cell::new(false);
-    let note_open = std::rc::Rc::new(move |now: bool| {
-        if open.replace(now) != now {
-            global::<OpenSelects>().update(|open| match now {
-                true => open.0 += 1,
-                false => open.0 -= 1,
-            });
-        }
-    });
-    // It can go while its list is open.
-    let gone = note_open.clone();
-    cleanup(move || gone(false));
+    let note_open = count_open();
     // nsh's select knows items by a string: their position.
     let picked = computed(move || {
         let value = value.get()?;
@@ -336,101 +332,45 @@ pub fn select<T: Clone + PartialEq + 'static>(
         .accessibility_label(move || Some(name.get()))
         .offset(px(4.0))
         .popup_style(|s| {
-            // Near-opaque: text over text is hard to read on Acrylic.
-            s.p_1()
-                .min_w(px(120.0))
-                .max_h(px(360.0))
-                .rounded(|| theme().radius)
-                .border_1()
-                .border_color(|| theme().border)
-                .bg(|| theme().popover)
-                .text_color(|| theme().popover_foreground)
-                .shadow_md()
+            // Opaque: text over text is hard to read on Acrylic.
+            floating_small(s)
+                .p(rem(0.25))
+                .min_w(rem(7.5))
+                .max_h(rem(22.5))
+                .rounded(card_radius())
+                .bg(raised_color)
+                .text_color(text_color)
         })
-        .item_class("px-2 py-1 text-sm rounded-md focus:bg-accent selected:font-medium")
-        .rounded(|| theme().radius)
+        .item_class("focus:bg-accent selected:font-medium")
+        .item_style(|s| {
+            body_size(s)
+                .px(rem(0.5))
+                .py(rem(0.3125))
+                .rounded(control_radius())
+        })
+        .rounded(control_radius())
         .focus_visible(focus_ring)
         .trigger(
-            row()
-                .h(rem(1.75))
-                .px_2()
+            face(row(), || Face::Neutral, move || disabled.get())
+                .hover(hovered(|| Face::Neutral, move || disabled.get()))
+                .h(rem(2.0))
+                .pl(rem(0.75))
+                .pr(rem(0.625))
                 .justify_between()
-                .rounded(|| theme().radius)
-                .border_1()
-                .border_color(|| theme().input)
-                .bg(|| theme().card.opacity(0.5))
-                .opacity(move || if disabled.get() { OFF } else { 1.0 })
+                .rounded(control_radius())
                 // A long title is cut off short of the arrow. Nothing picked, no empty bubble.
                 .child(view().flex_1().min_w_0().child(when(
                     move || picked.with(Option::is_some),
-                    move || full_text_on_hover(title, |title| text(title).text_xs()),
+                    move || {
+                        full_text_on_hover(title, |title| label(title).text_color(ink(disabled)))
+                    },
                 )))
-                .child(icon(Icon::ChevronDown, 0.75)),
+                .child(icon(Icon::ChevronDown, 0.875).text_color(move || {
+                    if disabled.get() {
+                        tertiary_color()
+                    } else {
+                        secondary_color()
+                    }
+                })),
         )
-}
-
-/// Choices one below the other, each with room for a longer text.
-pub fn radio_group<T: Clone + PartialEq + 'static>(
-    name: impl IntoReactive<SharedString>,
-    value: impl IntoReactive<T>,
-    choices: impl IntoIterator<Item = Choice<T>>,
-    disabled: impl IntoReactive<bool>,
-    on_change: impl Fn(T) + 'static,
-) -> impl IntoElement {
-    let name = name.into_reactive();
-    let value = value.into_reactive();
-    let current = signal_like(move || value.get());
-    let disabled = signal_like_bool(disabled);
-    let on_change = std::rc::Rc::new(on_change);
-    radio_group_()
-        .axis(Axis::Vertical)
-        .accessibility_label(move || Some(name.get()))
-        .gap_2()
-        .children(choices.into_iter().map(|choice| {
-            let Choice {
-                value,
-                text: title,
-                tooltip: hint,
-                disabled: one_off,
-            } = choice;
-            let own = value.clone();
-            let on = computed(move || current.with(|current| current.as_ref() == Some(&own)));
-            let off = computed(move || disabled.get() || one_off.get());
-            let (spoken, on_change) = (title.clone(), on_change.clone());
-            let option = radio()
-                .checked(on)
-                .disabled(off)
-                .accessibility_label(move || Some(spoken.get()))
-                .on_change(move |_: &bool| on_change(value.clone()))
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .rounded(px(4.0))
-                .focus_visible(focus_ring)
-                .opacity(move || if off.get() { OFF } else { 1.0 })
-                .child(
-                    view()
-                        .size(px(16.0))
-                        .flex_none()
-                        .items_center()
-                        .justify_center()
-                        .rounded_full()
-                        .border_1()
-                        .border_color(move || {
-                            if on.get() {
-                                theme().primary
-                            } else {
-                                theme().input
-                            }
-                        })
-                        .child(when(on, || {
-                            view().size(px(8.0)).rounded_full().bg(|| theme().primary)
-                        })),
-                )
-                .child(label(title).flex_shrink(1.0));
-            match hint {
-                Some(hint) => option.tooltip(tooltip(hint)),
-                None => option,
-            }
-        }))
 }

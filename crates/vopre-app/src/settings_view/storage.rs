@@ -1,63 +1,45 @@
-//! The data and output folders, the song cache, and the GPU limit.
+//! The data and output folders, and the song cache.
 
 use nsh_core::prelude::*;
 use vopre_core::cache_prune::{CACHE_LIMIT_CHOICES_MB, limit_label};
-use vopre_core::settings::{MAX_GPU_LIMIT_PCT, MIN_GPU_LIMIT_PCT};
+use vopre_core::job::Cleaning;
 use vopre_core::{storage, units};
-use vopre_protocol::DeviceStatus;
 
-use super::parts::{name_with_hint, name_with_state, path_box, setting};
+use super::parts::{caption, folder_row};
 use super::{SettingsEvent, SettingsScreen};
 use crate::services::{files, open, work};
 use crate::t;
-use crate::ui::{
-    Choice, Confirm, Icon, button, card, card_title, code, col, confirm, divider, rem, row,
-    segments, slider,
-};
+use crate::ui::{Button, Confirm, button, confirm, group, option_row, row, select, view_of_width};
 
 impl SettingsScreen {
-    pub(super) fn storage_card(self) -> View {
-        // The limit only throttles CUDA work; without an NVIDIA GPU it would do nothing.
-        let has_cuda = self
-            .engine
-            .with(|engine| matches!(engine.info.device.status, DeviceStatus::Cuda));
-        card()
-            .child(card_title(|| t!("settings_tab.storage.title")))
-            .child(self.data_folder())
-            .child(divider())
-            .child(self.output_folder())
-            .child(divider())
-            .child(self.cache_size())
-            .child(self.cache_limit())
-            .children(has_cuda.then(divider))
-            .children(has_cuda.then(|| self.gpu_limit()))
+    pub(super) fn storage(self) -> View {
+        group(
+            || t!("settings_tab.storage.title"),
+            [
+                self.data_folder(),
+                self.output_folder(),
+                self.cache_limit(),
+                self.cache_clearing(),
+            ],
+        )
     }
 
     fn data_folder(self) -> View {
         let root = self
             .engine
             .with(|engine| engine.data().root().to_path_buf());
-        col()
-            .child(name_with_hint(
-                || t!("settings_tab.storage.folder_label"),
-                || t!("settings_tab.storage.folder_hint"),
-            ))
-            .child(
-                row()
-                    .child(path_box(root.display().to_string()))
-                    .child(
-                        button(|| t!("settings_tab.storage.open"))
-                            .small()
-                            .icon(Icon::FolderOpen)
-                            .on_press(move || open::path(&root)),
-                    )
-                    .child(
-                        button(|| t!("settings_tab.storage.change"))
-                            .small()
-                            .disabled(move || self.activity.is_job_busy())
-                            .on_press(move || self.emit(SettingsEvent::ChangeDataFolder)),
-                    ),
-            )
+        folder_row(
+            || t!("settings_tab.storage.folder_label"),
+            root.display().to_string(),
+            row()
+                .child(
+                    button(|| t!("settings_tab.storage.open")).on_press(move || open::path(&root)),
+                )
+                .child(
+                    self.change_button(|| t!("settings_tab.storage.folder_hint"))
+                        .on_press(move || self.emit(SettingsEvent::ChangeDataFolder)),
+                ),
+        )
     }
 
     fn output_folder(self) -> View {
@@ -68,37 +50,39 @@ impl SettingsScreen {
                 .unwrap_or_else(|| songs.get())
         });
         let custom = computed(move || self.settings.with(|s| s.job.output_dir.is_some()));
+        folder_row(
+            || t!("settings_tab.storage.default_output_label"),
+            move || folder.with(|dir| dir.display().to_string()),
+            row()
+                .child(when(custom, move || {
+                    button(|| t!("job.output_dir.reset_default"))
+                        .ghost()
+                        .disabled(move || self.activity.is_job_busy())
+                        .on_press(move || self.emit(SettingsEvent::SetDefaultOutputDir(None)))
+                }))
+                .child(
+                    button(|| t!("settings_tab.storage.open"))
+                        .on_press(move || open::path(folder.get_untracked())),
+                )
+                .child(
+                    self.change_button(|| t!("settings_tab.storage.default_output_hint"))
+                        .on_press(move || self.choose_output_folder()),
+                ),
+        )
+    }
+
+    /// Off during a job, and says so in place of `hint`.
+    fn change_button(self, hint: fn() -> String) -> Button {
         let busy = move || self.activity.is_job_busy();
-        col()
-            .child(name_with_hint(
-                || t!("settings_tab.storage.default_output_label"),
-                || t!("settings_tab.storage.default_output_hint"),
-            ))
-            .child(
-                row()
-                    .child(path_box(move || {
-                        folder.with(|dir| dir.display().to_string())
-                    }))
-                    .child(
-                        button(|| t!("settings_tab.storage.open"))
-                            .small()
-                            .icon(Icon::FolderOpen)
-                            .on_press(move || open::path(folder.get_untracked())),
-                    )
-                    .child(
-                        button(|| t!("job.output_dir.set_default"))
-                            .small()
-                            .disabled(busy)
-                            .on_press(move || self.choose_output_folder()),
-                    )
-                    .child(when(custom, move || {
-                        button(|| t!("job.output_dir.reset_default"))
-                            .small()
-                            .ghost()
-                            .disabled(busy)
-                            .on_press(move || self.emit(SettingsEvent::SetDefaultOutputDir(None)))
-                    })),
-            )
+        button(|| t!("settings_tab.storage.change"))
+            .disabled(busy)
+            .tooltip(move || {
+                if busy() {
+                    t!("settings_tab.after_job")
+                } else {
+                    hint()
+                }
+            })
     }
 
     fn choose_output_folder(self) {
@@ -110,97 +94,52 @@ impl SettingsScreen {
         });
     }
 
-    fn cache_size(self) -> View {
-        setting(
-            name_with_state(
-                || t!("settings_tab.storage.cache_label"),
-                move || match self.cache_bytes.get() {
-                    Some(bytes) => {
-                        t!(
-                            "settings_tab.storage.cache_size",
-                            size = units::bytes(bytes)
-                        )
-                    }
-                    None => t!("settings_tab.storage.scanning"),
-                },
-            ),
-            button(|| t!("settings_tab.cache.clear"))
-                .small()
-                .danger_outline()
-                .loading(self.clearing_cache)
-                .disabled(move || {
-                    self.activity.is_job_busy() || self.cache_bytes.get().unwrap_or(0) == 0
-                })
-                .on_press(move || self.confirm_clear_cache()),
-        )
-    }
-
     fn cache_limit(self) -> View {
-        col()
-            .gap(px(6.0))
-            .child(name_with_state(
+        option_row(
+            || t!("settings_tab.storage.auto_clean"),
+            caption(|| t!("settings_tab.storage.auto_clean_hint")),
+            view_of_width(7.5).child(select(
                 || t!("settings_tab.storage.auto_clean"),
-                || t!("settings_tab.storage.auto_clean_hint"),
-            ))
-            .child(segments(
-                || t!("settings_tab.storage.auto_clean"),
-                move || self.settings.with(|s| s.cache_limit_mb),
-                CACHE_LIMIT_CHOICES_MB.map(|mb| {
-                    Choice::new(mb, move || {
-                        if mb == 0 {
-                            t!("settings_tab.storage.auto_clean_off")
-                        } else {
-                            limit_label(mb)
-                        }
-                    })
-                }),
+                move || Some(self.settings.with(|s| s.cache_limit_mb)),
+                || {
+                    let text = |mb| match mb {
+                        0 => t!("settings_tab.storage.auto_clean_off"),
+                        _ => limit_label(mb),
+                    };
+                    CACHE_LIMIT_CHOICES_MB.map(|mb| (mb, text(mb))).into()
+                },
                 false,
                 move |mb| {
                     self.emit(SettingsEvent::SetCacheLimit(mb));
                     self.auto_clean_cache(mb);
                 },
-            ))
-    }
-
-    fn gpu_limit(self) -> View {
-        let pct = computed(move || {
-            self.settings
-                .with(|s| s.gpu_limit_pct.clamp(MIN_GPU_LIMIT_PCT, MAX_GPU_LIMIT_PCT))
-        });
-        setting(
-            name_with_hint(
-                || t!("job.compute.limit"),
-                || t!("settings_tab.storage.gpu_hint"),
-            ),
-            row()
-                .flex_none()
-                .gap_3()
-                .child(row().w(rem(9.0)).child(slider(
-                    || t!("job.compute.limit"),
-                    move || f64::from(pct.get()),
-                    (
-                        f64::from(MIN_GPU_LIMIT_PCT),
-                        f64::from(MAX_GPU_LIMIT_PCT),
-                        5.0,
-                    ),
-                    false,
-                    move |value| {
-                        let next =
-                            (value.round() as u32).clamp(MIN_GPU_LIMIT_PCT, MAX_GPU_LIMIT_PCT);
-                        if next != pct.get_untracked() {
-                            self.emit(SettingsEvent::SetGpuLimit(next));
-                        }
-                    },
-                )))
-                .child(
-                    code(move || format!("{}%", pct.get()))
-                        .w(rem(2.75))
-                        .text_color(|| nsh_base::theme().muted_foreground),
-                ),
+            )),
         )
     }
 
-    /// Measure the song cache again. The shell calls it when the tab opens and after a song was
+    fn cache_clearing(self) -> View {
+        let state = move || match self.cache_bytes.get() {
+            _ if self.activity.is_job_busy() => t!("settings_tab.after_job"),
+            Some(bytes) => t!(
+                "settings_tab.storage.cache_size",
+                size = units::bytes(bytes)
+            ),
+            None => t!("settings_tab.storage.scanning"),
+        };
+        option_row(
+            || t!("settings_tab.cache.clear_now"),
+            caption(state),
+            button(|| t!("settings_tab.cache.clear"))
+                .loading(self.clearing_cache)
+                .disabled(move || {
+                    // Off while a song is being deleted, too.
+                    self.job.source_locked.get() || self.cache_bytes.get().unwrap_or(0) == 0
+                })
+                .on_press(move || self.confirm_clear_cache()),
+        )
+    }
+
+    /// Measure the song cache again. The shell calls it when the page opens and after a song was
     /// deleted.
     pub fn scan_cache_size(self) {
         // A cleanup measures when it is done.
@@ -225,19 +164,24 @@ impl SettingsScreen {
 
     /// Trim the song cache to the size limit, then measure it.
     pub(super) fn auto_clean_cache(self, limit_mb: u32) {
-        if self.begin_clearing() {
+        if self.begin_clearing(Cleaning::Trim) {
             self.run_auto_clean(limit_mb, false);
         }
     }
 
-    /// `clearing_cache` is set already.
+    /// After [`Self::begin_clearing`], in the same step.
     pub(super) fn run_auto_clean(self, limit_mb: u32, clear_tmp: bool) {
         let data = self.engine.with(|engine| engine.data().clone());
+        // The model counts on this song's files being left alone.
+        let keep = self
+            .job
+            .model
+            .with(|model| model.open_song().map(|song| song.name.clone()));
         work::run(
             self.scope,
-            move || storage::auto_clean(&data, limit_mb, clear_tmp),
+            move || storage::auto_clean(&data, limit_mb, clear_tmp, keep.as_deref()),
             move |(removed, remaining)| {
-                self.clearing_cache.set(false);
+                self.end_clearing();
                 self.cache_bytes.set(Some(remaining));
                 if removed > 0 {
                     log::info!("auto-cleaned {removed} cached song(s)");
@@ -263,7 +207,8 @@ impl SettingsScreen {
     }
 
     fn clear_cache(self) {
-        if !self.begin_clearing() {
+        // The player of a song closed when its page was left, and none opens until the end.
+        if !self.begin_clearing(Cleaning::Clear) {
             return;
         }
         let data = self.engine.with(|engine| engine.data().clone());
@@ -271,20 +216,25 @@ impl SettingsScreen {
             self.scope,
             move || storage::clear_cache(&data),
             move |remaining| {
-                self.clearing_cache.set(false);
+                self.end_clearing();
                 self.cache_bytes.set(Some(remaining));
                 self.emit(SettingsEvent::CacheCleared);
             },
         );
     }
 
-    /// `false` while the cache is being cleaned or a job uses it.
-    fn begin_clearing(self) -> bool {
-        if untracked(|| self.clearing_cache.get() || self.activity.is_job_busy()) {
+    /// `false` while the cache is being cleaned, a job uses it or a song is being deleted.
+    pub(super) fn begin_clearing(self, how: Cleaning) -> bool {
+        if !self.job.begin_cleaning(how) {
             return false;
         }
         self.replace_cache_scan(None);
         self.clearing_cache.set(true);
         true
+    }
+
+    fn end_clearing(self) {
+        self.clearing_cache.set(false);
+        self.job.finish_cleaning();
     }
 }
