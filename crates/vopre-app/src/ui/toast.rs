@@ -124,6 +124,10 @@ fn toasts_in(
         global::<Dialogs>().with(|dialogs| dialogs.0 == layer) && shown.with(|all| !all.is_empty())
     });
     when(here, move || {
+        // A stack that goes with the pointer on it, as when its last toast is closed, doesn't say
+        // that it collapsed.
+        let paused = global::<Paused>();
+        cleanup(move || paused.set(Paused(false)));
         overlay()
             .left(left.clone())
             .right_0()

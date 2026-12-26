@@ -53,12 +53,10 @@ impl JobHandle {
                 self.refresh_models();
                 // The library shows what is installed too.
                 self.activity.models_changed();
-                match result {
-                    Ok(()) => self.run_job(params, true),
-                    Err(err) => {
-                        self.model.with(|model| model.download_failed(err));
-                        self.on_job_ended();
-                    }
+                if self.model.with(|model| model.finish_download(result)) {
+                    self.run_job(params, true);
+                } else {
+                    self.on_job_ended();
                 }
             },
         );

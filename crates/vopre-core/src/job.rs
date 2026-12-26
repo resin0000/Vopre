@@ -256,6 +256,8 @@ pub struct JobModel {
     /// `form_revision` when the last job and the last library download ended.
     run_ended_at: u64,
     download_ended_at: u64,
+    /// The library download ended after the job: the two above are often equal.
+    download_ended_last: bool,
     last_info_id: u64,
 }
 
@@ -282,6 +284,7 @@ impl JobModel {
             form_revision: 0,
             run_ended_at: 0,
             download_ended_at: 0,
+            download_ended_last: false,
             last_info_id: 0,
         }
     }
@@ -310,13 +313,20 @@ impl JobModel {
         self.run_ended_at == self.form_revision
     }
 
-    /// A download of the model library ended, so its result is newer than the forms.
+    /// A download of the model library ended, so its result is newer than the forms and than how
+    /// the last job ended.
     pub fn library_download_ended(&mut self) {
         self.download_ended_at = self.form_revision;
+        self.download_ended_last = true;
     }
 
     pub(crate) fn download_result_is_fresh(&self) -> bool {
         self.download_ended_at == self.form_revision
+    }
+
+    /// The last library download ended after the last job.
+    pub(crate) fn download_ended_last(&self) -> bool {
+        self.download_ended_last
     }
 
     /// Returns whether anything changed.
@@ -540,7 +550,25 @@ impl JobModel {
         }
     }
 
-    pub fn download_failed(&mut self, err: vopre_env::Error) {
+    /// The download is over. Returns whether to run the job now: the models are there and it
+    /// wasn't cancelled, not even after the last byte came. Otherwise it has ended.
+    pub fn finish_download(&mut self, result: Result<(), vopre_env::Error>) -> bool {
+        let cancelled =
+            matches!(&self.run, Run::Downloading { cancel, .. } if cancel.is_cancelled());
+        match result {
+            Ok(()) if !cancelled => return true,
+            // `download` would say that models are still missing.
+            Ok(()) => self.end_run(Run::Cancelled {
+                after: None,
+                download: false,
+            }),
+            Err(_) if cancelled => self.download_failed(vopre_env::Error::Cancelled),
+            Err(err) => self.download_failed(err),
+        }
+        false
+    }
+
+    fn download_failed(&mut self, err: vopre_env::Error) {
         self.end_run(match err {
             vopre_env::Error::Cancelled => Run::Cancelled {
                 after: None,
@@ -613,6 +641,7 @@ impl JobModel {
             job.ended = true;
         }
         self.run_ended_at = self.form_revision;
+        self.download_ended_last = false;
         self.run = run;
     }
 
@@ -686,17 +715,22 @@ impl JobModel {
     }
 
     /// The sidecar answered. Returns the models to download before running the same job again,
-    /// when it found some missing and that wasn't tried yet (`after_download`); the run state
-    /// stays as it is then, for [`Self::begin_download`] to replace.
+    /// when it found some missing, that wasn't tried yet (`after_download`) and the job isn't being
+    /// cancelled; the run state stays as it is then, for [`Self::begin_download`] to replace.
     pub fn finish_run(
         &mut self,
         result: Result<JobResult, vopre_sidecar::Error>,
         after_download: bool,
         now: Instant,
     ) -> Option<Vec<String>> {
-        let (started, last_stage) = match &self.run {
-            Run::Running { started, stage, .. } => (*started, *stage),
-            _ => (now, None),
+        let (started, last_stage, cancelling) = match &self.run {
+            Run::Running {
+                started,
+                stage,
+                cancelling,
+                ..
+            } => (*started, *stage, *cancelling),
+            _ => (now, None, false),
         };
         self.engine_stopped |= matches!(result, Err(vopre_sidecar::Error::Exited));
         let run = match result {
@@ -705,6 +739,10 @@ impl JobModel {
                 elapsed: now.saturating_duration_since(started),
             },
             Err(vopre_sidecar::Error::Cancelled { .. }) => Run::Cancelled {
+                after: last_stage,
+                download: false,
+            },
+            Err(err) if cancelling && err.models_missing().is_some() => Run::Cancelled {
                 after: last_stage,
                 download: false,
             },
@@ -1222,6 +1260,50 @@ mod tests {
     }
 
     #[test]
+    fn a_cancel_wins_over_how_the_download_ended() {
+        let disk_full = || vopre_env::Error::from(std::io::Error::other("disk full"));
+        let end = |cancel: bool, result| {
+            let mut job = model();
+            job.begin_download(vec!["a".into()]);
+            if cancel {
+                assert_eq!(job.cancel(), Cancel::Download);
+            }
+            let run_now = job.finish_download(result);
+            assert_eq!(job.is_busy(), run_now, "it ends unless it runs now");
+            (run_now, job)
+        };
+        let cancelled = |job: &JobModel| match job.run() {
+            Run::Cancelled {
+                after: None,
+                download,
+            } => Some(*download),
+            _ => None,
+        };
+
+        let (run_now, _) = end(false, Ok(()));
+        assert!(run_now);
+        let (run_now, job) = end(true, Ok(()));
+        assert!(!run_now, "cancelled after the last byte");
+        assert_eq!(cancelled(&job), Some(false), "no models are missing");
+
+        for (cancel, err) in [
+            (true, vopre_env::Error::Cancelled),
+            (true, disk_full()),
+            (false, vopre_env::Error::Cancelled),
+        ] {
+            let (run_now, job) = end(cancel, Err(err));
+            assert!(!run_now);
+            assert_eq!(cancelled(&job), Some(true));
+        }
+        let (run_now, job) = end(false, Err(disk_full()));
+        assert!(!run_now);
+        assert!(matches!(
+            job.run(),
+            Run::Failed(JobError::Download { detail }) if detail.contains("disk full")
+        ));
+    }
+
+    #[test]
     fn run_takes_its_own_progress_and_finishes() {
         let t0 = Instant::now();
         let mut job = model();
@@ -1323,6 +1405,39 @@ mod tests {
         let unnamed = rpc(error_code::MODELS_MISSING, json!({}));
         assert_eq!(job.finish_run(Err(unnamed), false, t0), None);
         assert!(matches!(job.run(), Run::Failed(JobError::ModelsMissing)));
+    }
+
+    #[test]
+    fn a_cancelled_job_downloads_no_missing_models() {
+        let t0 = Instant::now();
+        for data in [json!({"missing": ["a"]}), json!({})] {
+            for after_download in [false, true] {
+                let mut job = model();
+                running(&mut job, t0);
+                assert_eq!(job.cancel(), Cancel::Request(RequestId(7)));
+                let missing = rpc(error_code::MODELS_MISSING, data.clone());
+                assert_eq!(job.finish_run(Err(missing), after_download, t0), None);
+                assert!(matches!(
+                    job.run(),
+                    Run::Cancelled {
+                        after: None,
+                        download: false
+                    }
+                ));
+            }
+        }
+
+        // Another end stays what it is.
+        let mut job = model();
+        running(&mut job, t0);
+        job.cancel();
+        assert_eq!(job.finish_run(Ok(result()), false, t0), None);
+        assert!(matches!(job.run(), Run::Done { .. }));
+        running(&mut job, t0);
+        job.cancel();
+        let err = vopre_sidecar::Error::Timeout;
+        assert_eq!(job.finish_run(Err(err), false, t0), None);
+        assert!(matches!(job.run(), Run::Failed(JobError::Engine { .. })));
     }
 
     #[test]
