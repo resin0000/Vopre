@@ -270,10 +270,10 @@ Bind in `view()`, so that the key lives as long as the view: `on_key("escape", m
   registry or profile. Nothing may be written outside the data folder.
 - Rust only: no TSX, no webview, no installer, nothing system-wide.
 - Code for one OS goes behind `#[cfg(target_os = "..")]`.
-- nsh source and docs: `%CARGO_HOME%\git\checkouts\nsh-*\d596c3c`, docs in `website/docs`, Rust
-  examples in `examples/gallery-rs`. Always build with `--locked`, or the `nightly` tag may move.
-- Showing a toast logs one `a signal was written in a component body` warning from `toast/root.rs`.
-  That one is nsh's own; any other is yours.
+- nsh comes from crates.io. Its source: `%CARGO_HOME%\registry\src\*\nsh-*`. Its docs (`website/docs`)
+  and Rust examples (`examples/gallery-rs`) are only in https://github.com/longbridge/nsh, at the tag
+  of our version. Always build with `--locked`.
+- A `a signal was written in a component body` warning in the log is about our code.
 
 ## Run and look
 
