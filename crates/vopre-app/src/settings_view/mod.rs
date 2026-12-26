@@ -44,7 +44,8 @@ pub enum SettingsEvent {
     SetUiScale(u32),
     SetCacheLimit(u32),
     SetDefaultOutputDir(Option<PathBuf>),
-    /// Stops the engine and goes to choosing the data folder. Ask first if a job runs.
+    /// Stop the engine and go to choosing the data folder. The shell asks first while models
+    /// download. Not sent during a job or a deletion.
     ChangeDataFolder,
     /// The song cache was emptied by this screen: the job screen reads its songs again.
     CacheCleared,

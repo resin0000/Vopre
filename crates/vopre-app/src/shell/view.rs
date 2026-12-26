@@ -147,7 +147,7 @@ impl Shell {
                 button(|| t!("app.restart_engine"))
                     .small()
                     .icon(Icon::RefreshCw)
-                    .on_press(move || self.root.run(|| self.show_setup())),
+                    .on_press(move || self.leave_engine(move || self.show_setup())),
             ),
         )
     }

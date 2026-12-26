@@ -100,6 +100,31 @@ app:
       zh-CN: "保持打开"
       ja: "終了しない"
       ko: "계속 열어 두기"
+  stop_download:
+    title:
+      en: "Stop downloading models?"
+      zh-TW: "要停止下載模型嗎？"
+      zh-CN: "要停止下载模型吗？"
+      ja: "モデルのダウンロードを止めますか？"
+      ko: "모델 다운로드를 중지하시겠습니까?"
+    body:
+      en: "Models are still downloading. If you go on, the download stops. Models that finished are kept."
+      zh-TW: "模型仍在下載中。繼續操作會停止下載；已下載完成的模型將保留。"
+      zh-CN: "模型仍在下载中。继续操作会停止下载；已下载完成的模型会保留。"
+      ja: "モデルをダウンロードしています。このまま進むとダウンロードは止まります。完了したモデルは残ります。"
+      ko: "아직 모델을 다운로드하는 중입니다. 계속 진행하면 다운로드가 중지됩니다. 완료된 모델은 유지됩니다."
+    action:
+      en: "Stop and go on"
+      zh-TW: "停止下載並繼續"
+      zh-CN: "停止下载并继续"
+      ja: "止めて進む"
+      ko: "중지하고 진행"
+    keep:
+      en: "Keep downloading"
+      zh-TW: "繼續下載"
+      zh-CN: "继续下载"
+      ja: "ダウンロードを続ける"
+      ko: "계속 다운로드"
 
 nav:
   create:
@@ -2890,6 +2915,12 @@ settings_tab:
     zh-CN: "处理完成后才能使用"
     ja: "処理が終わると使えます"
     ko: "작업이 끝나면 사용할 수 있습니다"
+  after_deletion:
+    en: "Available when the song is deleted"
+    zh-TW: "歌曲刪除完成後才能使用"
+    zh-CN: "歌曲删除完成后才能使用"
+    ja: "曲の削除が終わると使えます"
+    ko: "곡 삭제가 끝나면 사용할 수 있습니다"
   appearance:
     title:
       en: "Appearance"

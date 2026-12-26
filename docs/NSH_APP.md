@@ -251,6 +251,9 @@ Bind in `view()`, so that the key lives as long as the view: `on_key("escape", m
   keys. nsh's `quit()` doesn't ask again; only `request_quit` and the app update call it.
 - It asks while `Shell::unfinished` gives some `Work` (`vopre-core/src/closing.rs`): that of the
   screen, else an update being installed. New long work goes in there, with a text under `app.close`.
+- What replaces a running engine (another data folder, "Restart engine") goes through
+  `Shell::leave_engine`. It asks only while models download, since that stops them. The update of the
+  app goes on.
 - The system shutting down or logging out doesn't ask: nsh would hold it up, with an English text.
 - `on_app_quit` has 200 ms. The sidecar ends with the app; other programs have to be stopped there,
   as `Setup::stop_installer` does with uv.

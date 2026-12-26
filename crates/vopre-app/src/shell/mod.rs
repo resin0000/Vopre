@@ -427,7 +427,7 @@ impl Shell {
                     models.dismiss_outcome();
                 }
             }
-            BarEvent::RestartEngine => self.show_setup(),
+            BarEvent::RestartEngine => self.leave_engine(move || self.show_setup()),
             BarEvent::ShowModels => self.go(Page::Models),
             BarEvent::ChooseModel => {
                 if let Some(page) = page.start_page() {
@@ -467,7 +467,9 @@ impl Shell {
                 pages.job.set_default_output_dir(dir.clone());
                 self.change_settings(|s| s.job.output_dir = dir);
             }
-            SettingsEvent::ChangeDataFolder => self.change_data_folder(),
+            SettingsEvent::ChangeDataFolder => {
+                self.leave_engine(move || self.change_data_folder());
+            }
             SettingsEvent::CacheCleared => pages.songs.load_songs(),
             SettingsEvent::CheckUpdates => self.check_updates(),
             SettingsEvent::InstallUpdate => self.install_update(),

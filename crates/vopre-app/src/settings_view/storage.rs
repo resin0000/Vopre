@@ -28,6 +28,15 @@ impl SettingsScreen {
         let root = self
             .engine
             .with(|engine| engine.data().root().to_path_buf());
+        let off = move || {
+            if self.activity.is_job_busy() {
+                Some(t!("settings_tab.after_job"))
+            } else {
+                // No job, so a song is being deleted.
+                let deleting = self.job.source_locked.get();
+                deleting.then(|| t!("settings_tab.after_deletion"))
+            }
+        };
         folder_row(
             || t!("settings_tab.storage.folder_label"),
             root.display().to_string(),
@@ -36,7 +45,7 @@ impl SettingsScreen {
                     button(|| t!("settings_tab.storage.open")).on_press(move || open::path(&root)),
                 )
                 .child(
-                    self.change_button(|| t!("settings_tab.storage.folder_hint"))
+                    self.change_button(off, || t!("settings_tab.storage.folder_hint"))
                         .on_press(move || self.emit(SettingsEvent::ChangeDataFolder)),
                 ),
         )
@@ -50,6 +59,10 @@ impl SettingsScreen {
                 .unwrap_or_else(|| songs.get())
         });
         let custom = computed(move || self.settings.with(|s| s.job.output_dir.is_some()));
+        let off = move || {
+            let busy = self.activity.is_job_busy();
+            busy.then(|| t!("settings_tab.after_job"))
+        };
         folder_row(
             || t!("settings_tab.storage.default_output_label"),
             move || folder.with(|dir| dir.display().to_string()),
@@ -65,24 +78,21 @@ impl SettingsScreen {
                         .on_press(move || open::path(folder.get_untracked())),
                 )
                 .child(
-                    self.change_button(|| t!("settings_tab.storage.default_output_hint"))
+                    self.change_button(off, || t!("settings_tab.storage.default_output_hint"))
                         .on_press(move || self.choose_output_folder()),
                 ),
         )
     }
 
-    /// Off during a job, and says so in place of `hint`.
-    fn change_button(self, hint: fn() -> String) -> Button {
-        let busy = move || self.activity.is_job_busy();
+    /// Off while `off` gives a reason, which it says in place of `hint`.
+    fn change_button(
+        self,
+        off: impl Fn() -> Option<String> + Copy + 'static,
+        hint: fn() -> String,
+    ) -> Button {
         button(|| t!("settings_tab.storage.change"))
-            .disabled(busy)
-            .tooltip(move || {
-                if busy() {
-                    t!("settings_tab.after_job")
-                } else {
-                    hint()
-                }
-            })
+            .disabled(move || off().is_some())
+            .tooltip(move || off().unwrap_or_else(hint))
     }
 
     fn choose_output_folder(self) {
