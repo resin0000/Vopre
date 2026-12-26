@@ -256,6 +256,8 @@ pub struct JobModel {
     /// `form_revision` when the last job and the last library download ended.
     run_ended_at: u64,
     download_ended_at: u64,
+    /// The library download ended after the job: the two above are often equal.
+    download_ended_last: bool,
     last_info_id: u64,
 }
 
@@ -282,6 +284,7 @@ impl JobModel {
             form_revision: 0,
             run_ended_at: 0,
             download_ended_at: 0,
+            download_ended_last: false,
             last_info_id: 0,
         }
     }
@@ -310,13 +313,20 @@ impl JobModel {
         self.run_ended_at == self.form_revision
     }
 
-    /// A download of the model library ended, so its result is newer than the forms.
+    /// A download of the model library ended, so its result is newer than the forms and than how
+    /// the last job ended.
     pub fn library_download_ended(&mut self) {
         self.download_ended_at = self.form_revision;
+        self.download_ended_last = true;
     }
 
     pub(crate) fn download_result_is_fresh(&self) -> bool {
         self.download_ended_at == self.form_revision
+    }
+
+    /// The last library download ended after the last job.
+    pub(crate) fn download_ended_last(&self) -> bool {
+        self.download_ended_last
     }
 
     /// Returns whether anything changed.
@@ -631,6 +641,7 @@ impl JobModel {
             job.ended = true;
         }
         self.run_ended_at = self.form_revision;
+        self.download_ended_last = false;
         self.run = run;
     }
 

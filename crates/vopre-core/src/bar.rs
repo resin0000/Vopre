@@ -121,8 +121,8 @@ pub enum Output {
     Video,
 }
 
-/// The most pressing of: the job at work, the library's download, how the job ended, how the
-/// download ended, and Start.
+/// The most pressing of: the job at work, the library's download, how the job or the download
+/// ended (the newer first; the other shows once that was dismissed), and Start.
 pub fn bar_state(input: BarInput<'_>) -> BarState {
     let BarInput { job, library, .. } = input;
     if let Some(at_work) = at_work(job) {
@@ -140,11 +140,18 @@ pub fn bar_state(input: BarInput<'_>) -> BarState {
             false,
         ),
     };
-    if shows_run && let Some(ended) = ended(job, input.on_song_page) {
+    let run = shows_run.then(|| ended(job, input.on_song_page)).flatten();
+    let download = library
+        .and_then(Library::outcome)
+        .filter(|_| shows_download)
+        .map(|outcome| BarState::LibraryEnded(outcome.clone()));
+    let newest = if job.download_ended_last() {
+        download.or(run)
+    } else {
+        run.or(download)
+    };
+    if let Some(ended) = newest {
         return ended;
-    }
-    if shows_download && let Some(outcome) = library.and_then(Library::outcome) {
-        return BarState::LibraryEnded(outcome.clone());
     }
     match input.page {
         Some(page) => start(input, page),
@@ -377,6 +384,12 @@ mod tests {
 
         fn finish(&mut self, result: Result<JobResult, Error>) {
             assert_eq!(self.job.finish_run(result, false, Instant::now()), None);
+        }
+
+        /// A download of the library ends well. The job model hears of it first.
+        fn end_download(&mut self) {
+            self.job.library_download_ended();
+            self.library.finish_download(Ok(()));
         }
     }
 
@@ -662,11 +675,8 @@ mod tests {
             };
             assert_eq!((progress.number, progress.total), (1, 1));
         }
-        app.library.finish_download(Ok(()));
-        app.job.library_download_ended();
-        // Then how the job ended, then how the download did, then Start.
-        assert!(matches!(app.bar(None), BarState::Failed { .. }));
-        assert!(app.job.dismiss_run());
+        app.end_download();
+        // Then how the download ended, as that is newer, then how the job did, then Start.
         let ended = BarState::LibraryEnded(DownloadOutcome::Installed);
         assert_eq!(app.bar(None), ended);
         assert_eq!(app.bar(STEMS), ended);
@@ -674,6 +684,8 @@ mod tests {
         app.job.form_changed();
         assert!(is_ready(&app.bar(STEMS)));
         app.library.dismiss_outcome();
+        assert!(matches!(app.bar(None), BarState::Failed { .. }));
+        assert!(app.job.dismiss_run());
         assert_eq!(app.bar(None), BarState::Nothing);
 
         // A job at work goes before all of them.
@@ -682,6 +694,48 @@ mod tests {
         assert!(matches!(app.bar(None), BarState::Running(_)));
         let _ = app.library.enqueue("b", false);
         assert!(matches!(app.bar(None), BarState::Running(_)));
+    }
+
+    #[test]
+    fn the_newer_of_two_results_shows_first() {
+        let failed = |state: &BarState| matches!(state, BarState::Failed { .. });
+        let downloaded = BarState::LibraryEnded(DownloadOutcome::Installed);
+        let mut app = App::with_link();
+        app.job.edit_options(|o| {
+            o.midi_enabled = true;
+            o.run_main_midi = true;
+        });
+        app.open("Demo");
+        // The form isn't changed in between.
+        app.start(REDO);
+        app.finish(Err(Error::Busy));
+        app.open("Demo");
+        app.end_download();
+        for page in [None, STEMS, MMO] {
+            assert_eq!(app.bar(page), downloaded);
+        }
+        assert!(failed(&app.bar(REDO)), "no downloads there");
+        app.library.dismiss_outcome();
+        for page in [None, STEMS, REDO] {
+            assert!(failed(&app.bar(page)), "the older one is still there");
+        }
+
+        // The other way round.
+        app.end_download();
+        app.start(STEMS);
+        app.finish(Err(Error::Busy));
+        assert!(failed(&app.bar(None)) && failed(&app.bar(STEMS)));
+        assert!(app.job.dismiss_run());
+        assert_eq!(app.bar(None), downloaded);
+        assert_eq!(app.bar(STEMS), downloaded);
+
+        // A change in the form is newer than both.
+        app.start(STEMS);
+        app.finish(Err(Error::Busy));
+        app.end_download();
+        app.job.form_changed();
+        assert!(is_ready(&app.bar(STEMS)));
+        assert_eq!(app.bar(None), downloaded);
     }
 
     #[test]
