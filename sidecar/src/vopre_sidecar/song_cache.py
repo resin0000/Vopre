@@ -20,6 +20,7 @@ r"""
 - 認出這個資料夾屬於哪首歌（source_id），不同來源的同名歌不會覆蓋它
 - 記住使用者為這首歌選的兩倍／一半速度（bpm），之後重做都沿用（沒有就是用偵測值）
 - 記住這個資料夾裡的分軌補了幾秒空白（lead_in_sec）、調性（key）與和聲聲部數（backing_voices）
+- 記住這個資料夾裡的 MIDI 補了幾秒空白（midi_lead_in_sec）：只重做其中一個 MIDI 時，分軌和新的 MIDI 都要補得一樣
 不認得的欄位一律保留。
 
 快取只用歌名找，所以同名的兩首歌可能共用一個快取位置：快取屬於哪個資料夾的歌，看 owns_cache。
@@ -308,7 +309,7 @@ def remember_output_dir(paths, meta):
     """
     記下這首歌輸出到哪裡，之後「只重做 MIDI」會輸出回同一個地方；也在輸出資料夾留下標記檔。
     換了輸出資料夾時，改過的速度以上次的資料夾為準（上次沒有改過，新資料夾也不留舊的），
-    調性與和聲聲部數一起帶過去；lead_in_sec 說的是那個資料夾裡的分軌，不帶。
+    調性與和聲聲部數一起帶過去；lead_in_sec 與 midi_lead_in_sec 說的是那個資料夾裡的檔案，不帶。
     """
     source_id = meta.get("source_id")
     last = SongPaths(paths.song_name, base_dir=home_dir(paths.song_name, meta)) if meta.get("output_dir") else None
@@ -339,8 +340,17 @@ def corrected_bpm(paths, source_id):
 
 
 def marked_lead_in(paths):
-    """標記檔記的前置空白秒數；沒有或不合理時回傳 None。"""
-    value = (load_marker(paths) or {}).get("lead_in_sec")
+    """標記檔記的分軌前置空白秒數；沒有或不合理時回傳 None。"""
+    return _marked_seconds(paths, "lead_in_sec")
+
+
+def marked_midi_lead_in(paths):
+    """標記檔記的 MIDI 前置空白秒數；沒有或不合理時回傳 None。"""
+    return _marked_seconds(paths, "midi_lead_in_sec")
+
+
+def _marked_seconds(paths, name):
+    value = (load_marker(paths) or {}).get(name)
     return float(value) if _is_number(value) and value >= 0 else None
 
 

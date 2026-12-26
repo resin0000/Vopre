@@ -99,7 +99,10 @@ def _finish_song_dir(paths):
         return kept
     marker = load_marker(paths)
     if marker is not None:
-        update_marker(paths, marker.get("source_id"), bpm=None, lead_in_sec=None, key=None, backing_voices=None)
+        update_marker(
+            paths, marker.get("source_id"),
+            bpm=None, lead_in_sec=None, midi_lead_in_sec=None, key=None, backing_voices=None,
+        )
     return kept
 
 

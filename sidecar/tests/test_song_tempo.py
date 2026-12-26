@@ -1,4 +1,5 @@
-"""The tempo chosen for a song: which one a job uses, when it is remembered, and where it is kept."""
+"""The tempo chosen for a song: which one a job uses, when it is remembered, and where it is kept.
+Also that a job for one MIDI file keeps in step with the other one."""
 
 import json
 import os
@@ -11,10 +12,11 @@ import pretty_midi
 import pytest
 import soundfile as sf
 
-from vopre_sidecar import pack_export, pipeline, song_cache
+from vopre_sidecar import file_locks, pack_export, pipeline, song_cache
 from vopre_sidecar.beat_grid import TempoGrid
 from vopre_sidecar.midi_transcribe import _write_midi
 from vopre_sidecar.song_delete import delete_song
+from vopre_sidecar.user_errors import UserError
 
 SR = 8000
 X2 = {"manual_bpm": 140.0, "remember_bpm": True}
@@ -24,6 +26,11 @@ STEMS_ONLY = {"run_main_midi": False, "run_backing_midi": False}
 def _wav(path):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     sf.write(path, np.zeros((SR, 2), dtype="float32"), SR)
+
+
+def _silence(wav):
+    """Seconds that a job put before a stem; the raw ones are all one second long."""
+    return sf.info(wav).duration - 1.0
 
 
 def _marker(paths):
@@ -51,6 +58,8 @@ def song(tmp_path, monkeypatch):
         cancel=threading.Event(),
         cancel_at=None,
         separations=0,
+        notes=True,
+        first_beat=0.5,
     )
 
     def separate(_source_wav, _temp_dir, paths, progress=None, **_kwargs):
@@ -59,12 +68,20 @@ def song(tmp_path, monkeypatch):
         for target in (paths.raw_inst_target, paths.raw_main_target, paths.raw_backing_target):
             _wav(target)
 
-    def main_midi(_audio, mid, midi_tempo, **_kwargs):
-        _write_midi([pretty_midi.Instrument(0, name="Main_Vocal")], mid, midi_tempo)
+    def write_midi(name, audio, mid, midi_tempo):
+        """One note where the singing starts: after the silence that the job put before the stem."""
+        track = pretty_midi.Instrument(0, name=name)
+        if state.notes:
+            start = _silence(audio)
+            track.notes.append(pretty_midi.Note(100, 60, start, start + 0.5))
+        _write_midi([track], mid, midi_tempo)
+
+    def main_midi(audio, mid, midi_tempo, **_kwargs):
+        write_midi("Main_Vocal", audio, mid, midi_tempo)
         return [], None
 
-    def backing_midi(_audio, mid, midi_tempo, **_kwargs):
-        _write_midi([pretty_midi.Instrument(0, name="Backing")], mid, midi_tempo)
+    def backing_midi(audio, mid, midi_tempo, **_kwargs):
+        write_midi("Backing", audio, mid, midi_tempo)
         return 1
 
     def video(*_args, **_kwargs):
@@ -75,7 +92,7 @@ def song(tmp_path, monkeypatch):
     monkeypatch.setattr(pipeline, "probe_source", lambda _url, _file: ("Song", "src-1"))
     monkeypatch.setattr(pipeline, "prepare_source_wav", lambda *_args: str(tmp_path / "source.wav"))
     monkeypatch.setattr(pipeline, "separate_three_stems", separate)
-    monkeypatch.setattr(pipeline, "detect_tempo_grid", lambda *_args, **_kwargs: TempoGrid(69.8, 0.5))
+    monkeypatch.setattr(pipeline, "detect_tempo_grid", lambda *_args, **_kwargs: TempoGrid(69.8, state.first_beat))
     monkeypatch.setattr(pipeline, "analyze_harmonic_chroma_with_blocks", lambda _path: ([1.0] + [0.0] * 11, []))
     monkeypatch.setattr(pipeline, "transcribe_main_vocal", main_midi)
     monkeypatch.setattr(pipeline, "transcribe_backing_vocal", backing_midi)
@@ -305,3 +322,225 @@ def test_a_delete_that_keeps_files_resets_the_marker(song):
     assert delete_song("Song", song.paths.song_dir) == ["my take.wav"]
     assert _marker(song.paths) == {"source_id": "src-1"}
     assert song.process()["bpm"] == "70"
+
+
+# --- one MIDI file made again, the other one kept -----------------------------
+
+ONLY = {"main": {"run_backing_midi": False}, "backing": {"run_main_midi": False}}
+one_part = pytest.mark.parametrize("part", ONLY)
+AT_150 = {"manual_bpm": 150.0}
+AT_90 = {"manual_bpm": 90.0}
+
+
+def _all_fields(paths):
+    with open(paths.marker_path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def _midi(path):
+    """(tempo, start of the first note) of a MIDI file."""
+    midi = pretty_midi.PrettyMIDI(path)
+    return round(midi.get_tempo_changes()[1][0], 2), round(midi.instruments[0].notes[0].start, 2)
+
+
+def _stems_lead_in(paths):
+    (lead_in,) = {round(_silence(stem), 2) for stem in (paths.out_inst, paths.out_main, paths.out_backing)}
+    assert round(_all_fields(paths)["lead_in_sec"], 2) == lead_in
+    return lead_in
+
+
+def _in_step(paths):
+    """The (tempo, lead-in) that both MIDI files, the stems and the marker share."""
+    main = _midi(paths.main_mid)
+    assert _midi(paths.backing_mid) == main
+    assert _stems_lead_in(paths) == main[1]
+    assert round(_all_fields(paths)["midi_lead_in_sec"], 2) == main[1]
+    return main
+
+
+def _made_and_kept(paths, part):
+    return (paths.main_mid, paths.backing_mid) if part == "main" else (paths.backing_mid, paths.main_mid)
+
+
+def _snapshot(paths):
+    return {
+        os.path.join(folder, name): (os.stat(os.path.join(folder, name)).st_mtime_ns, _read(os.path.join(folder, name)))
+        for top in (paths.song_dir, paths.cache_dir)
+        for folder, _, names in os.walk(top)
+        for name in names
+    }
+
+
+def _read(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def _refused(song, job, **params):
+    """The error of a job that must stop before it names the song or writes anything."""
+    before, named = _snapshot(song.paths), []
+    with pytest.raises(UserError) as refused:
+        job(on_song=lambda *names: named.append(names), **params)
+    assert named == []
+    assert _snapshot(song.paths) == before
+    return refused.value
+
+
+@one_part
+def test_one_part_without_a_tempo_uses_that_of_the_kept_file(song, part):
+    song.redo(midi=X2)
+    song.redo(midi=AT_150)
+    made, kept = _made_and_kept(song.paths, part)
+    before = _read(kept)
+    os.remove(made)
+
+    result = song.redo(**ONLY[part])
+    assert _in_step(song.paths) == (150.0, 1.1)
+    assert _read(kept) == before
+    assert result["bpm"] == "150"
+    assert "same as the other MIDI" in result["summary_md"]["en"]
+    assert _marker(song.paths)["bpm"] == 140.0, "the corrected tempo stays for jobs that make both"
+    assert song.redo()["bpm"] == "140"
+
+
+@one_part
+@pytest.mark.parametrize(("first", "typed"), [(150.0, 150.0), (123.45, 123.454)])
+def test_the_tempo_of_the_kept_file_can_be_typed(song, part, first, typed):
+    song.redo(midi={"manual_bpm": first})
+    os.remove(_made_and_kept(song.paths, part)[0])
+    result = song.redo(midi={"manual_bpm": typed}, **ONLY[part])
+    assert _in_step(song.paths)[0] == first
+    assert "manual" in result["summary_md"]["en"]
+
+
+@one_part
+def test_one_part_at_another_tempo_is_refused(song, part):
+    song.redo(midi=AT_150)
+    error = _refused(song, song.redo, midi={"manual_bpm": 90.0, "remember_bpm": True}, **ONLY[part])
+    assert (error.key, error.values) == ("error.tempo_differs", {"bpm": "150"})
+    assert _in_step(song.paths) == (150.0, 1.1)
+
+
+@one_part
+def test_a_new_job_at_another_tempo_is_refused_before_the_separation(song, part):
+    song.redo(midi=AT_150)
+    error = _refused(song, song.process, midi=AT_90, sep_mode="quality", **ONLY[part])
+    assert (error.key, error.values) == ("error.tempo_differs", {"bpm": "150"})
+    assert song.separations == 1
+
+
+@one_part
+def test_a_new_separation_keeps_the_lead_in_of_the_kept_file(song, part):
+    song.redo(midi=AT_150)
+    os.remove(_made_and_kept(song.paths, part)[0])
+    song.first_beat = 0.3
+    assert song.process(sep_mode="quality", **ONLY[part])["pad_sec"] == 1.1
+    assert song.separations == 2
+    assert _in_step(song.paths) == (150.0, 1.1)
+
+
+@one_part
+@pytest.mark.parametrize("marked", [None, "1.1", -1, True, float("nan")])
+def test_the_lead_in_is_worked_out_when_the_marker_does_not_have_it(song, part, marked):
+    song.redo(midi=AT_150)
+    fields = _all_fields(song.paths)
+    del fields["midi_lead_in_sec"]
+    _set_marker(song.paths, **fields, **({} if marked is None else {"midi_lead_in_sec": marked}))
+    song.first_beat = 0.3
+    song.process(sep_mode="quality", **ONLY[part])
+    made, kept = _made_and_kept(song.paths, part)
+    assert (_midi(made), _midi(kept)) == ((150.0, 1.3), (150.0, 1.1))
+    assert _stems_lead_in(song.paths) == 1.3
+    assert _all_fields(song.paths)["midi_lead_in_sec"] == 1.3
+
+
+@one_part
+def test_jobs_without_midi_do_not_lose_the_lead_in_of_the_midi(song, part):
+    song.redo(midi=AT_150)
+    song.first_beat = 0.3
+    song.process(sep_mode="quality", **STEMS_ONLY)
+    song.mmo()
+    assert _stems_lead_in(song.paths) == 0.0
+    assert _all_fields(song.paths)["midi_lead_in_sec"] == 1.1
+    song.redo(**ONLY[part])
+    assert _in_step(song.paths) == (150.0, 1.1)
+
+
+@pytest.mark.parametrize(
+    ("stage", "left"), [("analyze_key", 1.1), ("pad_stems", 1.1), ("main_midi", None), ("backing_midi", None)]
+)
+def test_a_cancelled_job_leaves_no_wrong_lead_in_of_the_midi(song, stage, left):
+    song.redo(midi=AT_150)
+    song.first_beat = 0.3
+    with pytest.raises(pipeline.PipelineCancelled) as cancelled:
+        song.process(cancel_at=stage, midi=AT_90, sep_mode="quality")
+    assert cancelled.value.stage == stage
+    assert _all_fields(song.paths).get("midi_lead_in_sec") == left
+    assert _midi(song.paths.main_mid) == ((150.0, 1.1) if left else (90.0, 2.37))
+    song.redo(midi=AT_90)
+    assert _in_step(song.paths) == (90.0, 2.37)
+
+
+@one_part
+def test_a_cancelled_job_for_one_part_leaves_the_lead_in_that_is_still_right(song, part):
+    song.redo(midi=AT_150)
+    with pytest.raises(pipeline.PipelineCancelled):
+        song.redo(cancel_at=f"{part}_midi", **ONLY[part])
+    assert _in_step(song.paths) == (150.0, 1.1)
+
+
+@one_part
+def test_a_folder_without_the_other_midi_takes_any_tempo(song, part):
+    song.redo(midi=AT_150)
+    before = _snapshot(song.paths)
+    song.redo(midi=AT_90, output_dir=song.other_dir, **ONLY[part])
+    other = song_cache.SongPaths("Song", song.other_dir)
+    made, missing = _made_and_kept(other, part)
+    assert _midi(made) == (90.0, 2.17)
+    assert not os.path.exists(missing)
+    assert _stems_lead_in(other) == 2.17
+    after = _snapshot(song.paths)
+    assert {p: after[p] for p in before if p.startswith(song.paths.song_dir)} == {
+        p: content for p, content in before.items() if p.startswith(song.paths.song_dir)
+    }
+
+
+@one_part
+@pytest.mark.parametrize("kept_file", [b"not midi", b"", "no notes"])
+def test_a_kept_file_that_says_nothing_does_not_count(song, part, kept_file):
+    song.notes = kept_file != "no notes"
+    song.redo(midi=AT_150)
+    song.notes = True
+    made, kept = _made_and_kept(song.paths, part)
+    if kept_file != "no notes":
+        with open(kept, "wb") as f:
+            f.write(kept_file)
+    assert song.redo(**ONLY[part])["bpm"] == "70"
+    song.redo(midi=AT_90, **ONLY[part])
+    assert _midi(made) == (90.0, 2.17)
+    assert _stems_lead_in(song.paths) == 2.17
+
+
+@one_part
+def test_a_kept_file_that_is_locked(song, part, monkeypatch):
+    song.redo(midi=AT_150)
+    kept = _made_and_kept(song.paths, part)[1]
+    tries, locked_for = [], 1000
+
+    def locked(path, *args, **kwargs):
+        if path == kept and len(tries) < locked_for:
+            tries.append(path)
+            raise PermissionError(13, "in use", path)
+        return open(path, *args, **kwargs)
+
+    monkeypatch.setattr(pipeline, "open", locked, raising=False)
+    monkeypatch.setattr(file_locks, "LOCK_WAIT_SEC", 0.2)
+    for job in (song.redo, song.process):
+        error = _refused(song, job, midi=AT_90, **ONLY[part])
+        assert (error.key, error.values) == ("error.file_in_use", {"path": kept})
+    assert len(tries) > 2
+
+    # It lets go in time
+    tries.clear()
+    locked_for = 2
+    assert _refused(song, song.redo, midi=AT_90, **ONLY[part]).key == "error.tempo_differs"

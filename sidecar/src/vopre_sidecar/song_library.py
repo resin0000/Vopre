@@ -3,7 +3,7 @@
 
 成品可能在任何一個輸出資料夾裡。預設的一定會找；其他的記在資料夾的 song_folders.json：
     {"folders": [絕對路徑, …], "filled": true}
-每個工作會加上它寫入的那個；filled 表示已經從以前的 meta.json 補過一次。
+每個工作會加上它寫入的那個；filled 表示以前的 meta.json 記的都補完了，還有無法確定的就是 false，之後再補。
 預設資料夾不記，這樣整個資料夾搬走或複製後，不會連舊位置一起帶過去。
 
 一首歌是（歌名, 資料夾）。快取只用歌名找，屬於誰見 song_cache.owns_cache。
@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from . import song_cache
 from .config import APP_HOME
 from .song_cache import (
+    DELETING,
     MMO_FORMATS,
     SongPaths,
     cached_song_paths,
@@ -102,27 +103,42 @@ def remember_song_folder(paths):
 
 
 def _fill_from_caches():
-    """第一次：從快取記的輸出位置補上。只收現在還在、而且真的有那首歌標記檔的資料夾。"""
+    """
+    從快取記的輸出位置補上，全部都確定之後就不再做。歌曲資料夾還在的，要真的有那首歌的標記檔才收。
+    不在的（例如硬碟沒接）也先收：等硬碟接回來時，快取可能已經清掉了。收錯也沒關係，找歌時還會看標記檔。
+    """
     try:
         if _read_folders()[1]:
             return
     except OSError:
         return
-    found = []
+    found, complete = [], True
     for name in song_cache.subfolders(song_cache.SONG_CACHE_DIR):
+        if name.endswith(DELETING):
+            continue
         try:
             paths = cached_song_paths(name)
             parent = os.path.dirname(os.path.abspath(paths.song_dir))
             marker = load_marker(paths)
-            if (
-                is_valid_marker(marker)
-                and same_source(marker["source_id"], load_meta(paths).get("source_id"))
-                and not is_other_songs_dir(parent)
-            ):
+            if is_valid_marker(marker):
+                wanted = same_source(marker["source_id"], load_meta(paths).get("source_id"))
+            else:
+                wanted = marker is None and not os.path.isdir(paths.song_dir)
+                if wanted and is_gone(paths) and _is_named_like_default(parent):
+                    # 可能是這個資料夾複製來源的 songs，不在時 is_other_songs_dir 看不出來：等它回來再說
+                    complete = False
+                    continue
+            if wanted and not is_other_songs_dir(parent):
                 found.append(parent)
         except OSError as exc:
             _warn(name, exc)
-    add_song_folders(found, filled=True)
+            complete = False
+    add_song_folders(found, filled=complete)
+
+
+def _is_named_like_default(folder):
+    default = os.path.basename(song_cache.BASE_OUTPUT_DIR)
+    return os.path.normcase(os.path.basename(folder)) == os.path.normcase(default)
 
 
 # ---------------------------------------------------------------------------

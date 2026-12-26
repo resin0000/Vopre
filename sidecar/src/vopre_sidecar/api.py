@@ -18,7 +18,7 @@ import time
 import traceback
 from dataclasses import fields
 
-from .i18n import LANGUAGES, in_each_language, set_language
+from .i18n import LANGUAGES, in_each_language, set_language, tr
 from .rpc import INTERNAL_ERROR, MODELS_MISSING, REQUEST_CANCELLED, InvalidParams, Request, RpcError, Server
 from .user_errors import as_user_error, require_free_space
 
@@ -363,11 +363,14 @@ def _listed_song(name, song_dir=None, tidy=True):
     """A song of songs.list. Nothing else is accepted, so no path can lead elsewhere."""
     from .song_library import find_song
 
-    song = None
-    if isinstance(name, str) and (song_dir is None or isinstance(song_dir, str)):
-        song = find_song(name, song_dir, tidy)
+    problem = f"unknown song: {name!r} in {song_dir!r}" if song_dir else f"unknown song: {name!r}"
+    if not isinstance(name, str) or not (song_dir is None or isinstance(song_dir, str)):
+        raise InvalidParams(problem)
+    song = find_song(name, song_dir, tidy)
     if song is None:
-        raise InvalidParams(f"unknown song: {name!r} in {song_dir!r}" if song_dir else f"unknown song: {name!r}")
+        # Removed since the app listed it: the user reads this one, the log keeps which song it was
+        print(f"[sidecar] {problem}", file=sys.stderr, flush=True)
+        raise InvalidParams(tr("error.song_not_found"))
     return song
 
 
