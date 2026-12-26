@@ -26,7 +26,7 @@ All screens have the same form:
 | ├ `Models` | from first opening, as long as the engine | `show hide count_text search read cancel_download dismiss_outcome unfinished view` | `on_download_end` |
 | ├ `Create` | as long as the engine | `create_form redo_form form redo_params start submit show_missing_model accept_files` | none |
 | ├ `Bar` | as long as the engine | `view is_open close covers` | see `BarEvent` |
-| └ `SettingsScreen` | as long as the engine | `scan_cache_size unfinished view` | see `SettingsEvent` |
+| └ `SettingsScreen` | as long as the engine | `scan_cache_size view` | see `SettingsEvent` |
 
 Pages:
 
@@ -111,6 +111,10 @@ Between screens:
   files of every song; `Trim` leaves the open one, whose name goes to `storage::auto_clean`.
 - **`Activity`** (`Copy`): `JobHandle` sets `job_busy`, the library sets `library_busy`. Whoever
   installs or deletes a model calls `models_changed()`; the others follow `models_revision()`.
+- **The update of the app** belongs to the shell (`shell/update.rs`), so it goes on when the engine is
+  replaced. Settings only shows it and sends `CheckUpdates` and `InstallUpdate`. It is a `Watched`
+  (`services/watched.rs`) that changes many times a second during an install: a `dynamic` that needs
+  something of it reads a memo without the progress, or it makes its views anew each time.
 - **Engine**: an `Arc<Engine>` in the props. Await its requests in a `work::spawn_in` task; run what
   blocks (downloads, disk scans) in `work::run`. Only the shell reads engine events and kills the
   engine. Exception: `Setup` kills one that it started but
@@ -242,8 +246,8 @@ Bind in `view()`, so that the key lives as long as the view: `on_key("escape", m
 - Every way the user closes the app calls `Shell::request_quit` (`shell/close_guard.rs`): the
   window has `close_on_press: false`, and `on_quit_request` gets the menu, the Dock and the quit
   keys. nsh's `quit()` doesn't ask again; only `request_quit` and the app update call it.
-- It asks while a screen's `unfinished()` gives some `Work` (`vopre-core/src/closing.rs`). New
-  long work goes in there, with a text under `app.close`.
+- It asks while `Shell::unfinished` gives some `Work` (`vopre-core/src/closing.rs`): that of the
+  screen, else an update being installed. New long work goes in there, with a text under `app.close`.
 - The system shutting down or logging out doesn't ask: nsh would hold it up, with an English text.
 - `on_app_quit` has 200 ms. The sidecar ends with the app; other programs have to be stopped there,
   as `Setup::stop_installer` does with uv.

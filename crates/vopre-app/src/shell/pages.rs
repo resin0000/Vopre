@@ -74,7 +74,6 @@ impl Pages {
     pub fn unfinished(self) -> Option<Work> {
         self.job
             .unfinished()
-            .or_else(|| self.settings.unfinished())
             .or_else(|| self.models.get()?.unfinished())
     }
 

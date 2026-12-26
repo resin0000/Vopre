@@ -7,6 +7,7 @@ mod keys;
 mod page;
 mod pages;
 mod sidebar;
+mod update;
 mod view;
 
 use std::path::PathBuf;
@@ -23,7 +24,7 @@ use nsh_core::platform::Appearance;
 use nsh_core::prelude::*;
 use vopre_core::engine::Engine;
 use vopre_core::settings::{MAX_UI_SCALE_PCT, MIN_UI_SCALE_PCT, Settings, ThemeChoice};
-use vopre_env::ReleaseUpdate;
+use vopre_core::update::UpdateState;
 use vopre_protocol::{Language, LanguageParams, Notification, SetLanguage};
 use vopre_sidecar::Event;
 
@@ -35,6 +36,7 @@ use crate::bar::BarEvent;
 use crate::first_run::{FirstRun, FirstRunEvent, FirstRunProps};
 use crate::i18n;
 use crate::job::{JobEvent, JobProps};
+use crate::services::watched::Watched;
 use crate::services::work;
 use crate::settings_view::{SettingsEvent, SettingsProps};
 use crate::setup::{Setup, SetupEvent, SetupProps};
@@ -69,7 +71,11 @@ struct Shell {
     engine_stopped: Signal<bool>,
     /// Counts while the engine runs.
     page: Signal<Page>,
-    update: Signal<Option<ReleaseUpdate>>,
+    /// The update of the app. It changes many times a second while one is installed, so make a
+    /// memo of what a `dynamic` needs of it.
+    update: Watched<UpdateState>,
+    /// Why installing the update failed, in the language it failed in.
+    update_error: Signal<String>,
     save: work::Debounce,
     /// The folder whose settings wait for `save`.
     unsaved: Stored<Option<PathBuf>>,
@@ -130,7 +136,8 @@ impl Shell {
             engine: stored(None),
             engine_stopped: signal(false),
             page: signal(Page::Stems),
-            update: signal(None),
+            update: Watched::new(UpdateState::default()),
+            update_error: signal(String::new()),
             // Settings change in bursts (sliders); write once things settle.
             save: work::Debounce::new(Duration::from_millis(400)),
             unsaved: stored(None),
@@ -151,9 +158,7 @@ impl Shell {
             return shell;
         }
         work::run(shell.root, vopre_env::check_latest_release, move |found| {
-            if found.is_some() {
-                shell.update.set(found);
-            }
+            shell.update.change(|state| state.found_at_start(found));
         });
         if launch.data_root.is_some() {
             shell.show_setup();
@@ -167,7 +172,8 @@ impl Shell {
     /// screen at all.
     #[cfg(debug_assertions)]
     fn start_demo(self, launch: &'static Launch) -> bool {
-        self.update.set(launch.demo.update());
+        self.update
+            .change(|state| state.found_at_start(launch.demo.update()));
         let (true, Some(root)) = (launch.demo.engine, launch.data_root.clone()) else {
             return launch.demo.gallery;
         };
@@ -319,7 +325,8 @@ impl Shell {
                         activity,
                         job,
                         settings: self.settings.read_only(),
-                        update: self.update.read_only(),
+                        update: self.update,
+                        update_error: self.update_error.read_only(),
                     },
                     emit,
                     self.emitter(self.turn.get(), Self::on_songs_event),
@@ -463,6 +470,8 @@ impl Shell {
             }
             SettingsEvent::ChangeDataFolder => self.change_data_folder(),
             SettingsEvent::CacheCleared => pages.songs.load_songs(),
+            SettingsEvent::CheckUpdates => self.check_updates(),
+            SettingsEvent::InstallUpdate => self.install_update(),
         }
     }
 

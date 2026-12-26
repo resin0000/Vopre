@@ -3,6 +3,7 @@
 use nsh_core::element::desktop::quit;
 use nsh_core::prelude::*;
 use vopre_core::closing::Work;
+use vopre_core::update::UpdateState;
 
 use super::{Screen, Shell};
 use crate::t;
@@ -11,11 +12,12 @@ use crate::ui::{Confirm, confirm_while, is_asking};
 impl Shell {
     /// What closing the app now would cut short. Tracked.
     fn unfinished(self) -> Option<Work> {
-        match self.screen.get() {
+        let of_screen = match self.screen.get() {
             Screen::Blank | Screen::FirstRun(_) => None,
             Screen::Setup(setup) => setup.unfinished(),
             Screen::Job(pages) => pages.get().unfinished(),
-        }
+        };
+        of_screen.or_else(|| self.update.with(UpdateState::unfinished))
     }
 
     /// Every way the user closes the app ends up here. (The system shutting down doesn't, and

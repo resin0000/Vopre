@@ -5,23 +5,20 @@ mod appearance;
 mod compute;
 mod parts;
 mod storage;
-mod watched;
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use nsh_core::prelude::*;
-use vopre_core::closing::Work;
 use vopre_core::engine::Engine;
 use vopre_core::job::Cleaning;
 use vopre_core::settings::{Settings, ThemeChoice};
 use vopre_core::update::UpdateState;
-use vopre_env::ReleaseUpdate;
 use vopre_protocol::Language;
 
-use self::watched::Watched;
 use crate::activity::Activity;
 use crate::job::JobHandle;
+use crate::services::watched::Watched;
 use crate::ui::{BAR_ROOM, col, rem, scroll_from};
 
 pub struct SettingsProps {
@@ -32,8 +29,10 @@ pub struct SettingsProps {
     /// The app's settings as they are now, whoever changed them. Read-only: ask for a change with
     /// an event, and the new value comes back here.
     pub settings: ReadSignal<Settings>,
-    /// The newer release the shell found at start, if any (`UpdateState::new` takes it).
-    pub update: ReadSignal<Option<ReleaseUpdate>>,
+    /// The update of the app, which the shell looks for and installs. Only to be read here.
+    pub update: Watched<UpdateState>,
+    /// Why installing it failed.
+    pub update_error: ReadSignal<String>,
 }
 
 pub enum SettingsEvent {
@@ -49,6 +48,9 @@ pub enum SettingsEvent {
     ChangeDataFolder,
     /// The song cache was emptied by this screen: the job screen reads its songs again.
     CacheCleared,
+    CheckUpdates,
+    /// Install the release that was found, and restart.
+    InstallUpdate,
 }
 
 /// Lives as long as the engine; its view comes and goes with the pages. This screen also cleans up
@@ -67,8 +69,7 @@ pub struct SettingsScreen {
     /// The measuring under way, which a cleanup replaces.
     cache_scan: Stored<Option<Spawned<()>>>,
     update: Watched<UpdateState>,
-    /// Why installing the update failed, in the language it failed in.
-    update_error: Signal<String>,
+    update_error: ReadSignal<String>,
     scrolled: Stored<Points>,
 }
 
@@ -80,6 +81,7 @@ impl SettingsScreen {
             job,
             settings,
             update,
+            update_error,
         } = props;
         let this = Self {
             scope: Owner::current(),
@@ -91,8 +93,8 @@ impl SettingsScreen {
             cache_bytes: signal(None),
             clearing_cache: signal(false),
             cache_scan: stored(None),
-            update: Watched::new(UpdateState::new(update.get_untracked())),
-            update_error: signal(String::new()),
+            update,
+            update_error,
             scrolled: stored(px(0.0)),
         };
         // No job is running yet, so leftovers in tmp are from an interrupted run.
@@ -107,17 +109,7 @@ impl SettingsScreen {
                 untracked(|| this.auto_clean_cache(settings.with(|s| s.cache_limit_mb)));
             }
         });
-        effect(move || {
-            if let Some(found) = update.get() {
-                untracked(|| this.update.change(|state| state.available = Some(found)));
-            }
-        });
         this
-    }
-
-    /// What closing the app would cut short. Tracked.
-    pub fn unfinished(self) -> Option<Work> {
-        self.update.with(UpdateState::unfinished)
     }
 
     fn emit(self, event: SettingsEvent) {

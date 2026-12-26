@@ -2,7 +2,7 @@
 
 use nsh_core::prelude::*;
 
-pub(super) struct Watched<T: 'static> {
+pub struct Watched<T: 'static> {
     value: Stored<T>,
     changes: Signal<u64>,
 }

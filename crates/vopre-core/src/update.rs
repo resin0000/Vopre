@@ -19,16 +19,17 @@ pub struct UpdateState {
 }
 
 impl UpdateState {
-    pub fn new(available: Option<ReleaseUpdate>) -> Self {
-        Self {
-            available,
-            ..Self::default()
+    /// The app looked for a newer release by itself when it started. The user may have begun another
+    /// check since, which goes on, or an install.
+    pub fn found_at_start(&mut self, found: Option<ReleaseUpdate>) {
+        if found.is_some() && self.installing.is_none() {
+            self.available = found;
         }
     }
 
-    /// Returns `false` when a check is already running.
+    /// Returns `false` when a check is already running, or an install.
     pub fn begin_check(&mut self) -> bool {
-        if self.checking {
+        if self.checking || self.installing.is_some() {
             return false;
         }
         self.checking = true;
@@ -36,8 +37,12 @@ impl UpdateState {
         true
     }
 
+    /// During an install `available` stays: it names what is being installed.
     pub fn finish_check(&mut self, found: Option<ReleaseUpdate>) {
         self.checking = false;
+        if self.installing.is_some() {
+            return;
+        }
         if found.is_some() {
             self.available = found;
         } else {
@@ -110,9 +115,63 @@ mod tests {
         }
     }
 
+    /// With an update that can be installed.
+    fn found() -> UpdateState {
+        UpdateState {
+            available: Some(release(true)),
+            ..UpdateState::default()
+        }
+    }
+
+    fn newer() -> Option<ReleaseUpdate> {
+        Some(ReleaseUpdate {
+            version: "9.1.0".into(),
+            ..release(true)
+        })
+    }
+
+    #[test]
+    fn a_check_that_ends_during_an_install_only_ends() {
+        for result in [None, newer()] {
+            let mut u = found();
+            assert!(u.begin_check());
+            assert!(u.begin_install(false).is_some());
+            u.finish_check(result);
+            assert!(!u.checking && !u.up_to_date);
+            assert_eq!(u.available, Some(release(true)));
+            assert_eq!(u.installing, Some(0));
+            assert!(!u.begin_check(), "no new one until the install ends");
+            u.finish_install(false);
+            assert!(u.begin_check());
+        }
+    }
+
+    #[test]
+    fn the_check_at_start_leaves_an_install_and_another_check_alone() {
+        for result in [None, newer()] {
+            let mut u = found();
+            assert!(u.begin_install(false).is_some());
+            u.found_at_start(result);
+            assert_eq!(u.available, Some(release(true)));
+        }
+        let mut u = UpdateState::default();
+        assert!(u.begin_check());
+        u.found_at_start(None);
+        assert!(u.checking && !u.up_to_date && u.available.is_none());
+        u.found_at_start(newer());
+        assert!(u.checking);
+        assert_eq!(u.available, newer());
+        u.found_at_start(None);
+        assert_eq!(u.available, newer());
+        assert!(u.begin_install(false).is_some());
+        u.found_at_start(Some(release(true)));
+        assert!(u.checking);
+        assert_eq!(u.available, newer());
+    }
+
     #[test]
     fn a_check_keeps_an_update_found_before() {
-        let mut u = UpdateState::new(Some(release(true)));
+        let mut u = found();
         assert!(u.begin_check());
         assert!(!u.begin_check());
         u.finish_check(None);
@@ -126,7 +185,7 @@ mod tests {
 
     #[test]
     fn installing_waits_for_the_job_and_falls_back_after_a_failure() {
-        let mut u = UpdateState::new(Some(release(true)));
+        let mut u = found();
         assert_eq!(u.begin_install(true), None);
         assert!(u.begin_install(false).is_some());
         assert_eq!(u.begin_install(false), None);

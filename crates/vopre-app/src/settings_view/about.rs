@@ -1,12 +1,10 @@
 //! The version and its updates, reporting a problem, and the license.
 
-use nsh_core::element::desktop::quit;
 use nsh_core::prelude::*;
-use vopre_core::update;
 
-use super::SettingsScreen;
 use super::parts::caption;
-use crate::services::{open, work};
+use super::{SettingsEvent, SettingsScreen};
+use crate::services::open;
 use crate::t;
 use crate::ui::{Icon, button, group, option_row, row};
 
@@ -98,7 +96,8 @@ impl SettingsScreen {
             .child(
                 button(|| t!("settings_tab.about.check_update"))
                     .loading(move || self.update.with(|state| state.checking))
-                    .on_press(move || self.check_updates()),
+                    .disabled(move || self.update.with(|state| state.installing.is_some()))
+                    .on_press(move || self.emit(SettingsEvent::CheckUpdates)),
             )
     }
 
@@ -115,49 +114,6 @@ impl SettingsScreen {
                     t!("settings_tab.about.install_hint")
                 }
             })
-            .on_press(move || self.install_update())
-    }
-
-    fn check_updates(self) {
-        if !self.update.change(|state| state.begin_check()) {
-            return;
-        }
-        work::run(self.scope, vopre_env::check_latest_release, move |found| {
-            self.update.change(|state| state.finish_check(found));
-        });
-    }
-
-    /// Download the new version, swap it in and restart. When that fails (the app folder isn't
-    /// writable, say), show why and offer the release page.
-    fn install_update(self) {
-        let job_busy = untracked(|| self.activity.is_job_busy());
-        let Some(asset) = self.update.change(|state| state.begin_install(job_busy)) else {
-            return;
-        };
-        work::run_with_progress(
-            self.scope,
-            move |report| update::download_and_apply(&asset, report),
-            move |batch| self.update.change(|state| state.on_install_progress(batch)),
-            move |applied| {
-                let restarted = applied.and_then(|exe| {
-                    std::process::Command::new(&exe)
-                        .args(std::env::args_os().skip(1))
-                        .spawn()
-                        .map_err(vopre_env::Error::from)
-                });
-                match &restarted {
-                    Ok(_) => quit(),
-                    Err(err) => {
-                        log::warn!("update failed: {err}");
-                        self.update_error.set(t!(
-                            "settings_tab.about.update_failed",
-                            error = err.to_string()
-                        ));
-                    }
-                }
-                self.update
-                    .change(|state| state.finish_install(restarted.is_ok()));
-            },
-        );
+            .on_press(move || self.emit(SettingsEvent::InstallUpdate))
     }
 }
