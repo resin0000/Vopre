@@ -214,7 +214,8 @@ Another song of the same name has no `original`, no redo, and leaves the cache a
 
 `songs.info` describes a song from the files that are in its folder now, without running anything. Without
 `dir` it takes the song of this name that has the cache, else the newest one. A song that isn't in
-`songs.list` is `INVALID_PARAMS`, here and for `songs.delete`.
+`songs.list` is `INVALID_PARAMS`, here and for `songs.delete`; the message is then text for the user, in the
+session language.
 
 ```json
 {"dir": "…", "bpm": "140", "can_delete": true, "can_redo": true,
@@ -344,7 +345,7 @@ step is cached, so the next run continues from there.
 
 | Code | Meaning |
 |---|---|
-| -32700 / -32600 / -32601 / -32602 | parse error / invalid request / unknown method / bad params |
+| -32700 / -32600 / -32601 / -32602 | parse error / invalid request / unknown method / bad params. The `message` is in English and not meant for the user, except when `songs.info` or `songs.delete` can't find the song |
 | -32603 | the request failed; `data` = `{type, traceback}` when there is one. For causes `job.run` and `songs.delete` know (download, disk space, missing stems, a missing or taken folder, a file in use) `message` is text for the user in the session language, otherwise `Type: text`. For those causes `job.run` also sends the text in every language as `data.messages` (`{"zhtw": …, "zhcn": …, "en": …, "ja": …, "ko": …}`), so a failed job follows a later language switch |
 | -32001 | `BUSY`: another exclusive job is running |
 | -32002 | `NOT_INITIALIZED` |

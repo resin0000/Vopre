@@ -752,6 +752,42 @@ def test_pairs_that_are_not_listed_are_refused(app):
     assert _snapshot(app.tmp / "data", other) == before
 
 
+@pytest.mark.parametrize("language", list(i18n.LANGUAGES))
+def test_a_song_that_is_gone_is_explained_in_the_users_language(app, capfd, language):
+    app.separate("Song", "a")
+    (song,) = app.listed()
+    shutil.rmtree(song["dir"])
+    app.trim("Song")
+    i18n.set_language(language)
+    expected = {"code": rpc.INVALID_PARAMS, "message": i18n.messages()["error.song_not_found"][i18n.LOCALES[language]]}
+    capfd.readouterr()
+    for method, params in [
+        ("songs.info", {"name": "Song"}),
+        ("songs.info", {"name": "Song", "dir": song["dir"]}),
+        ("songs.delete", {"name": "Song", "dir": song["dir"]}),
+    ]:
+        assert app.call(method, **params)["error"] == expected
+        logged = capfd.readouterr().err
+        assert "'Song'" in logged and ("dir" not in params or repr(song["dir"]) in logged)
+
+
+@pytest.mark.parametrize(
+    "method, params",
+    [
+        ("songs.info", {}),
+        ("songs.info", {"name": 5}),
+        ("songs.info", {"name": "Song", "dir": 5}),
+        ("songs.delete", {"name": "Song"}),
+        ("songs.delete", {"name": "Song", "dir": 5}),
+        ("songs.delete", {"name": 5, "dir": "x"}),
+    ],
+)
+def test_names_and_folders_of_the_wrong_type_are_no_missing_song(app, method, params):
+    """Only a bug sends those, so the text is not the one for the user."""
+    error = app.call(method, **params)["error"]
+    assert error["code"] == rpc.INVALID_PARAMS and error["message"] != tr("error.song_not_found")
+
+
 @pytest.mark.parametrize(
     "source",
     [
