@@ -507,7 +507,8 @@ mod tests {
             download,
         };
         assert_eq!(app.bar(None), cancelling(true));
-        app.job.download_failed(vopre_env::Error::Cancelled);
+        let stopped = Err(vopre_env::Error::Cancelled);
+        assert!(!app.job.finish_download(stopped));
         let cancelled = |after, download| BarState::Cancelled {
             job: about.clone(),
             after,
