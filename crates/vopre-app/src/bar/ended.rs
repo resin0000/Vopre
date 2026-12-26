@@ -4,7 +4,7 @@ use nsh_core::prelude::*;
 use vopre_core::bar::BarState;
 use vopre_core::library::DownloadOutcome;
 
-use super::{Bar, BarEvent, Room, texts, title, words};
+use super::{Bar, BarEvent, Room, takes_presses, texts, title, words};
 use crate::job::texts::{job_error, start_blocker};
 use crate::services::open;
 use crate::t;
@@ -97,18 +97,13 @@ impl Bar {
         });
         let blocked = computed(move || blocker.get().is_some());
         let reason = move || blocker.get().map(start_blocker).unwrap_or_default();
-        // Takes the presses of the button while that is off, which would open the details.
-        view()
-            .accessible(false)
-            .focusable(false)
-            .on_press(|| {})
-            .tooltip(tooltip(reason).disabled(move || !blocked.get()))
-            .child(
-                button(|| t!("bar.try_again"))
-                    .primary()
-                    .disabled(blocked)
-                    .on_press(move || self.send(BarEvent::TryAgain)),
-            )
+        takes_presses(
+            button(|| t!("bar.try_again"))
+                .primary()
+                .disabled(blocked)
+                .on_press(move || self.send(BarEvent::TryAgain)),
+        )
+        .tooltip(tooltip(reason).disabled(move || !blocked.get()))
     }
 
     /// All of what went wrong, over the bar.

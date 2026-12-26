@@ -4,7 +4,7 @@ use nsh_core::prelude::*;
 use vopre_core::bar::BarState;
 use vopre_core::units;
 
-use super::{Bar, BarEvent, Room, caption, texts, title, words};
+use super::{Bar, BarEvent, Room, caption, takes_presses, texts, title, words};
 use crate::t;
 use crate::ui::{Icon, accent, button, icon_button, progress_bar, rem, row, secondary, spinner};
 
@@ -36,11 +36,11 @@ impl Bar {
                     .on_press(move || self.toggle()),
                 )
             }))
-            .child(
+            .child(takes_presses(
                 button(|| t!("common.cancel"))
                     .disabled(self.cancelling)
                     .on_press(move || self.cancel()),
-            )
+            ))
             .child(self.start_button_during_download())
     }
 

@@ -355,6 +355,15 @@ fn caption(text: impl IntoReactive<SharedString>) -> Text {
     secondary(text).number_of_lines(1_u32)
 }
 
+/// Takes the presses of the button in it while that is off, which would open the bar.
+fn takes_presses(button: impl IntoElement) -> View {
+    view()
+        .accessible(false)
+        .focusable(false)
+        .on_press(|| {})
+        .child(button)
+}
+
 /// What stands between the icon and the buttons.
 fn words() -> View {
     view().flex_1().min_w_0().gap(rem(0.125))

@@ -179,6 +179,8 @@ See them all with `--gallery`; `src/demo/gallery.rs` is the example code.
   .info()`, `.small() .xsmall()`, `.icon(..) .icon_from(..) .disabled(..)
   .loading(..) .tooltip(..) .element_ref(..) .on_press(..)`. A loading button can't be pressed.
   Something else that is pressed gets the same look from `button_face`.
+  A button that is off doesn't take its presses: the nearest view around it that listens gets them.
+  Where there is one, wrap the button, as `takes_presses` in `bar/mod.rs` does.
 - **Choices**: `segments` (with `Choice::new(value, text)`), `select` (`with_placeholder` for a hint
   in it), `switch`, `slider(..)`, plus `.on_change_end(..)` for what is applied after a drag.
 - **Menu**: `more_menu(name, groups)`, a "…" button for what doesn't need a button of its own, with
