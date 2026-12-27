@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use nsh_core::element::desktop::quit;
+use nsh_core::element::desktop::restart;
 use nsh_core::prelude::*;
 use vopre_env::{Progress, ReleaseUpdate, UpdateAsset};
 
@@ -39,6 +39,8 @@ impl Shell {
         let Some(asset) = self.update.change(|state| state.begin_install(job_busy)) else {
             return;
         };
+        // While this program still has its name.
+        nsh_core::restart::remember_program();
         work::run_with_progress(
             self.root,
             move |report| download_and_apply(&asset, report),
@@ -76,30 +78,15 @@ impl Shell {
         is_free && !self.is_asking_to_close() && !self.restarting.get()
     }
 
-    /// Start the installed version in place of this one.
+    /// Start the installed version in place of this one, once this one has ended: before that it
+    /// would find it running and only show it.
     pub(super) fn restart_to_update(self) {
-        let installed = untracked(|| self.update.with(|state| state.installed.clone()));
-        let Some(exe) = installed else {
+        if !untracked(|| self.update.with(|state| state.installed.is_some())) {
             return;
-        };
-        // The new process reads the settings while this one is still closing.
-        self.save_now();
-        let started = std::process::Command::new(&exe)
-            .args(std::env::args_os().skip(1))
-            .spawn();
-        match started {
-            Ok(_) => {
-                self.restarting.replace(true);
-                quit();
-            }
-            Err(err) => {
-                log::warn!("couldn't start {}: {err}", exe.display());
-                toast(
-                    ToastKind::Error,
-                    t!("settings_tab.about.restart_failed", error = err.to_string()),
-                );
-            }
         }
+        self.save_now();
+        self.restarting.replace(true);
+        restart();
     }
 }
 

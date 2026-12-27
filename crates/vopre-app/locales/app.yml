@@ -3179,12 +3179,6 @@ settings_tab:
       zh-CN: "处理、下载和删除都结束后才能使用"
       ja: "処理、ダウンロード、削除がすべて終わると使えます"
       ko: "처리, 다운로드, 삭제가 모두 끝나면 사용할 수 있습니다"
-    restart_failed:
-      en: "Couldn't start the new version: %{error}"
-      zh-TW: "無法啟動新版本：%{error}"
-      zh-CN: "无法启动新版本：%{error}"
-      ja: "新しいバージョンを起動できませんでした：%{error}"
-      ko: "새 버전을 시작하지 못했습니다: %{error}"
     download_update:
       en: "Download update"
       zh-TW: "下載更新"

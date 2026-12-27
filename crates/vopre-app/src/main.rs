@@ -62,7 +62,12 @@ use nsh_platform_macos as platform;
 #[cfg(target_os = "windows")]
 use nsh_platform_windows as platform;
 
-const APP_ID: &str = "dev.vopre.app";
+/// Debug builds have their own, or starting one would only show the Vopre that runs already.
+const APP_ID: &str = if cfg!(debug_assertions) {
+    "dev.vopre.app.debug"
+} else {
+    "dev.vopre.app"
+};
 
 /// How this run was launched.
 #[derive(Debug, Clone)]
@@ -70,6 +75,10 @@ pub struct Launch {
     /// With `--data-dir` the one of that folder, and the user's is left alone.
     pub config: Config,
     pub settings: Settings,
+    /// Only show the Vopre that runs already, if there is one: both would write the same config, and
+    /// the second would empty the folder for temporary files while the first works there. Not with
+    /// `--data-dir`.
+    pub only_once: bool,
     pub source: SourceMode,
     #[cfg(feature = "demo")]
     pub demo: demo::Mode,
@@ -115,6 +124,7 @@ impl Launch {
         Self {
             config,
             settings,
+            only_once: data_dir.is_none(),
             source,
             #[cfg(feature = "demo")]
             demo,
@@ -153,8 +163,8 @@ fn main() -> impl std::process::Termination {
     #[cfg(feature = "demo")]
     demo::run_sidecar_if_asked();
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
+    // Nothing here may change files: this can be a second Vopre, which ends in `run_app`.
     let launch = LAUNCH.get_or_init(Launch::from_args);
-    vopre_env::cleanup_after_update();
 
     platform::set_ui_sets(vec![nsh_base::registry(), registry()]);
     let theme =
@@ -164,6 +174,9 @@ fn main() -> impl std::process::Termination {
         title: "Vopre".into(),
         data_dir: Some(nsh_data_dir(&launch.config)),
         cache: platform::CacheOptions::off(),
+        // macOS starts an app only once anyway.
+        #[cfg(not(target_os = "macos"))]
+        single_instance: launch.only_once,
         ..Default::default()
     };
     platform::run_app(

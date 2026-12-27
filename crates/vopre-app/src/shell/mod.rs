@@ -17,8 +17,8 @@ use std::time::Duration;
 
 use nsh_core::desktop::QuitMode;
 use nsh_core::element::desktop::{
-    MenuItem, WindowRef, current_window, on_app_quit, on_quit_request, set_application_menu,
-    set_quit_mode, window,
+    MenuItem, WindowRef, current_window, on_app_quit, on_quit_request, on_reopen,
+    set_application_menu, set_quit_mode, window,
 };
 use nsh_core::element::{create_root, dark};
 use nsh_core::platform::Appearance;
@@ -79,7 +79,7 @@ struct Shell {
     update: Watched<UpdateState>,
     /// Why installing the update failed, in the language it failed in.
     update_error: Signal<String>,
-    /// The new version was started and this one is closing. A second press must not start another.
+    /// This Vopre is closing, and the new version starts then.
     restarting: Stored<bool>,
     save: work::Debounce,
     /// The settings wait for `save`.
@@ -97,6 +97,14 @@ pub fn App() -> impl IntoElement {
     let shell = Shell::new();
     // The menu and the quit key of macOS and Linux.
     on_quit_request(move || shell.request_quit());
+    // Vopre was started again. On macOS the Dock takes care of the window.
+    if cfg!(not(target_os = "macos")) {
+        on_reopen(move || {
+            if let Some(window) = shell.window.get() {
+                window.focus();
+            }
+        });
+    }
     // macOS has Cmd+Q in the menu it makes, and Linux handles Ctrl+Q. Windows has neither; the
     // menu isn't shown (we draw our own title bar), only its shortcut counts.
     if cfg!(target_os = "windows") {
@@ -158,7 +166,9 @@ impl Shell {
                 }
             }
         });
-        shell.save_now();
+        // Not right now: a message that it failed can't be made while the app is.
+        shell.save.run(move || shell.save_now());
+        vopre_env::cleanup_after_update();
         shell.check_updates_at_start();
         #[cfg(feature = "demo")]
         if shell.start_demo(launch) {
