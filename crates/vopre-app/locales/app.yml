@@ -829,11 +829,11 @@ first_run:
     ja: "Vopre のファイルを置く場所を選んでください"
     ko: "Vopre 파일을 저장할 위치 선택"
   body:
-    en: "Everything Vopre needs goes into this one folder: the Python runtime, the AI models and your processed songs. Plan for about 10 GB. Nothing else on your computer is changed."
-    zh-TW: "Vopre 的所有資料皆存放於此資料夾，包括 Python 執行環境、AI 模型與處理完成的歌曲，請預留約 10 GB 空間。程式不會更動電腦上的其他位置。"
-    zh-CN: "Vopre 的所有数据都会存放在此文件夹，包括 Python 运行环境、AI 模型以及处理完成的歌曲，请预留约 10 GB 空间。程序不会修改电脑上的其他位置。"
-    ja: "Vopre に必要なものはすべてこのフォルダーに入ります（Python 実行環境、AI モデル、処理済みの曲）。約 10 GB を見込んでください。パソコンのほかの場所は変更しません。"
-    ko: "Python 런타임, AI 모델, 변환된 곡 등 Vopre에 필요한 모든 항목이 이 폴더에 저장됩니다. 약 10 GB의 여유 공간을 권장하며, 컴퓨터의 다른 위치는 변경하지 않습니다."
+    en: "Everything Vopre downloads and makes goes into this one folder: the Python runtime, the AI models and your processed songs. Plan for about 10 GB. Only your settings are kept elsewhere."
+    zh-TW: "Vopre 下載與產生的所有資料皆存放於此資料夾，包括 Python 執行環境、AI 模型與處理完成的歌曲，請預留約 10 GB 空間。只有設定會存放在其他位置。"
+    zh-CN: "Vopre 下载和生成的所有数据都会存放在此文件夹，包括 Python 运行环境、AI 模型以及处理完成的歌曲，请预留约 10 GB 空间。只有设置会存放在其他位置。"
+    ja: "Vopre がダウンロード・作成するものはすべてこのフォルダーに入ります（Python 実行環境、AI モデル、処理済みの曲）。約 10 GB を見込んでください。設定だけは別の場所に保存されます。"
+    ko: "Python 런타임, AI 모델, 변환된 곡 등 Vopre가 다운로드하고 만드는 모든 항목이 이 폴더에 저장됩니다. 약 10 GB의 여유 공간을 권장합니다. 설정만 다른 위치에 저장됩니다."
   folder_label:
     en: "Data folder"
     zh-TW: "資料夾"
