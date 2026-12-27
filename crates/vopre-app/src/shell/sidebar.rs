@@ -70,8 +70,10 @@ impl Shell {
                 .px(rem(0.75))
                 .children((!narrow).then(|| muted(name).font_weight(FontWeight::SEMIBOLD)))
         };
+        // Without the progress of an install, which would make the row anew each time.
+        let available = computed(move || self.update.with(|state| state.available.clone()));
         let update = dynamic(move || {
-            self.update.get().map(|update| {
+            available.get().map(|update| {
                 let name = move || t!("app.update_available", version = &update.version);
                 let item = Item {
                     name: name.into_reactive(),

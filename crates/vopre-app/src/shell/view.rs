@@ -147,7 +147,7 @@ impl Shell {
                 button(|| t!("app.restart_engine"))
                     .small()
                     .icon(Icon::RefreshCw)
-                    .on_press(move || self.root.run(|| self.show_setup())),
+                    .on_press(move || self.leave_engine(move || self.show_setup())),
             ),
         )
     }
@@ -166,6 +166,13 @@ impl Shell {
 
     /// The app's own controls, then the system's window buttons. Logo and name are on the page.
     fn title_bar(self) -> View {
+        // Not once it is being installed: the button leads to the release page.
+        let update = computed(move || {
+            self.update.with(|state| {
+                let found = state.available.clone();
+                found.filter(|_| state.installing.is_none() && state.installed.is_none())
+            })
+        });
         row()
             .h(px(TITLE_BAR))
             .flex_none()
@@ -178,7 +185,7 @@ impl Shell {
                     .gap(rem(0.25))
                     .window_drag(false)
                     .child(dynamic(move || {
-                        self.update.get().map(|update| {
+                        update.get().map(|update| {
                             let url = update.url;
                             button(move || t!("app.update_available", version = &update.version))
                                 .info()

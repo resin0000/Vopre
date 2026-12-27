@@ -3,20 +3,26 @@
 //! - `--demo` opens the job screen with a pretend engine: this program again, which answers the
 //!   sidecar protocol with made-up songs, models (a few "installed", the rest downloadable from
 //!   the pretend engine itself) and jobs that run for a few seconds and write short WAV files.
-//! - `--demo-update` pretends that a newer release was found.
+//! - `--demo-update` pretends that a newer release is found. Installing it takes about 5 seconds and
+//!   changes nothing: this program is what starts again. Also without `--demo`, for first run and
+//!   setup.
 //! - `--gallery` shows all controls of `ui/`.
 //!
-//! All need `--data-dir` with a new or empty folder, or one made by an earlier demo, and never
-//! touch the network.
+//! `--demo` and `--gallery` need `--data-dir` with a new or empty folder, or one made by an earlier
+//! demo, and never touch the network: without `--demo-update` they find no newer release.
 
 mod gallery;
 mod sidecar;
 mod songs;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use vopre_core::engine::Engine;
-use vopre_env::{DataDir, PythonEnv, Ready, ReleaseUpdate, SidecarSource, Variant};
+use vopre_core::update;
+use vopre_env::{
+    DataDir, Progress, PythonEnv, Ready, ReleaseUpdate, SidecarSource, UpdateAsset, Variant,
+};
 use vopre_protocol::{Empty, Initialize, InitializeParams, Language, ModelsCatalog};
 use vopre_sidecar::{Event, Sidecar, SidecarCommand};
 
@@ -24,6 +30,7 @@ pub use gallery::gallery;
 
 const MARKER: &str = ".vopre-demo";
 const SIDECAR_FLAG: &str = "--demo-sidecar";
+const UPDATE_SIZE: u64 = 40 * 1024 * 1024;
 
 #[derive(Debug, Clone, Default)]
 pub struct Mode {
@@ -64,12 +71,45 @@ impl Mode {
             .expect("the demo folder can be written");
     }
 
-    pub fn update(&self) -> Option<ReleaseUpdate> {
-        self.with_update.then(|| ReleaseUpdate {
-            version: "9.9.9".into(),
-            url: "https://example.com/".into(),
-            installer: None,
-        })
+    /// Blocking: what every check for a newer release finds. Asks GitHub only when nothing is
+    /// pretended.
+    pub fn check_latest_release(&self) -> Option<ReleaseUpdate> {
+        if self.with_update {
+            Some(ReleaseUpdate {
+                version: "9.9.9".into(),
+                url: "https://example.com/".into(),
+                installer: Some(UpdateAsset {
+                    url: "https://example.com/vopre".into(),
+                    size: UPDATE_SIZE,
+                    sha256_url: "https://example.com/vopre.sha256".into(),
+                }),
+            })
+        } else if self.engine || self.gallery {
+            None
+        } else {
+            vopre_env::check_latest_release()
+        }
+    }
+
+    /// Blocking: install what [`Self::check_latest_release`] found. The invented one is neither
+    /// downloaded nor put in place of this program.
+    pub fn install_update(
+        &self,
+        asset: &UpdateAsset,
+        report: &mut dyn FnMut(Progress),
+    ) -> Result<PathBuf, vopre_env::Error> {
+        if !self.with_update {
+            return update::download_and_apply(asset, report);
+        }
+        for part in 0..=50 {
+            report(Progress::Download {
+                what: "Vopre".into(),
+                done: UPDATE_SIZE * part / 50,
+                total: UPDATE_SIZE,
+            });
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        Ok(std::env::current_exe()?)
     }
 }
 
