@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
@@ -112,6 +112,9 @@ enum Cmd {
         /// Separate again even if cached stems exist.
         #[arg(long)]
         no_cache: bool,
+        /// Keep the YouTube video too, muted and aligned with the stems. Ignored with --file.
+        #[arg(long)]
+        keep_video: bool,
         /// The song's official instrumental: aligned, kept as the instrumental stem and used to
         /// clean the vocal split. Ignored with --song.
         #[arg(long, value_name = "PATH", conflicts_with = "inst_url")]
@@ -481,6 +484,7 @@ fn run(cli: Cli) -> Result<()> {
             dereverb,
             formats,
             no_cache,
+            keep_video,
             inst_file,
             inst_url,
             quantize,
@@ -491,7 +495,7 @@ fn run(cli: Cli) -> Result<()> {
             let source = match (source.file, source.url, source.song) {
                 (Some(f), _, _) => Source::File(std::path::absolute(f)?),
                 (_, Some(u), _) => Source::Url(u),
-                (_, _, Some(s)) => Source::Song(s),
+                (_, _, Some(name)) => Source::Song { name, dir: None },
                 _ => bail!("give --file, --url or --song"),
             };
             // Like the app: fetch what this job needs first, so it doesn't fail halfway.
@@ -526,6 +530,7 @@ fn run(cli: Cli) -> Result<()> {
                 output_dir: None,
                 lyric: None,
                 reuse_stem_cache: !no_cache,
+                keep_video,
                 mode: JobMode::Separate,
                 run_main_midi: true,
                 run_backing_midi: true,
@@ -611,7 +616,8 @@ fn check_urls_of(catalog: &ModelCatalog, cancel: &vopre_env::CancelToken) -> Res
     })?;
     let (mut dead, mut degraded) = (0usize, 0usize);
     for ((id, path), checks) in &results {
-        let file = catalog.models[id].files.iter().find(|f| &f.path == path);
+        let files = catalog.models.get(id).map_or(&[][..], |model| &model.files);
+        let file = files.iter().find(|f| &f.path == path);
         let primary_ok = file.is_some_and(|f| checks.iter().any(|(u, ok)| *ok && *u == f.url));
         let any_ok = checks.iter().any(|(_, ok)| *ok);
         if any_ok && primary_ok {
@@ -886,6 +892,11 @@ struct Interrupt {
     target: Arc<Mutex<Target>>,
 }
 
+/// A thread that panicked while it held the lock leaves nothing half done here.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 impl Interrupt {
     fn install() -> Result<Self> {
         let cancel = CancelToken::new();
@@ -893,7 +904,7 @@ impl Interrupt {
         let presses = AtomicU32::new(0);
         let (token, tgt) = (cancel.clone(), target.clone());
         ctrlc::set_handler(move || {
-            let (sidecar, request) = tgt.lock().unwrap().clone();
+            let (sidecar, request) = lock(&tgt).clone();
             if presses.fetch_add(1, Ordering::SeqCst) == 0 {
                 token.cancel();
                 match (&sidecar, request) {
@@ -917,12 +928,12 @@ impl Interrupt {
     }
 
     fn set_sidecar(&self, sidecar: Arc<Sidecar>) {
-        self.target.lock().unwrap().0 = Some(sidecar);
+        lock(&self.target).0 = Some(sidecar);
     }
 
     /// Let Ctrl+C cancel this request.
     fn track(&self, id: RequestId) {
-        self.target.lock().unwrap().1 = Some(id);
+        lock(&self.target).1 = Some(id);
     }
 }
 
@@ -1005,6 +1016,7 @@ fn stage_label(stage: Stage) -> &'static str {
         Stage::MainMidi => "Lead vocal → MIDI",
         Stage::BackingMidi => "Harmony → MIDI",
         Stage::MixMmo => "Mixing MMO audio",
+        Stage::Video => "Preparing the video",
         Stage::Export => "Exporting files",
         Stage::Unknown => "Working",
     }

@@ -7,6 +7,8 @@ import os
 import pretty_midi
 import soundfile as sf
 
+from .dawproject_export import midi_track_name
+
 
 def _hex_to_reaper_color(hex_color):
     """#RRGGBB → REAPER 色碼整數 (0x01BBGGRR)。"""
@@ -81,8 +83,11 @@ def _midi_track_block(name, color_hex, notes, bpm, length_sec, channel=0):
     ]
 
 
-def export_reaper_rpp(song_title, out_rpp_path, audio_tracks, midi_files, bpm):
-    """audio_tracks / midi_files 格式同 dawproject_export.generate_dawproject。"""
+def export_reaper_rpp(song_title, out_rpp_path, audio_tracks, midi_files, bpm, video=None):
+    """
+    audio_tracks / midi_files 格式同 dawproject_export.generate_dawproject。
+    video：(影片路徑, 秒數)，放成第一軌；片長與分軌相同。
+    """
     bpm = float(bpm)
     lines = [
         '<REAPER_PROJECT 0.1 "7.0" 1700000000',
@@ -91,6 +96,8 @@ def export_reaper_rpp(song_title, out_rpp_path, audio_tracks, midi_files, bpm):
         f"  TEMPO {bpm:.3f} 4 4",
     ]
     song_len_sec = 0.0
+    if video and os.path.exists(video[0]):
+        lines += _track_block("00_Video", "#A855F7", video[1], "VIDEO", os.path.basename(video[0]))
     for name, wav_path, color in audio_tracks:
         if wav_path and os.path.exists(wav_path):
             info = sf.info(wav_path)
@@ -105,8 +112,7 @@ def export_reaper_rpp(song_title, out_rpp_path, audio_tracks, midi_files, bpm):
         if not non_empty:
             continue
         for idx, inst in enumerate(non_empty):
-            inst_name = inst.name.strip() or f"{prefix}_{idx + 1}"
-            track_name = inst_name if prefix in inst_name else f"{prefix}_{inst_name}"
+            track_name = midi_track_name(prefix, idx, len(non_empty))
             length = max(song_len_sec, max(n.end for n in inst.notes), 1.0)
             lines += _midi_track_block(track_name, color, inst.notes, bpm, length, channel=idx)
     lines.append(">")

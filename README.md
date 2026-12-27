@@ -35,12 +35,12 @@ Getting the instrumental, backing-vocal stems and MIDI of a song used to look li
 5. Open your DAW, drag every file in, and line up the beats by hand
 6. Find yet another tool if you want the lyrics aligned
 
-**In Vopre, you paste a link and press Start.** Downloading, separation, transcription, alignment and DAW export all happen in one window, and you get one tidy folder at the end.
+**In Vopre, you paste a link and press Separate.** Downloading, separation, transcription, alignment and DAW export all happen in one window, and you get one tidy folder at the end.
 
 | | The usual way | Vopre |
 |---|---|---|
 | Apps needed | Downloader, separator, transcriber, DAW… | **One** |
-| Steps | Export, import and rename by hand at every stage | **Paste a link → Start** |
+| Steps | Export, import and rename by hand at every stage | **Paste a link → Separate** |
 | Choosing models | Research which model suits each step | **Pick Efficient / Balanced / Quality** |
 | Beat alignment | Drag clips into place in the DAW | **Drop everything at `0:00` and it's on the grid** |
 | Doing it again | Start over from scratch | **Reuse the stems, done in seconds** |
@@ -49,8 +49,8 @@ Getting the instrumental, backing-vocal stems and MIDI of a song used to look li
 
 - **Download and run**: a single `vopre.exe`. No Python to install, no commands to type, nothing to configure.
 - **Guided first launch**: choose your language and a folder; everything else is set up for you.
-- **No need to know AI models**: in Automatic mode just pick Efficient, Balanced or Quality and Vopre chooses the model for every step. Advanced users can switch to Manual and pick each one.
-- **A workflow you can read**: before you start, the right panel lists the steps that will run and the files you'll get; while it runs you see each step's progress and the time elapsed, so you always know what it's doing.
+- **No need to know AI models**: just pick Efficient, Balanced or Quality and Vopre chooses the model for every step. Advanced users can choose each one themselves.
+- **A workflow you can read**: before you start, the bar at the bottom says what you'll get and what has to be downloaded first; while it runs it shows each step's progress and the time elapsed, so you always know what it's doing.
 - **Tells you when it's done**: a sound plays when processing finishes, so you can do something else in the meantime.
 
 ### 🎯 Ready to use the moment it's done
@@ -63,7 +63,7 @@ Getting the instrumental, backing-vocal stems and MIDI of a song used to look li
 
 ### 🔁 Gets easier the more you use it
 
-- **Come back to any song**: change MIDI settings, export another format, or make an MMO track from a song you already separated, without separating it again; just choose **Processed song** as the source.
+- **Come back to any song**: listen to its tracks, change MIDI settings, export another format, or make an MMO track from a song you already separated, without separating it again; just open it under **Songs**.
 - **Remembers how you work**: save your favourite settings as presets, and your last options are kept automatically.
 - **Looks after itself**: the cache cleans itself up and updates take one click, so there's no disk space to babysit and no new versions to hunt down.
 
@@ -77,23 +77,23 @@ Getting the instrumental, backing-vocal stems and MIDI of a song used to look li
 
 ## Features
 
-- **Native desktop UI (Rust + GPUI)**: two-column workspace with a live **Output workflow preview** and **Compute device** controls on the right, plus top tabs for **3-Stem Separation**, **MMO (Inst + Backing)**, and **Settings**.
+- **Native desktop UI (Rust + nsh)**: a sidebar with **Separate stems**, **Backing track (MMO)**, **Songs**, **Models** and **Settings**, and a bar at the bottom of every page to start a job, follow it and open the result.
 - **Five languages**: English, 繁體中文, 简体中文, 日本語, 한국어 (chosen on first launch, changeable in **Settings**).
-- **Light & dark themes**: warm grey light theme and cool slate-blue dark theme, toggled from the top-right title bar and persisted in `settings.toml`.
+- **Light & dark themes**: choose one in **Settings**, or let Vopre follow the system.
 - **Two main workflows**:
-  - **3-Stem Separation**: splits a song into Instrumental, Main vocal, and Backing vocals, with optional vocal-to-MIDI transcription (off by default for fast stem-only runs).
-  - **MMO (Inst + Backing)**: generates a ready-to-sing Music Minus One track combining the instrumental and backing vocals with the lead vocal removed.
-- **Three input sources**:
+  - **Separate stems**: splits a song into Instrumental, Main vocal, and Backing vocals, with optional vocal-to-MIDI transcription (off by default for fast stem-only runs).
+  - **Backing track (MMO)**: generates a ready-to-sing Music Minus One track combining the instrumental and backing vocals with the lead vocal removed.
+- **Two input sources**:
   - Local audio file (`WAV`, `FLAC`, `MP3`)
   - YouTube link (downloads audio and processes automatically)
-  - Processed song (reuses cached stems and regenerates MIDI/exports only)
+- **Songs you already made**: open one under **Songs** to play its tracks, redo only its MIDI, lyrics and exports from the cached stems, or make a backing track from it.
 - **Optional official instrumental**: provide a local file or YouTube link for the official instrumental to run phase-cancellation subtraction (time alignment + least-squares level matching), clean up remaining bleed with AI, and keep the original high-quality instrumental as output.
 - **On-demand AI Models Library & manual mode**:
   - First-run setup downloads only the separation models for your chosen tier; MIDI, de-reverb, beat, and lyrics models download automatically when first needed.
-  - Open **Models** from the top right to search, filter by step or installed status, sort by any column (Name, Arch, Stems, Vocals SDR, Size, Status), and delete models cleanly (including unpacked folders).
-  - Switch between **Automatic** tiers (**Efficient / Balanced / Quality**) and **Manual** per-step model selection (vocals/instrumental, lead/backing, optional MIDI-only de-reverb **Off / Light / Heavy**), with save/rename/delete preset support.
+  - Open **Models** in the sidebar to search, filter by step or installed status, sort (by name, arch, stems, vocals SDR, size or status), and delete models cleanly (including unpacked folders).
+  - Pick a quality (**Efficient / Balanced / Quality**), or turn on **Choose models yourself** and select one for each step (vocals/instrumental, lead/backing, optional MIDI-only de-reverb **Off / Light / Heavy**), with save/rename/delete preset support.
 - **BPM, Vocal MIDI & quantization**:
-  - **BPM**: auto-detected (rounded to the nearest integer) or manually entered (decimals supported).
+  - **BPM**: auto-detected (rounded to the nearest integer) or manually entered (decimals supported). If it came out at half or double the real tempo, redo the song at **×2** or **÷2**; Vopre remembers the corrected tempo for that song.
   - Lead vocal transcription via [GAME](https://github.com/openvpi/GAME) (`Small / Medium / Large`).
   - Backing vocal transcription (experimental) via [Dettato](https://github.com/kobimusic/dettato) with Basic Pitch gap fill-in and ranked credibility filtering (`VOPRE_BACKING_ENGINE=basic_pitch` falls back to Basic Pitch only), auto 1–4 voice estimation (or manual 0–4), and beam-search multi-voice splitting.
   - Key & modulation tracking, plus timing quantization (`Smart` / `Soft` / `Off`, `1/16` / `1/32` / `1/64` grid; **off by default**, `0.3` recommended when enabled; bypassed on lead vocal while lyric alignment is active).
@@ -106,7 +106,7 @@ Getting the instrumental, backing-vocal stems and MIDI of a song used to look li
   - `.musicxml`: MuseScore, Dorico, and other notation apps
   - Logic Pro, Ableton Live, FL Studio: drag the output stems and MIDI files directly onto `0:00` — all files share the same short lead-in silence so the first downbeat lands on a bar line.
 - **Hardware acceleration & load control**:
-  - Automatically uses **NVIDIA CUDA** on Windows or **Apple MPS** on macOS when available, with a one-click **GPU acceleration / CPU only** toggle and a **GPU load limit** slider.
+  - Automatically uses **NVIDIA CUDA** on Windows or **Apple MPS** on macOS when available. **Settings** has the choice between **GPU** and **CPU** and a **GPU load limit** slider.
 - **Safe cancel & cache management**: stops cleanly after the current step while keeping finished stems cached. When the cache grows past its limit (200 MB by default, adjustable or off in **Settings**), the songs used longest ago are cleaned up automatically; you can also clear it anytime.
 - **One-click updates**: when a new version is out, press **Update and restart** in **Settings** to download, verify and relaunch.
 
@@ -117,7 +117,7 @@ Getting the instrumental, backing-vocal stems and MIDI of a song used to look li
 The interface is simple on purpose; behind it is a fair amount of design aimed at being reliable, frugal and clean:
 
 ### 🧩 Architecture: native UI × Python AI engine
-- **The right language for each job**: the interface is written in **Rust + [GPUI](https://www.gpui.rs/)**, so it runs natively, starts fast and stays light. AI work stays in the Python ecosystem (PyTorch, audio-separator and friends) and runs in a separate **sidecar** process.
+- **The right language for each job**: the interface is written in **Rust + [nsh](https://github.com/longbridge/nsh)**, so it runs natively, starts fast and stays light. AI work stays in the Python ecosystem (PyTorch, audio-separator and friends) and runs in a separate **sidecar** process.
 - **A versioned protocol**: the two talk **JSON-RPC** over stdio. The protocol carries a version number and defines progress, cancellation and errors (see [docs/SIDECAR_PROTOCOL.md](docs/SIDECAR_PROTOCOL.md)).
 - **No leftover processes**: on Windows the sidecar runs inside a **Job Object**, so when the app exits the system closes the engine and everything it started. No zombie process keeps using the GPU.
 - **Mutually exclusive work**: processing and the model library share one activity state. Models can't be deleted or downloaded while a song is processing, and processing can't start while models are downloading.
@@ -132,14 +132,14 @@ The interface is simple on purpose; behind it is a fair amount of design aimed a
 - **Reproducible environments**: [uv](https://github.com/astral-sh/uv) installs from `uv.lock` (`--frozen`), so every computer gets exactly the same package versions. The release script refuses to publish when `uv.lock` and `pyproject.toml` are out of sync, so users never rebuild their environment for nothing.
 
 ### 🔒 One folder, nothing leaks out
-- **Everything in one place**: through `UV_CACHE_DIR`, `UV_PYTHON_INSTALL_DIR`, `UV_NO_CONFIG` and friends, the Python runtime, package cache, virtual environments, models, song cache and settings all live in the folder the user chooses. Nothing is written to the Windows registry (PEP 514), and the user's own uv/Python configuration has no effect.
-- **A portable pointer**: the folder's location is stored in `vopre.toml` next to the executable (or in `~/.vopre/vopre.toml`); a folder inside the app's own directory is stored as a relative path, so the whole bundle can be moved.
+- **Everything in one place**: through `UV_CACHE_DIR`, `UV_PYTHON_INSTALL_DIR`, `UV_NO_CONFIG` and friends, the Python runtime, package cache, virtual environments, models and song cache all live in the folder the user chooses. Nothing is written to the Windows registry (PEP 514), and the user's own uv/Python configuration has no effect.
+- **One config file**: the settings and the folder's location are in a single `vopre.toml` in the system's place for app settings (`%APPDATA%\Vopre` on Windows). If there is a `vopre.toml` next to the executable, that one is used instead.
 - **Hard links save space**: uv builds environments by hard-linking from its cache, so several environments share the same files instead of duplicating them.
 
 ### 🎵 Song cache identity
 - **By source, not by title**: each song is identified by a source ID. Different songs with the same title become "Title_2", "Title_3"… and never overwrite each other.
 - **Cache separate from output**: the cache always lives in `cache/songs/` inside the data folder and is shared wherever you export, so changing the output folder, redoing only the MIDI or making an MMO track all reuse it.
-- **A marker in every output folder**: a tiny `.vopre.json` stays in each output folder. Even after the cache is cleared, Vopre knows the stems there are finished files that already have their lead-in, so redoing the MIDI never pads them twice, and folders Vopre didn't create are never overwritten.
+- **A marker in every output folder**: a tiny `.vopre.json` stays in each output folder. Even after the cache is cleared, Vopre knows the stems there are finished files that already have their lead-in, so redoing the MIDI never pads them twice, and folders Vopre didn't create are never overwritten. It also holds the tempo you corrected with ×2 or ÷2, which survives clearing the cache and is forgotten when you delete the song.
 - **Lossless and compact**: cached stems are 24-bit FLAC, about half the size of WAV; caches in older layouts are moved to the new location when they are next used.
 
 ### ⏱️ One timeline for every output
@@ -196,13 +196,13 @@ Each processed song is saved under `<data>\songs\<song>\` (default `<data>` is `
 
 ### macOS
 
-Cross-platform architecture (Rust + GPUI + Python sidecar with Apple MPS support); macOS packaging and testing are in progress.
+Cross-platform architecture (Rust + nsh + Python sidecar with Apple MPS support); macOS packaging and testing are in progress.
 
 ---
 
 ## Development
 
-Requires [Rust](https://rustup.rs/). Python, uv, FFmpeg, and AI models are installed into the data folder you choose (default `~\.vopre`, saved in `vopre.toml`).
+Requires [Rust](https://rustup.rs/), and on Linux the GTK 4 development packages (4.14 or later). Python, uv, FFmpeg, and AI models are installed into the data folder you choose (default `~\.vopre`, saved in `%APPDATA%\Vopre\vopre.toml` on Windows).
 
 ```powershell
 # Run the desktop app (add -- --dev to load sidecar/ from this checkout)

@@ -134,19 +134,19 @@ ko = "Inst HQ 후속 버전: 반주 중심이며 HQ 3과 유사한 성능"
 
 ["bs_roformer_karaoke_anvuew.ckpt"]
 recommended = true
-en = "The quality tier's model: the cleanest split of lead and harmony; takes over twice as long"
-zh-TW = "品質檔使用：主唱與和聲分離最乾淨，處理時間約為兩倍以上"
-zh-CN = "品质档使用：主唱与和声分离最干净，耗时约为两倍以上"
-ja = "品質モードで使用。メインとハモリが最もきれいに分かれる。時間は 2 倍強"
-ko = "품질 등급 모델: 리드와 화음을 가장 깔끔하게 분리, 처리 시간 2배 이상 소요"
+en = "The balanced and quality tiers' model: the cleanest split of lead and harmony; takes over twice as long"
+zh-TW = "平衡檔與品質檔使用：主唱與和聲分離最乾淨，處理時間約為兩倍以上"
+zh-CN = "平衡档与品质档使用：主唱与和声分离最干净，耗时约为两倍以上"
+ja = "バランス・品質モードで使用。メインとハモリが最もきれいに分かれる。時間は 2 倍強"
+ko = "균형·품질 등급 모델: 리드와 화음을 가장 깔끔하게 분리, 처리 시간 2배 이상 소요"
 
 ["UVR_MDXNET_KARA_2.onnx"]
 recommended = true
-en = "The efficient and balanced tiers' model: fast; some harmony may stay in the lead"
-zh-TW = "效率檔與平衡檔使用：速度快，主唱中可能殘留部分和聲"
-zh-CN = "效率档与平衡档使用：速度快，主唱中可能残留少量和声"
-ja = "効率・バランスモードで使用。高速だが、メインに少しハモリが残ることがある"
-ko = "효율·균형 등급 모델: 빠르지만 메인 보컬에 화음이 일부 남을 수 있음"
+en = "The efficient tier's model: fast; some harmony may stay in the lead"
+zh-TW = "效率檔使用：速度快，主唱中可能殘留部分和聲"
+zh-CN = "效率档使用：速度快，主唱中可能残留少量和声"
+ja = "効率モードで使用。高速だが、メインに少しハモリが残ることがある"
+ko = "효율 등급 모델: 빠르지만 메인 보컬에 화음이 일부 남을 수 있음"
 
 ["UVR_MDXNET_KARA.onnx"]
 en = "The earlier version of Karaoke 2; use version 2 instead"

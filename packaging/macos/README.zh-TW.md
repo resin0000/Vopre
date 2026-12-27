@@ -2,10 +2,10 @@
 
 這份說明給「在別人的 Mac 上幫忙打包」用：從一台什麼都沒裝的 Mac，到做出 `Vopre.app` 和 `.dmg`。
 
-- 支援：Apple Silicon（M1 以後）。Intel Mac 也能編譯，但沒有 GPU 加速，只能用 CPU 慢慢跑。
-- macOS 需要 **12.3 以上**（Apple GPU 加速的最低版本）。
+- 只支援 Apple Silicon（M1 以後）。
+- macOS 需要 **14 以上**（介面函式庫與 PyTorch 的最低版本）。
 - 硬碟空間：編譯約需 **10 GB**；第一次啟動 App 後，Python 環境與模型另外需要數 GB。
-- 時間：第一次編譯約 15–30 分鐘，之後重新編譯只要幾分鐘。
+- 時間：第一次編譯約 15–30 分鐘。
 
 ## 1. 安裝工具（只要做一次）
 
@@ -17,48 +17,55 @@ xcode-select --install
 
 # Rust（照畫面按 Enter 選預設即可），裝完「關掉終端機再重新打開」
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+
+# nightly 版的 Rust（只用來打包，不會改變平常使用的版本）
+rustup toolchain install nightly --profile minimal
+
+# 打包腳本需要 CARGO_HOME；寫進設定檔，之後開的終端機都會有
+echo 'export CARGO_HOME="$HOME/.cargo"' >> ~/.zshrc
+source ~/.zshrc
+
+# cargo-bundle（把程式包成 .app 的工具；版本要一樣）
+cargo install cargo-bundle --version 0.12.0 --locked
 ```
 
 確認都裝好了：
 
 ```bash
-xcode-select -p      # 會印出一個路徑
-cargo --version      # 會印出版本號
+xcode-select -p          # 會印出一個路徑
+cargo --version          # 會印出版本號
+cargo bundle --version   # 會印出 cargo-bundle v0.12.0
 ```
 
 ## 2. 取得原始碼
 
-專案是私人 repo，擇一：
+擇一：
 
-- **用 git**（需要能存取 repo 的 GitHub 帳號）：
+- **用 git**：
   ```bash
-  git clone -b dev/rust https://github.com/resin0000/Vopre.git
+  git clone -b dev https://github.com/resin0000/Vopre.git
   cd Vopre
   ```
-  要求輸入密碼時，請貼上 GitHub 的 Personal Access Token（不是登入密碼）。
-- **用壓縮檔**：在 GitHub 網頁登入後，切到 `dev/rust` 分支 → Code → Download ZIP，解壓縮後在終端機 `cd` 進資料夾。
+- **用壓縮檔**：在 GitHub 網頁切到 `dev` 分支 → Code → Download ZIP，解壓縮後在終端機 `cd` 進資料夾。
 
 ## 3. 打包
 
 ```bash
-./packaging/macos/build-app.sh
+./packaging/macos/build.sh
 ```
 
-如果出現 `Permission denied`，先執行 `chmod +x packaging/macos/build-app.sh` 再試一次。
+如果出現 `Permission denied`，先執行 `chmod +x packaging/macos/build.sh` 再試一次。
+
+腳本不會安裝任何工具；少了 nightly 或 `CARGO_HOME` 時會直接停下來並顯示錯誤。
 
 完成後會在 `dist/` 看到：
 
 | 檔案 | 用途 |
 |---|---|
 | `Vopre.app` | App 本體 |
-| `Vopre-<版本>-arm64.dmg` | 安裝用磁碟映像，打開後把 Vopre 拖進「應用程式」 |
-| `Vopre-<版本>-arm64.zip` | 同一個 App 的壓縮檔 |
-| `vopre-cli` | 指令列工具，用來在沒有介面的情況下測試引擎 |
+| `Vopre-<版本>-arm64.dmg` | 發佈用的磁碟映像，打開後把 Vopre 拖進「應用程式」 |
 
-其他選項：
-
-- `--no-dmg`：只做 `Vopre.app`，不做 `.dmg` / `.zip`（比較快）
-- `--universal`：同時支援 Apple Silicon 與 Intel（編譯時間加倍、檔案變大）
+App 的名稱、圖示、最低系統版本等設定在 `crates/vopre-app/Cargo.toml` 的 `[package.metadata.bundle]`。
 
 ## 4. 測試
 
@@ -77,12 +84,12 @@ dist/Vopre.app/Contents/MacOS/vopre
 **只測引擎（不開介面）：**
 
 ```bash
-dist/vopre-cli setup     # 下載 uv / FFmpeg / Python 環境
-dist/vopre-cli info      # 應該看到 "Mps (Apple M…)"，代表有用到 Apple GPU
-dist/vopre-cli run --url "https://youtu.be/..." --sep fast
+cargo run --release --locked -p vopre-cli -- setup     # 下載 uv / FFmpeg / Python 環境
+cargo run --release --locked -p vopre-cli -- info      # 應該看到 "Mps (Apple M…)"，代表有用到 Apple GPU
+cargo run --release --locked -p vopre-cli -- run --url "https://youtu.be/..." --sep fast
 ```
 
-`info` 若顯示 `CpuBuild` 而不是 `Mps`，代表沒抓到 Apple GPU（Intel Mac 或 macOS 太舊）。
+`info` 若顯示 `CpuBuild` 而不是 `Mps`，代表沒抓到 Apple GPU。
 
 ## 5. 回報問題時請附上
 
@@ -94,9 +101,7 @@ dist/vopre-cli run --url "https://youtu.be/..." --sep fast
 ## 6. 給其他人用
 
 用這個腳本做的 App 只有「臨時簽章」（ad-hoc），在打包的那台 Mac 上可以直接開；
-複製到別台 Mac 時，第一次開啟會被 macOS 擋下：
-
-1. 在 Finder 對 Vopre 按右鍵 → 打開；或
-2. 到「系統設定 → 隱私權與安全性」，往下找到 Vopre 的提示，按「強制打開」。
+複製到別台 Mac 時，第一次開啟會被 macOS 擋下。請到「系統設定 → 隱私權與安全性」，往下找到 Vopre 的提示，按「強制打開」。
+（macOS 14 也可以在 Finder 對 Vopre 按右鍵 → 打開。）
 
 要讓別人雙擊就能開，需要 Apple Developer 帳號（每年 US$99）做正式簽章與公證，之後再處理。

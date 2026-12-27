@@ -29,10 +29,10 @@ from .config import (
     get_sep_mode_info,
 )
 from .device_utils import resolve_onnx_providers
-from .i18n import tr
 from .models import DRY_STEMS
 from .progress import StepProgress, report_stage, separator_progress
-from .song_cache import save_cached_audio
+from .song_cache import is_plain_name, save_cached_audio
+from .user_errors import UserError
 
 if HAS_TORCH:
     import torch
@@ -40,7 +40,9 @@ if HAS_TORCH:
 
 def sanitize_filename(name):
     cleaned = re.sub(r'[\\/*?:"<>|]', "_", name).strip()
-    return cleaned if cleaned else "Untitled_Song"
+    if os.name == "nt":
+        cleaned = cleaned.rstrip(". ")  # Windows 建立資料夾時會拿掉結尾的點與空白，歌名就和資料夾對不起來
+    return cleaned if is_plain_name(cleaned) else "Untitled_Song"
 
 
 # ---------------------------------------------------------------------------
@@ -75,7 +77,8 @@ def _js_runtimes():
 
 
 def _youtube_options(work_dir=None):
-    opts = {"quiet": True, "no_warnings": True}
+    # noplaylist：連結同時帶影片和播放清單（watch?v=…&list=…）時只抓那一支影片
+    opts = {"quiet": True, "no_warnings": True, "noplaylist": True}
     runtimes = _js_runtimes()
     if runtimes:
         opts["js_runtimes"] = runtimes
@@ -102,12 +105,15 @@ def probe_source(url, uploaded_audio):
         return title, f"file:{_file_sha1(uploaded_audio)}"
 
     if url and url.strip():
-        with yt_dlp.YoutubeDL(_youtube_options()) as ydl:
+        # extract_flat：貼到整個播放清單時只讀清單本身，不必逐支解析就能馬上擋下
+        with yt_dlp.YoutubeDL({**_youtube_options(), "extract_flat": "in_playlist", "playlistend": 1}) as ydl:
             info = ydl.extract_info(url.strip(), download=False)
+        if info.get("_type") == "playlist":
+            raise UserError("error.playlist_link")
         title = sanitize_filename(info.get("title", "Unknown_Song"))
         return title, f"youtube:{info.get('id') or url.strip()}"
 
-    raise ValueError(tr("error.no_source"))
+    raise UserError("error.no_source")
 
 
 def prepare_source_wav(url, uploaded_audio, work_dir):
@@ -136,7 +142,7 @@ def prepare_source_wav(url, uploaded_audio, work_dir):
     wav_candidates = [f for f in os.listdir(work_dir) if f.lower().endswith(".wav")]
     if wav_candidates:
         return os.path.join(work_dir, wav_candidates[0])
-    raise FileNotFoundError(tr("error.youtube_no_wav"))
+    raise UserError("error.youtube_no_wav")
 
 
 # ---------------------------------------------------------------------------
@@ -188,15 +194,15 @@ def _stem_tag(path):
 def _pick_output(files, temp_dir, step, model):
     """
     (vocal output, the other output) from what audio-separator wrote for `step` ("vocals" or
-    "karaoke"). Raises RuntimeError naming the files when the model didn't produce exactly one
+    "karaoke"). Raises UserError naming the files when the model didn't produce exactly one
     vocal output and one other output.
     """
     full = [f if os.path.isabs(f) else os.path.join(temp_dir, os.path.basename(f)) for f in files]
     vocal = [p for p in full if _stem_tag(p) in _VOCAL_TAGS[step]]
     rest = [p for p in full if p not in vocal]
     if len(vocal) != 1 or len(rest) != 1:
-        names = tr("punct.list_separator").join(os.path.basename(p) for p in full) or "-"
-        raise RuntimeError(tr("error.sep_outputs", model=model, files=names))
+        names = ", ".join(os.path.basename(p) for p in full) or "-"
+        raise UserError("error.sep_outputs", model=model, files=names)
     return vocal[0], rest[0]
 
 
@@ -316,7 +322,7 @@ def separate_three_stems(source_wav, temp_dir, paths, use_gpu=True, device_label
     再將相減後的音訊送進第一步去人聲模型清理殘留，提升人聲分離品質。
     sep_info 是 config.resolve_sep_mode() 的結果（預設輕量版）：
     - 輕量（fast）：Kim_Vocal_2.onnx → UVR_MDXNET_KARA_2.onnx
-    - 平衡（balanced）：UVR-MDX-NET-Voc_FT.onnx → UVR_MDXNET_KARA_2.onnx
+    - 平衡（balanced）：UVR-MDX-NET-Voc_FT.onnx → BS-RoFormer Karaoke (anvuew)
     - 最高精度（quality）：BS-RoFormer → BS-RoFormer Karaoke (anvuew)
     - 自訂（custom）：使用者選的第一步（人聲）與第二步（Karaoke）模型
     """
@@ -361,8 +367,8 @@ def _pick_dry_output(files, out_dir, model):
     full = [f if os.path.isabs(f) else os.path.join(out_dir, os.path.basename(f)) for f in files]
     dry = [p for p in full if _stem_tag(p) in DRY_STEMS]
     if len(dry) != 1:
-        names = tr("punct.list_separator").join(os.path.basename(p) for p in full) or "-"
-        raise RuntimeError(tr("error.sep_outputs", model=model, files=names))
+        names = ", ".join(os.path.basename(p) for p in full) or "-"
+        raise UserError("error.sep_outputs", model=model, files=names)
     return dry[0]
 
 

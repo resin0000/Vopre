@@ -1,203 +1,105 @@
-//! The model library: every separation model audio-separator can load, searchable and
-//! filterable, with sizes, what is installed, multi-select download with progress, and
-//! delete. Reached from the header of the job screen; the shell keeps this view alive while
-//! the user goes back to the job screen, so a download can keep running.
-
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::ops::Range;
-use std::sync::Arc;
-
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, IconName, Sizable as _, WindowExt as _,
-    alert::Alert,
-    button::{Button, ButtonVariant, ButtonVariants as _},
-    checkbox::Checkbox,
-    h_flex,
-    input::{Input, InputEvent, InputState},
-    label::Label,
-    progress::Progress,
-    radio::RadioGroup,
-    scroll::Scrollbar,
-    skeleton::Skeleton,
-    spinner::Spinner,
-    tag::Tag,
-    v_flex,
-};
-use gpui_kit::component::{Disableable as _, StyledExt as _};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::*;
-use rust_i18n::t;
-use vopre_env::{CancelToken, Progress as EnvProgress};
-use vopre_protocol::{SepMode, SepStep};
-
-use crate::activity::Activity;
-use crate::download_progress::DownloadProgress;
-use crate::engine::Engine;
-use crate::model_query::{
-    ByteTally, Filter, Size, StepFilter, list_order, overall_fraction, selection_total, vocals_sdr,
-};
-use crate::{GoBack, units, work};
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum SortBy {
-    Name,
-    Arch,
-    Stems,
-    Sdr,
-    Size,
-    Status,
-}
-
-impl SortBy {
-    fn default_descending(self) -> bool {
-        matches!(self, Self::Sdr)
-    }
-}
-
-pub enum ModelsEvent {
-    Back,
-}
-
-/// One model as the list shows it; built once from the catalog.
-struct Row {
-    id: SharedString,
-    name: SharedString,
-    arch: SharedString,
-    stems: SharedString,
-    sdr: Option<f64>,
-    /// Presets (Fast / Quality) that use this model.
-    presets: Vec<SepMode>,
-}
-
-/// Reported by the download worker.
-enum DownloadEvent {
-    Started(String),
-    Bytes { done: u64, total: u64 },
-    Installed(String),
-    Failed(String, String),
-}
-
-struct Download {
-    queue: Vec<String>,
-    /// Models finished or failed so far.
-    processed: usize,
-    current: Option<String>,
-    tally: ByteTally,
-    /// Sum of the queued models' sizes, when all are known.
-    total_bytes: Option<u64>,
-    cancel: CancelToken,
-}
-
-enum Notice {
-    Error {
-        title: SharedString,
-        detail: SharedString,
-    },
-    Info(SharedString),
-}
-
-pub struct ModelsView {
-    engine: Arc<Engine>,
-    activity: Entity<Activity>,
-    rows: Vec<Row>,
-    /// Indexes into `rows` that pass the filter, in list order.
-    visible: Vec<usize>,
-    /// The clicked column and whether it sorts descending; `None` is the default catalog order.
-    sort: Option<(SortBy, bool)>,
-    search: Entity<InputState>,
-    filter: Filter,
-    installed: HashSet<String>,
-    sizes: HashMap<String, Size>,
-    selected: BTreeSet<String>,
-    failed: BTreeMap<String, SharedString>,
-    download: Option<Download>,
-    deleting: Option<String>,
-    notice: Option<Notice>,
-    models_revision: u64,
-    scroll: UniformListScrollHandle,
-    focus: FocusHandle,
-    sizes_cancel: Option<CancelToken>,
-    _sizes_task: Option<Task<()>>,
-    _download_task: Option<Task<()>>,
-    _delete_task: Option<Task<()>>,
-    _subscriptions: Vec<Subscription>,
-}
-
-impl EventEmitter<ModelsEvent> for ModelsView {}
-
-impl Drop for ModelsView {
-    fn drop(&mut self) {
-        if let Some(cancel) = &self.sizes_cancel {
-            cancel.cancel();
-        }
-        if let Some(download) = &self.download {
-            download.cancel.cancel();
-        }
-    }
-}
+//! The Models page: every separation model audio-separator can load, searchable and filterable, with
+//! a button to download or delete each, and the installed models that Vopre itself uses.
 
 mod actions;
-mod view;
+mod cells;
+pub mod controls;
+mod install;
+mod list;
+pub mod picker;
+mod top;
+mod used;
 
-fn preset_label(mode: SepMode) -> String {
-    match mode {
-        SepMode::Quality => t!("models.preset.quality").into_owned(),
-        SepMode::Balanced => t!("models.preset.balanced").into_owned(),
-        _ => t!("models.preset.fast").into_owned(),
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use nsh_core::prelude::*;
+use vopre_core::engine::Engine;
+use vopre_core::installed::InstalledModule;
+use vopre_core::library::Library;
+use vopre_env::CancelToken;
+
+use crate::activity::Activity;
+use crate::ui::rem;
+
+pub struct ModelsProps {
+    pub engine: Arc<Engine>,
+    pub activity: Activity,
+    /// A download ended, just before the library says how.
+    pub on_download_end: Box<dyn Fn()>,
+}
+
+/// Made the first time it is opened and kept while the engine runs, so a download goes on after
+/// the page was left. This screen also: keeps `activity.set_library_busy` true while it downloads or
+/// deletes, calls `activity.models_changed()` after installing or deleting, follows
+/// `activity.models_revision()`, and cancels its work in a `cleanup`.
+#[derive(Clone, Copy)]
+pub struct Models {
+    scope: Owner,
+    engine: Stored<Arc<Engine>>,
+    activity: Activity,
+    on_download_end: Stored<Box<dyn Fn()>>,
+    /// Read it with [`Models::read`] and change it with [`Models::change`].
+    library: Stored<Rc<RefCell<Library>>>,
+    /// Goes up with each change of `library`.
+    changed: Signal<u64>,
+    /// Every installed model, also those that aren't for separation, which `library` doesn't know.
+    installed: Signal<Vec<InstalledModule>>,
+    installed_scan: Stored<Option<Spawned<()>>>,
+    delete_failed: Signal<Option<DeleteFailed>>,
+    /// The list, while it shows, and how far it is scrolled, for when it shows again.
+    list: ElementRef,
+    scrolled: Stored<Points>,
+    /// There is room for a column of stems.
+    wide: Signal<bool>,
+    size_lookup: Stored<Option<Spawned<()>>>,
+    running: Stored<Rc<RefCell<Running>>>,
+}
+
+/// What to stop when the screen goes. Not in a `Stored` of its own: those are gone by the time
+/// the scope's `cleanup` runs.
+#[derive(Default)]
+struct Running {
+    sizes: Option<CancelToken>,
+    download: Option<CancelToken>,
+}
+
+/// The last model couldn't be deleted.
+#[derive(Debug, Clone, PartialEq)]
+struct DeleteFailed {
+    name: String,
+    detail: String,
+}
+
+/// The least width of the list, in rems, that has room for a column of stems. A window under 1008
+/// has less, whatever its sidebar takes.
+const WIDE_FROM: f32 = 57.5;
+
+impl Models {
+    /// `width` rems wide at most.
+    pub fn view(self, width: f32) -> AnyElement {
+        view()
+            .flex_1()
+            .min_h_0()
+            .on_layout(move |frame: &Bounds<Points>| {
+                let list = frame.size.width - rem(2.0 * MARGIN)();
+                self.wide.set(list >= rem(WIDE_FROM)());
+            })
+            .child(dynamic(move || self.list(width, self.wide.get())))
+            .into_element()
     }
 }
 
-// ---------------------------------------------------------------------------------------
-// Rendering
-// ---------------------------------------------------------------------------------------
+/// Beside the content of the page, in rems.
+const MARGIN: f32 = 1.5;
 
-/// Column widths (rem). The name takes the rest.
-const COL_CHECK: f32 = 2.0;
-const COL_ARCH: f32 = 5.5;
-const COL_STEMS: f32 = 12.0;
-const COL_SDR: f32 = 5.5;
-const COL_SIZE: f32 = 6.0;
-const COL_STATUS: f32 = 8.5;
-const COL_ACTION: f32 = 5.0;
-
-impl Render for ModelsView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (border, radius) = (cx.theme().border, cx.theme().radius);
-        v_flex()
-            .id("models-view")
-            .key_context("ModelsView")
-            .track_focus(&self.focus)
-            .on_action(cx.listener(Self::on_back))
-            .size_full()
-            .items_center()
-            .child(
-                v_flex()
-                    .size_full()
-                    .max_w(rems(88.))
-                    .child(
-                        v_flex()
-                            .flex_none()
-                            .gap_4()
-                            .px_6()
-                            .pt_4()
-                            .pb_3()
-                            .child(self.render_top(cx))
-                            .child(self.render_filters(cx)),
-                    )
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_h_0()
-                            .mx_6()
-                            .mb_4()
-                            .border_1()
-                            .border_color(border)
-                            .rounded(radius)
-                            .overflow_hidden()
-                            .child(self.render_header_row(cx))
-                            .child(self.render_list(cx)),
-                    )
-                    .child(self.render_footer(cx)),
-            )
-    }
+/// `content` in the middle of the page and `width` rems wide at most. The list itself takes all of
+/// the page, so that the wheel works beside its rows too.
+fn centered(width: f32, content: View) -> View {
+    view()
+        .w_full()
+        .items_center()
+        .px(rem(MARGIN))
+        .child(content.w_full().max_w(rem(width)))
 }

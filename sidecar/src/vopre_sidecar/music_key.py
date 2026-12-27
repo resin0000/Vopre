@@ -7,6 +7,7 @@ KeyInfo 同時提供：
 - fifths：五度圈位置（MusicXML 調號用，負數 = 降記號調）
 """
 import os
+import re
 from dataclasses import dataclass
 
 import numpy as np
@@ -47,6 +48,11 @@ class KeyInfo:
         return f"{PITCH_NAMES[self.tonic]} {tr('key.major' if self.is_major else 'key.minor')}"
 
     @property
+    def code(self):
+        """不分語言的寫法（例如 "A minor"），存進標記檔用；None = 無法判斷。讀回來用 parse_key。"""
+        return f"{PITCH_NAMES[self.tonic]} {'major' if self.is_major else 'minor'}" if self.known else None
+
+    @property
     def scale_pitch_classes(self):
         if not self.known:
             return None
@@ -61,6 +67,14 @@ class KeyInfo:
         major_tonic = self.tonic if self.is_major else (self.tonic + 3) % 12
         fifths = (major_tonic * 7) % 12   # C=0, G=1, D=2 … F=11
         return fifths - 12 if fifths > 6 else fifths  # 偏好降記號寫法：F#/Gb 取 6，Db 取 -5
+
+
+def parse_key(text):
+    """KeyInfo.code 或任何語言的 label（以前的 meta.json 記的是 label）→ KeyInfo；看不懂時回傳 None。"""
+    match = re.match(r"([A-G]#?) (major|minor)\b", text, re.IGNORECASE) if isinstance(text, str) else None
+    if match is None or match[1].upper() not in PITCH_NAMES:
+        return None
+    return KeyInfo(PITCH_NAMES.index(match[1].upper()), match[2].lower() == "major")
 
 
 def _vocal_pitch_histogram(vocal_mid_path):

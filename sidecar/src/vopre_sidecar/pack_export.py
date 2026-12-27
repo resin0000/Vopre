@@ -6,15 +6,16 @@ import os
 from .beat_grid import bpm_hint, fmt_bpm
 from .config import DEFAULT_EXPORT_FORMATS, MODEL_DIR
 from .dawproject_export import generate_dawproject
+from .file_locks import retry_locked, wait_unlocked
 from .i18n import in_each_language, tr
 from .music_key import format_key_modulations
 from .musicxml_export import export_musicxml
 from .reaper_export import export_reaper_rpp
 
 
-def resolve_midi_tempo(detected_bpm, manual_bpm=0):
+def resolve_midi_tempo(detected_bpm, manual_bpm=0, corrected_bpm=None):
     """
-    手動輸入的 BPM（>= 20）優先，否則用偵測值。回傳 (BPM, 來源的訊息鍵)。
+    手動輸入的 BPM（>= 20）優先，再來是使用者為這首歌改過的速度，最後才用偵測值。回傳 (BPM, 來源的訊息鍵)。
     偵測值取最接近的整數（149.92 → 150）：歌曲幾乎都以整數 BPM 製作，小數多半是偵測誤差。
     """
     try:
@@ -23,6 +24,8 @@ def resolve_midi_tempo(detected_bpm, manual_bpm=0):
         manual = 0.0
     if manual >= 20.0:
         return round(manual, 2), "bpm.source.manual"
+    if corrected_bpm:
+        return round(float(corrected_bpm), 2), "bpm.source.corrected"
     if detected_bpm and float(detected_bpm) > 0:
         return float(max(1, round(float(detected_bpm)))), "bpm.source.detected"
     return 120.0, "bpm.source.default"
@@ -31,7 +34,7 @@ def resolve_midi_tempo(detected_bpm, manual_bpm=0):
 def _export_safely(label, func, *args, **kwargs):
     """匯出失敗只印警告，不讓單一格式的問題中斷整個流程。回傳是否成功。"""
     try:
-        return func(*args, **kwargs) is not False
+        return retry_locked(func, *args, **kwargs) is not False
     except Exception as exc:
         print(f"[警告] {label} 匯出略過：{exc}")
         return False
@@ -94,22 +97,24 @@ def write_exports_and_info(
     main_midi=True,
     backing_midi=True,
     project_bpm=None,
+    video=None,
+    video_failed=False,
 ):
     """
     產生各格式匯出檔與 06_Song_Info.txt（工作階段的語言），
     回傳 ({語言代碼: 介面摘要 Markdown}, dawproject 路徑或 None)。
     摘要每種語言各做一份，介面切換語言時直接換用。bpm_source / badge 是訊息鍵。
     main_midi / backing_midi：本次有沒有寫出該軌 MIDI。只有本次寫出的才放進工程檔，
-    資料夾裡上次留下的 .mid（速度、前置空白可能不同）不會混進來；樂譜只在本次有主唱 MIDI 時才出。
+    資料夾裡上次留下的 .mid 不會放進去；樂譜只在本次有主唱 MIDI 時才出。
     key_segments：轉調區段 [(開始秒, 結束秒, KeyInfo)]，在各語言摘要裡各自格式化。
     project_bpm：bpm 為 None（不寫進資訊檔）時工程檔用的速度，預設 120。
+    video：已和分軌對齊的靜音影片 (路徑, 秒數)，只放進 .rpp（DAWproject 的影片沒有 DAW 確定讀得到）。
     """
     fmt_set = set(export_formats if export_formats is not None else DEFAULT_EXPORT_FORMATS)
-    song_dir = paths.song_dir
-    info_txt_path = os.path.join(song_dir, "06_Song_Info.txt")
-    dawproject_path = os.path.join(song_dir, f"{song_title}.dawproject")
-    rpp_path = os.path.join(song_dir, f"{song_title}.rpp")
-    musicxml_path = os.path.join(song_dir, "07_Score_Melody.musicxml")
+    info_txt_path = paths.info_txt
+    dawproject_path = paths.dawproject
+    rpp_path = paths.rpp
+    musicxml_path = paths.musicxml
 
     def bpm_text():
         hint = bpm_hint(bpm, tempo_confidence)
@@ -139,7 +144,7 @@ def write_exports_and_info(
     ):
         written.add(dawproject_path)
     if "rpp" in fmt_set and _export_safely(
-        "REAPER (.rpp)", export_reaper_rpp, song_title, rpp_path, audio_tracks, midi_tracks, daw_bpm
+        "REAPER (.rpp)", export_reaper_rpp, song_title, rpp_path, audio_tracks, midi_tracks, daw_bpm, video=video
     ):
         written.add(rpp_path)
     if "musicxml" in fmt_set and main_midi and os.path.exists(paths.main_mid) and _export_safely(
@@ -147,7 +152,7 @@ def write_exports_and_info(
     ):
         written.add(musicxml_path)
 
-    lyrics_txt_path = os.path.join(song_dir, "08_Lyrics.txt")
+    lyrics_txt_path = paths.lyrics_txt
     if lyric_options and getattr(lyric_options, "enabled", False) and getattr(lyric_options, "reference_lyrics", "").strip():
         lang = str(getattr(lyric_options, "language", "ja") or "ja").strip().lower()
         inc_rom = lyric_options.resolved_output_mode() in ("pinyin", "romaji")
@@ -160,6 +165,7 @@ def write_exports_and_info(
     def warnings_text():
         return ", ".join(render_warning(w) for w in overlap_warnings or [])
 
+    wait_unlocked(info_txt_path)
     with open(info_txt_path, "w", encoding="utf-8") as f:
         f.write(tr("info.title", value=song_title) + "\n")
         if bpm is not None:
@@ -173,6 +179,8 @@ def write_exports_and_info(
         f.write(tr("info.lead_in", value=pad_text()) + "\n")
         f.write(tr("info.lead_in_note_1") + "\n")
         f.write(tr("info.lead_in_note_2") + "\n")
+        if video:
+            f.write(f"{tr('info.file.video')}: {os.path.basename(video[0])}\n")
         if backing_voices_used is not None:
             f.write(tr("info.harmony_parts", count=backing_voices_used) + "\n")
         if overlap_warnings:
@@ -202,6 +210,10 @@ def write_exports_and_info(
                 if backing_voices_used > 0
                 else tr("summary.harmony_none")
             )
+        if video:
+            lines.append(tr("summary.video_file", name=os.path.basename(video[0])))
+        if video_failed:
+            lines.append(tr("summary.video_failed"))
         if overlap_warnings:
             lines.append(tr("summary.harmony_bleed", value=warnings_text()))
         return "\n".join(lines)

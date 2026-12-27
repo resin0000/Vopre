@@ -46,8 +46,8 @@ class PolishFeaturesTest(unittest.TestCase):
         )
         with open(rpp, encoding="utf-8") as f:
             content = f.read()
-        self.assertIn('NAME "05_Backing_Vocal_Backing_Voice_1"', content)
-        self.assertIn('NAME "05_Backing_Vocal_Backing_Voice_2"', content)
+        self.assertIn('NAME "05_Backing_Vocal_MIDI_1"', content)
+        self.assertIn('NAME "05_Backing_Vocal_MIDI_2"', content)
         self.assertEqual(content.count("HASDATA 1 480 QN"), 2)
         self.assertIn("E 0 90 40 5a", content)  # pitch 64 = 0x40, vel 90 = 0x5a
         self.assertIn("E 0 91 43 5a", content)  # channel 1, pitch 67 = 0x43
@@ -226,10 +226,10 @@ class PolishFeaturesTest(unittest.TestCase):
 
         self.assertEqual(list(cfg.SEP_MODES.keys()), ["fast", "balanced", "quality"])
         self.assertEqual(cfg.SEP_MODES["balanced"]["stage1"], "UVR-MDX-NET-Voc_FT.onnx")
-        self.assertEqual(cfg.SEP_MODES["balanced"]["stage2"], "UVR_MDXNET_KARA_2.onnx")
+        self.assertEqual(cfg.SEP_MODES["balanced"]["stage2"], "bs_roformer_karaoke_anvuew.ckpt")
 
         cat = models.catalog(allow_network=False)
-        self.assertEqual(cat["sep_modes"]["balanced"], ["UVR-MDX-NET-Voc_FT.onnx", "UVR_MDXNET_KARA_2.onnx"])
+        self.assertEqual(cat["sep_modes"]["balanced"], ["UVR-MDX-NET-Voc_FT.onnx", "bs_roformer_karaoke_anvuew.ckpt"])
         self.assertIn("UVR-MDX-NET-Voc_FT.onnx", cat["models"])
 
 if __name__ == "__main__":

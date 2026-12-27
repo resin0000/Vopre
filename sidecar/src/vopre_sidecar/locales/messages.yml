@@ -10,6 +10,84 @@ error.no_source:
   en: "Enter a YouTube link or upload an audio file."
   ja: "YouTube のリンクを入力するか、音声ファイルをアップロードしてください。"
   ko: "YouTube 링크를 입력하거나 로컬 오디오 파일을 선택하세요."
+error.playlist_link:
+  zh-TW: "這是播放清單或頻道的連結，請改貼單一影片的連結（在歌曲頁面按「分享」複製）。"
+  zh-CN: "这是播放列表或频道的链接，请改贴单个视频的链接（在歌曲页面点“分享”复制）。"
+  en: "This link is a playlist or a channel. Paste the link of a single video (Share on the video page)."
+  ja: "これは再生リストかチャンネルのリンクです。動画 1 本のリンクを貼り付けてください（動画ページの「共有」からコピー）。"
+  ko: "재생목록 또는 채널 링크입니다. 동영상 하나의 링크를 붙여 넣어 주세요(동영상 페이지의 '공유'에서 복사)."
+error.download.private:
+  zh-TW: "這支影片是私人影片，無法下載。"
+  zh-CN: "这是私享视频，无法下载。"
+  en: "This video is private and can't be downloaded."
+  ja: "この動画は非公開のためダウンロードできません。"
+  ko: "비공개 동영상이라 다운로드할 수 없습니다."
+error.download.age:
+  zh-TW: "這支影片有年齡限制，需要登入才能下載。"
+  zh-CN: "这支视频有年龄限制，需要登录才能下载。"
+  en: "This video is age-restricted and needs a signed-in account."
+  ja: "この動画は年齢制限があり、ログインが必要です。"
+  ko: "연령 제한 동영상이라 로그인이 필요합니다."
+error.download.bot:
+  zh-TW: "YouTube 要求確認你不是機器人。請稍後再試，或換一個網路。"
+  zh-CN: "YouTube 要求确认你不是机器人。请稍后再试，或换一个网络。"
+  en: "YouTube asks to confirm you're not a bot. Try again later or from another network."
+  ja: "YouTube がロボットでないことの確認を求めています。時間をおくか、別のネットワークでお試しください。"
+  ko: "YouTube에서 로봇이 아닌지 확인을 요청합니다. 잠시 후 다시 시도하거나 다른 네트워크를 사용하세요."
+error.download.rate_limited:
+  zh-TW: "YouTube 暫時限制了這個網路的下載次數。請過一小時再試，或換一個網路。"
+  zh-CN: "YouTube 暂时限制了这个网络的下载次数。请过一小时再试，或换一个网络。"
+  en: "YouTube is limiting downloads from this network for now. Try again in an hour or from another network."
+  ja: "YouTube がこのネットワークからのダウンロードを一時的に制限しています。1 時間ほど待つか、別のネットワークでお試しください。"
+  ko: "YouTube에서 이 네트워크의 다운로드를 일시적으로 제한하고 있습니다. 한 시간 후 다시 시도하거나 다른 네트워크를 사용하세요."
+error.download.members:
+  zh-TW: "這是頻道會員限定影片，無法下載。"
+  zh-CN: "这是频道会员专享视频，无法下载。"
+  en: "This video is for channel members only."
+  ja: "この動画はチャンネルメンバー限定です。"
+  ko: "채널 회원 전용 동영상입니다."
+error.download.region:
+  zh-TW: "這支影片在你所在的地區無法觀看。"
+  zh-CN: "这支视频在你所在的地区无法观看。"
+  en: "This video isn't available in your country."
+  ja: "この動画はお住まいの地域では視聴できません。"
+  ko: "이 동영상은 현재 지역에서 볼 수 없습니다."
+error.download.unavailable:
+  zh-TW: "這支影片已經下架或不存在，請確認連結。"
+  zh-CN: "这支视频已下架或不存在，请确认链接。"
+  en: "This video was removed or doesn't exist. Check the link."
+  ja: "この動画は削除されたか存在しません。リンクを確認してください。"
+  ko: "삭제되었거나 존재하지 않는 동영상입니다. 링크를 확인하세요."
+error.download.unsupported:
+  zh-TW: "這個連結無法下載，請確認貼的是影片連結。"
+  zh-CN: "这个链接无法下载，请确认贴的是视频链接。"
+  en: "This link can't be downloaded. Check that it's a video link."
+  ja: "このリンクはダウンロードできません。動画のリンクか確認してください。"
+  ko: "이 링크는 다운로드할 수 없습니다. 동영상 링크인지 확인하세요."
+error.download.network:
+  zh-TW: "連不上影片網站，請檢查網路後再試一次。"
+  zh-CN: "连不上视频网站，请检查网络后重试。"
+  en: "Couldn't reach the video site. Check your connection and try again."
+  ja: "動画サイトに接続できません。ネットワークを確認して再試行してください。"
+  ko: "동영상 사이트에 연결할 수 없습니다. 네트워크를 확인하고 다시 시도하세요."
+error.download.other:
+  zh-TW: "影片下載失敗。YouTube 可能改版了，請更新 Vopre 後再試；詳細原因見下方。"
+  zh-CN: "视频下载失败。YouTube 可能改版了，请更新 Vopre 后再试；详细原因见下方。"
+  en: "The download failed. YouTube may have changed: update Vopre and try again. Details below."
+  ja: "ダウンロードに失敗しました。YouTube の仕様が変わった可能性があります。Vopre を更新して再試行してください。詳細は下を参照。"
+  ko: "다운로드에 실패했습니다. YouTube가 변경되었을 수 있으니 Vopre를 업데이트한 뒤 다시 시도하세요. 자세한 내용은 아래를 참조하세요."
+error.disk_low:
+  zh-TW: "{drive} 磁碟空間不足（剩 {free} GB），請至少清出 1 GB 再開始。"
+  zh-CN: "{drive} 磁盘空间不足（剩 {free} GB），请至少清出 1 GB 再开始。"
+  en: "Not enough space on {drive} ({free} GB free). Free at least 1 GB and start again."
+  ja: "{drive} の空き容量が不足しています（残り {free} GB）。1 GB 以上空けてから開始してください。"
+  ko: "{drive} 저장 공간이 부족합니다(남은 공간 {free} GB). 1 GB 이상 확보한 뒤 시작하세요."
+error.disk_full:
+  zh-TW: "磁碟空間用完了，清出空間後再試一次。"
+  zh-CN: "磁盘空间用完了，清出空间后重试。"
+  en: "The disk is full. Free some space and try again."
+  ja: "ディスクの空き容量がなくなりました。空けてから再試行してください。"
+  ko: "디스크가 가득 찼습니다. 공간을 확보한 뒤 다시 시도하세요."
 error.youtube_no_wav:
   zh-TW: "YouTube 音訊下載後未找到 WAV 檔案，請確認 FFmpeg 與網址是否正常。"
   zh-CN: "YouTube 音频下载后未找到 WAV 文件，请检查 FFmpeg 与链接是否正常。"
@@ -28,6 +106,48 @@ error.song_stems_missing:
   en: "Stems for this song are missing. Please process it again."
   ja: "この曲の分離データが見つかりません。最初から処理し直してください。"
   ko: "이 곡의 분리 스템 파일을 찾을 수 없습니다. 전체 과정을 다시 실행해 주세요."
+error.song_not_found:
+  zh-TW: "Vopre 找不到這首歌了。檔案可能已被移動或刪除，或是放在沒有接上的外接硬碟裡。"
+  zh-CN: "Vopre 找不到这首歌了。文件可能已被移动或删除，或者放在没有接上的外接硬盘里。"
+  en: "Vopre can't find this song any more. Its files may have been moved or deleted, or are on a drive that isn't connected."
+  ja: "この曲が見つかりません。ファイルが移動または削除されたか、接続されていないドライブにある可能性があります。"
+  ko: "이 곡을 더 이상 찾을 수 없습니다. 파일이 이동 또는 삭제되었거나 연결되지 않은 드라이브에 있을 수 있습니다."
+error.song_folder_gone:
+  zh-TW: "找不到這首歌的資料夾，沒有寫入任何檔案。如果它在外接硬碟上，請接上後再試一次：{path}"
+  zh-CN: "找不到这首歌的文件夹，没有写入任何文件。如果它在外接硬盘上，请接上后重试：{path}"
+  en: "The folder of this song is missing, so nothing was changed. If it is on an external drive, connect it and try again: {path}"
+  ja: "この曲のフォルダーが見つからないため、何も変更しませんでした。外付けドライブにある場合は、接続してからもう一度お試しください：{path}"
+  ko: "이 곡의 폴더를 찾을 수 없어 아무것도 변경하지 않았습니다. 외장 드라이브에 있다면 연결한 후 다시 시도해 주세요: {path}"
+error.song_folder_taken:
+  zh-TW: "這個資料夾裡是別首歌或其他檔案，沒有寫入任何檔案：{path}"
+  zh-CN: "这个文件夹里是别的歌或其他文件，没有写入任何文件：{path}"
+  en: "This folder holds another song or other files, so nothing was written to it: {path}"
+  ja: "このフォルダーには別の曲かほかのファイルが入っているため、何も書き込みませんでした：{path}"
+  ko: "이 폴더에는 다른 곡이나 다른 파일이 있어 아무것도 쓰지 않았습니다: {path}"
+error.file_in_use:
+  zh-TW: "檔案正被其他程式使用，請先關閉後再試一次：{path}"
+  zh-CN: "文件正被其他程序使用，请先关闭后重试：{path}"
+  en: "A file is open in another program. Close it there and start again: {path}"
+  ja: "ファイルが別のアプリで使用中です。閉じてからもう一度開始してください：{path}"
+  ko: "파일이 다른 프로그램에서 사용 중입니다. 닫은 후 다시 시작해 주세요: {path}"
+error.delete_not_vopre:
+  zh-TW: "這個資料夾不是 Vopre 為這首歌建立的，沒有刪除任何檔案：{path}"
+  zh-CN: "这个文件夹不是 Vopre 为这首歌创建的，没有删除任何文件：{path}"
+  en: "Vopre did not create this folder for this song, so nothing was deleted: {path}"
+  ja: "この曲のために Vopre が作成したフォルダーではないため、何も削除しませんでした：{path}"
+  ko: "Vopre가 이 곡을 위해 만든 폴더가 아니므로 아무것도 삭제하지 않았습니다: {path}"
+error.delete_in_use:
+  zh-TW: "檔案正被其他程式使用，請先關閉後再刪除：{path}"
+  zh-CN: "文件正被其他程序使用，请先关闭后再删除：{path}"
+  en: "A file is open in another program. Close it and try again: {path}"
+  ja: "ファイルが別のアプリで使用中です。閉じてからもう一度お試しください：{path}"
+  ko: "파일이 다른 프로그램에서 사용 중입니다. 닫은 후 다시 시도해 주세요: {path}"
+error.tempo_differs:
+  zh-TW: "這次不會重做這首歌的另一個 MIDI（{bpm} BPM），所以新的 MIDI 不能用別的速度。請把速度留空，或把主唱與和聲的 MIDI 一起重做。"
+  zh-CN: "这次不会重做这首歌的另一个 MIDI（{bpm} BPM），所以新的 MIDI 不能用别的速度。请把速度留空，或把主唱与和声的 MIDI 一起重做。"
+  en: "This job leaves the song's other MIDI file as it is, at {bpm} BPM, so the new one can't have another tempo. Leave the tempo empty, or make both the lead and the backing MIDI."
+  ja: "この曲のもう一方の MIDI（{bpm} BPM）は作り直さないため、新しい MIDI を別のテンポにはできません。テンポを空欄にするか、メインとハモリの MIDI を両方作ってください。"
+  ko: "이번 작업에서는 이 곡의 다른 MIDI({bpm} BPM)를 그대로 두므로 새 MIDI를 다른 템포로 만들 수 없습니다. 템포를 비워 두거나 리드 보컬과 화음 MIDI를 함께 만드세요."
 
 # Punctuation
 punct.list_separator:
@@ -56,6 +176,18 @@ bpm.source.detected:
   en: "detected"
   ja: "自動検出"
   ko: "자동 감지"
+bpm.source.corrected:
+  zh-TW: "已修正"
+  zh-CN: "已修正"
+  en: "corrected"
+  ja: "修正済み"
+  ko: "수정됨"
+bpm.source.kept:
+  zh-TW: "與另一個 MIDI 相同"
+  zh-CN: "与另一个 MIDI 相同"
+  en: "same as the other MIDI"
+  ja: "もう一方の MIDI と同じ"
+  ko: "다른 MIDI와 동일"
 bpm.source.default:
   zh-TW: "預設值"
   zh-CN: "默认值"
@@ -170,6 +302,12 @@ info.file.rpp:
   en: "REAPER project"
   ja: "REAPER プロジェクト"
   ko: "REAPER 프로젝트 파일"
+info.file.video:
+  zh-TW: "靜音影片"
+  zh-CN: "静音视频"
+  en: "Muted video"
+  ja: "無音動画"
+  ko: "무음 영상"
 info.file.musicxml:
   zh-TW: "MusicXML 樂譜檔"
   zh-CN: "MusicXML 乐谱文件"
@@ -232,6 +370,18 @@ summary.mmo_file:
   en: "- **Output file**: {name} (Instrumental + Backing mixed; Main vocal discarded)"
   ja: "- **出力ファイル**：{name}（伴奏＋ハモリのみ、メインボーカルは保存せず）"
   ko: "- **출력 파일**: {name} (반주 + 화음 믹스, 메인 보컬 제외)"
+summary.video_file:
+  zh-TW: "- **靜音影片**：{name}"
+  zh-CN: "- **静音视频**：{name}"
+  en: "- **Muted video**: {name}"
+  ja: "- **無音動画**：{name}"
+  ko: "- **무음 영상**: {name}"
+summary.video_failed:
+  zh-TW: "- **影片沒有存到**：下載或轉檔失敗，其他檔案不受影響"
+  zh-CN: "- **视频未保存**：下载或转码失败，其他文件不受影响"
+  en: "- **Video not saved**: the download or conversion failed; other files are unaffected"
+  ja: "- **動画は保存できませんでした**：ダウンロードか変換に失敗しました。他のファイルには影響ありません"
+  ko: "- **영상 저장 실패**: 다운로드 또는 변환에 실패했습니다. 다른 파일에는 영향이 없습니다"
 summary.mmo_gain:
   zh-TW: "- **和聲音量調整**：{gain}"
   zh-CN: "- **和声音量调整**：{gain}"

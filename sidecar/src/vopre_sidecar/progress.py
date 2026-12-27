@@ -6,7 +6,7 @@ progress 是 callable(fraction, stage, step_fraction) 或 None：
 
 階段代碼依序為：
 probe_source, prepare_audio, sep_vocals, sep_karaoke, dereverb, beat_grid,
-analyze_key, pad_stems, main_midi, backing_midi, export
+analyze_key, pad_stems, main_midi, backing_midi, video（有要保留影片時）, export
 """
 
 import sys
@@ -26,6 +26,7 @@ STAGES = (
     "main_midi",
     "backing_midi",
     "mix_mmo",
+    "video",
     "export",
 )
 
@@ -42,6 +43,7 @@ STAGE_START = {
     "main_midi": 0.76,
     "backing_midi": 0.86,
     "mix_mmo": 0.92,
+    "video": 0.93,
     "export": 0.95,
 }
 

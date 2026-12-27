@@ -1,7 +1,7 @@
 //! Starts the Python sidecar and talks JSON-RPC to it over stdio.
 //!
 //! - Runtime-agnostic: replies arrive on `flume` channels, so callers can block
-//!   ([`Pending::wait`]) or `.await` ([`Pending::wait_async`]) from any executor, gpui's included.
+//!   ([`Pending::wait`]) or `.await` ([`Pending::wait_async`]) from any executor, the UI's included.
 //! - Everything the sidecar prints to stderr goes to an optional log file and comes back as
 //!   [`Event::Log`], so the app can show a debug console.
 //! - The sidecar dies with the app: on Windows it runs in a Job Object that kills the whole
@@ -15,14 +15,15 @@ use std::marker::PhantomData;
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use serde::Deserialize as _;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use vopre_protocol::{
-    CANCEL_METHOD, Empty, ModelsMissing, Notification, Request, Shutdown, error_code,
+    CANCEL_METHOD, Empty, Localized, ModelsMissing, Notification, Request, Shutdown, error_code,
 };
 
 #[cfg(windows)]
@@ -78,12 +79,30 @@ pub enum Error {
 }
 
 impl Error {
+    /// What went wrong as a user should read it. `Display` adds the error code, for the log.
+    pub fn user_text(&self) -> String {
+        match self {
+            Self::Rpc { message, .. } => message.clone(),
+            err => err.to_string(),
+        }
+    }
+
     /// The Python traceback, when the sidecar sent one.
     pub fn traceback(&self) -> Option<&str> {
         match self {
             Self::Rpc {
                 data: Some(data), ..
             } => data.get("traceback").and_then(Value::as_str),
+            _ => None,
+        }
+    }
+
+    /// The message in every language, for the failures the sidecar explains to the user.
+    pub fn messages(&self) -> Option<Localized> {
+        match self {
+            Self::Rpc {
+                data: Some(data), ..
+            } => Localized::deserialize(data.get("messages")?).ok(),
             _ => None,
         }
     }
@@ -117,10 +136,15 @@ struct Shared {
     alive: AtomicBool,
 }
 
+/// A thread that panicked while it held the lock leaves nothing half done here.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 impl Shared {
     fn fail_all(&self) {
         self.alive.store(false, Ordering::SeqCst);
-        for (_, tx) in self.pending.lock().unwrap().drain() {
+        for (_, tx) in lock(&self.pending).drain() {
             let _ = tx.send(Err(Error::Exited));
         }
     }
@@ -230,10 +254,10 @@ impl Sidecar {
         }
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = flume::bounded(1);
-        self.shared.pending.lock().unwrap().insert(id, tx);
+        lock(&self.shared.pending).insert(id, tx);
         let message = json!({"jsonrpc": "2.0", "id": id, "method": R::METHOD, "params": params});
         if let Err(err) = self.write(&message) {
-            self.shared.pending.lock().unwrap().remove(&id);
+            lock(&self.shared.pending).remove(&id);
             return Err(err);
         }
         Ok(Pending {
@@ -260,7 +284,7 @@ impl Sidecar {
         }
         let deadline = Instant::now() + timeout;
         while Instant::now() < deadline {
-            if matches!(self.child.lock().unwrap().try_wait(), Ok(Some(_))) {
+            if matches!(lock(&self.child).try_wait(), Ok(Some(_))) {
                 return;
             }
             thread::sleep(Duration::from_millis(50));
@@ -270,13 +294,13 @@ impl Sidecar {
 
     /// Stop the process now (and, on Windows, everything it started). Cached steps survive.
     pub fn kill(&self) {
-        let _ = self.child.lock().unwrap().kill();
+        let _ = lock(&self.child).kill();
     }
 
     fn write(&self, message: &Value) -> Result<(), Error> {
         let mut line = serde_json::to_vec(message)?;
         line.push(b'\n');
-        let mut stdin = self.stdin.lock().unwrap();
+        let mut stdin = lock(&self.stdin);
         stdin.write_all(&line)?;
         stdin.flush()?;
         Ok(())
@@ -353,7 +377,7 @@ fn read_stdout(
         };
         if let Some(id) = message.get("id").and_then(Value::as_u64) {
             let reply = reply_from(&message);
-            if let Some(tx) = shared.pending.lock().unwrap().remove(&id) {
+            if let Some(tx) = lock(&shared.pending).remove(&id) {
                 let _ = tx.send(reply);
             }
         } else if let Some(method) = message.get("method").and_then(Value::as_str) {
@@ -393,7 +417,7 @@ fn reply_from(message: &Value) -> Reply {
 fn wait_for_exit(child: &Mutex<Child>, timeout: Duration) -> Option<i32> {
     let deadline = Instant::now() + timeout;
     loop {
-        if let Ok(Some(status)) = child.lock().unwrap().try_wait() {
+        if let Ok(Some(status)) = lock(child).try_wait() {
             return status.code();
         }
         if Instant::now() >= deadline {

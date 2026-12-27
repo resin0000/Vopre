@@ -27,7 +27,9 @@ dependencies = [
     "basic-pitch",
     # Harmony transcription (default engine; Apache-2.0). Weights come from the models folder, never the Hub.
     "dettato>=2.0.1",
-    "audio-separator",
+    # models.py needs Separator.get_model_checksums (0.48). Without a minimum, a torch pin it can't
+    # work with makes uv pick an older version without a word.
+    "audio-separator>=0.48",
     # ONNX Runtime: the GPU build also runs on the CPU, so Windows and Linux always use it.
     # The plain `onnxruntime` package is removed below so the two never overwrite each other.
     "onnxruntime-gpu==1.24.4; sys_platform != 'darwin'",
@@ -46,8 +48,20 @@ dependencies = [
 
 [project.optional-dependencies]
 # Pick exactly one: `uv sync --extra cu128` (NVIDIA) or `uv sync --extra cpu` (any PC; Apple Silicon gets MPS).
-cpu = ["torch==2.7.1", "torchaudio==2.7.1", "torchvision==0.22.1"]
-cu128 = ["torch==2.7.1", "torchaudio==2.7.1", "torchvision==0.22.1"]
+# On Apple Silicon audio-separator needs torch 2.13 or newer; elsewhere the version follows the CUDA build.
+cpu = [
+    "torch==2.7.1; sys_platform != 'darwin'",
+    "torchaudio==2.7.1; sys_platform != 'darwin'",
+    "torchvision==0.22.1; sys_platform != 'darwin'",
+    "torch==2.13.0; sys_platform == 'darwin'",
+    "torchaudio==2.11.1; sys_platform == 'darwin'",
+    "torchvision==0.28.0; sys_platform == 'darwin'",
+]
+cu128 = [
+    "torch==2.7.1; sys_platform != 'darwin'",
+    "torchaudio==2.7.1; sys_platform != 'darwin'",
+    "torchvision==0.22.1; sys_platform != 'darwin'",
+]
 
 [project.scripts]
 vopre-sidecar = "vopre_sidecar.__main__:main"

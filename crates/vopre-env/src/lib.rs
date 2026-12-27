@@ -36,7 +36,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 use std::{env, fs};
 
-pub use location::{default_data_dir, load_saved_data_dir, save_data_dir};
+pub use location::{ConfigFile, Contents, default_data_dir, load_saved_data_dir};
 pub use models::{
     SourceCheck, check_sources, delete_model, download_models, download_size_mb, known_sizes,
     missing_models, model_sizes,
@@ -65,7 +65,7 @@ pub enum Error {
         expected: String,
         actual: String,
     },
-    #[error("`uv {step}` failed (exit code {code:?}):\n{tail}")]
+    #[error("`uv {step}` failed ({}):\n{tail}", how_it_ended(.code))]
     Uv {
         step: String,
         code: Option<i32>,
@@ -85,6 +85,14 @@ pub enum Error {
     /// Stopped by a [`CancelToken`]. Nothing half-done is left looking finished.
     #[error("cancelled")]
     Cancelled,
+}
+
+fn how_it_ended(code: &Option<i32>) -> String {
+    match code {
+        Some(code) => format!("exit code {code}"),
+        // Only where a process can be ended by a signal.
+        None => "it was stopped".to_string(),
+    }
 }
 
 /// Progress of a setup step or download, for a progress bar or log view.
@@ -361,7 +369,7 @@ pub fn prepare_source(data: &DataDir, mode: &SourceMode) -> Result<SidecarSource
                 let _ = fs::remove_dir_all(&scratch);
                 for (rel, bytes) in embedded::FILES {
                     let path = scratch.join(rel);
-                    fs::create_dir_all(path.parent().unwrap())?;
+                    fs::create_dir_all(path.parent().expect("a file in a folder"))?;
                     fs::write(path, bytes)?;
                 }
                 fs::write(scratch.join(".complete"), b"")?;
@@ -454,6 +462,9 @@ pub fn ensure_python_env(
     Ok(env)
 }
 
+/// The step of the daily look for a newer yt-dlp. Unlike the others it comes on a normal start.
+pub const UPDATE_CHECK_STEP: &str = "Checking for yt-dlp and certificate updates";
+
 /// When the environment last looked for a newer yt-dlp (seconds since the Unix epoch).
 const YT_DLP_STAMP: &str = ".vopre-updates-checked";
 /// How often to look for a newer yt-dlp.
@@ -512,9 +523,7 @@ pub fn update_yt_dlp(
     if !yt_dlp_check_due(stamp, now) {
         return Ok(());
     }
-    progress(Progress::Step(
-        "Checking for yt-dlp and certificate updates".into(),
-    ));
+    progress(Progress::Step(UPDATE_CHECK_STEP.into()));
     let mut cmd = Command::new(uv);
     cmd.args(["pip", "install", "--python"])
         .arg(&env.python)
@@ -568,7 +577,7 @@ fn run_streaming(
         .stderr(Stdio::piped())
         .spawn()?;
     // Read stderr on a thread so this one can watch the cancel flag between lines.
-    let stderr = child.stderr.take().unwrap();
+    let stderr = child.stderr.take().expect("piped above");
     let (tx, rx) = mpsc::channel::<io::Result<String>>();
     let reader = std::thread::spawn(move || {
         for line in BufReader::new(stderr).lines() {
@@ -844,6 +853,26 @@ mod tests {
         let result = run_streaming(long_running(), "test", &cancel, &mut |_| {});
         assert!(matches!(result, Err(Error::Cancelled)), "{result:?}");
         assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn a_failed_command_says_how_it_ended() {
+        let failed = |code| {
+            let err = Error::Uv {
+                step: "sync".into(),
+                code,
+                tail: "no network".into(),
+            };
+            err.to_string()
+        };
+        assert_eq!(
+            failed(Some(2)),
+            "`uv sync` failed (exit code 2):\nno network"
+        );
+        assert_eq!(
+            failed(None),
+            "`uv sync` failed (it was stopped):\nno network"
+        );
     }
 
     #[test]

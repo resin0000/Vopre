@@ -1,0 +1,11 @@
+  <!-- Added to the Info.plist that cargo-bundle writes. -->
+  <key>CFBundleLocalizations</key>
+  <array>
+    <string>en</string>
+    <string>zh-Hant</string>
+    <string>zh-Hans</string>
+    <string>ja</string>
+    <string>ko</string>
+  </array>
+  <key>NSSupportsAutomaticGraphicsSwitching</key>
+  <true/>

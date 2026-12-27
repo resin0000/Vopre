@@ -1,138 +1,190 @@
-//! Vopre desktop app: pick a data folder, set up the Python engine there, then process songs.
+//! Vopre on nsh: pick a data folder, set up the Python engine there, then process songs.
 //!
 //! ```text
-//! AppShell (one window)  ── title bar: device, models, language, theme, window buttons
-//!   ├─ FirstRunView      no saved data folder yet
-//!   ├─ SetupView         uv / FFmpeg / Python env → start the sidecar → default models
-//!   ├─ JobView           source + options → job.run → result
-//!   └─ ModelsView        model library: search, download, delete (opened from JobView)
+//! shell::App (one window)  ── sidebar, pages, title bar; owns settings, engine, language
+//!   ├─ first_run       no saved data folder yet
+//!   ├─ setup           uv / FFmpeg / Python env → start the sidecar → default models
+//!   ├─ bar             the bottom bar over every page: Start, the job or download at work, its end
+//!   ├─ create          the form: source, options, models
+//!   ├─ job             the run: models to download → job.run → its end
+//!   ├─ songs           the Songs page, the page of a song with the player
+//!   ├─ settings_view   the Settings page
+//!   └─ models          the Models page: search, download, delete
+//! ui/        styled controls      shared/    pieces several screens show
+//! services/  work, files, sounds  window.rs  the window and its material
 //! ```
 //!
-//! Debug flags: `--data-dir <path>` uses a folder without saving it; `--dev` (or the
-//! `VOPRE_DEV_SIDECAR` variable, optionally set to a path) runs the sidecar from the checkout.
+//! Flags: `--data-dir <path>` uses a folder for this run, with a config file of its own in it.
+//! Debug builds also have `--dev` (or
+//! the `VOPRE_DEV_SIDECAR` variable, optionally set to a path), which runs the sidecar from the
+//! checkout.
+//! The feature `demo` adds `--demo`, `--demo-update` and `--gallery`, see `demo`.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 rust_i18n::i18n!("locales", fallback = "en");
 
 mod activity;
-mod cache_prune;
-mod download_progress;
-mod engine;
+mod bar;
+mod create;
+#[cfg(feature = "demo")]
+mod demo;
 mod first_run;
+mod i18n;
 #[cfg(test)]
 mod i18n_check;
 mod job;
-mod job_steps;
-mod locale;
-mod model_list;
-mod model_notes;
-mod model_picker;
-mod model_query;
 mod models;
-mod settings;
+mod player;
+mod services;
 mod settings_view;
 mod setup;
+mod shared;
 mod shell;
-mod sound;
-mod stage_text;
-mod theme;
-mod units;
-mod work;
+mod songs;
+mod ui;
+mod window;
+
+pub(crate) use i18n::translate as t;
 
 use std::path::PathBuf;
+use std::sync::OnceLock;
 
-use gpui_kit::*;
+use nsh_core::prelude::*;
+use vopre_core::config::Config;
+use vopre_core::settings::Settings;
 use vopre_env::SourceMode;
 
-actions!(vopre, [Quit, Confirm, StartJob, CancelJob, GoBack]);
+#[cfg(target_os = "linux")]
+use nsh_platform_linux as platform;
+#[cfg(target_os = "macos")]
+use nsh_platform_macos as platform;
+#[cfg(target_os = "windows")]
+use nsh_platform_windows as platform;
+
+/// Debug builds have their own, or starting one would only show the Vopre that runs already.
+const APP_ID: &str = if cfg!(debug_assertions) {
+    "dev.vopre.app.debug"
+} else {
+    "dev.vopre.app"
+};
 
 /// How this run was launched.
 #[derive(Debug, Clone)]
 pub struct Launch {
-    /// Use this data folder for this run only (doesn't touch the saved choice).
-    pub data_dir: Option<PathBuf>,
+    /// With `--data-dir` the one of that folder, and the user's is left alone.
+    pub config: Config,
+    pub settings: Settings,
+    /// Only show the Vopre that runs already, if there is one: both would write the same config, and
+    /// the second would empty the folder for temporary files while the first works there. Not with
+    /// `--data-dir`.
+    pub only_once: bool,
     pub source: SourceMode,
+    #[cfg(feature = "demo")]
+    pub demo: demo::Mode,
 }
 
+static LAUNCH: OnceLock<Launch> = OnceLock::new();
+
 impl Launch {
+    pub fn get() -> &'static Self {
+        LAUNCH.get().expect("main sets it before the UI starts")
+    }
+
     fn from_args() -> Self {
         let mut data_dir = None;
+        #[cfg(debug_assertions)]
         let mut dev = false;
+        #[cfg(feature = "demo")]
+        let mut demo = demo::Mode::default();
         let mut args = std::env::args_os().skip(1);
         while let Some(arg) = args.next() {
             match arg.to_str() {
                 Some("--data-dir") => data_dir = args.next().map(PathBuf::from),
+                #[cfg(debug_assertions)]
                 Some("--dev") => dev = true,
+                #[cfg(feature = "demo")]
+                Some(flag) if demo.take_flag(flag) => {}
+                // Not just ignored: the real app would start, with its downloads.
+                #[cfg(all(debug_assertions, not(feature = "demo")))]
+                Some(flag @ ("--demo" | "--demo-update" | "--gallery")) => {
+                    log::error!("{flag} needs a build with `--features demo`");
+                    std::process::exit(2);
+                }
                 _ => log::warn!("ignoring argument {arg:?}"),
             }
         }
-        // The variable works in any build (it may name the `sidecar/` folder); `--dev` only in
-        // debug builds, where the checkout is known to exist.
-        let from_env = std::env::var_os("VOPRE_DEV_SIDECAR")
-            .filter(|v| !v.is_empty())
-            .map(|v| {
-                let path = PathBuf::from(v);
-                if path.is_dir() {
-                    path
-                } else {
-                    default_dev_sidecar()
-                }
-            });
-        let source =
-            match from_env.or_else(|| (dev && cfg!(debug_assertions)).then(default_dev_sidecar)) {
-                Some(path) => SourceMode::Dev(path),
-                None => SourceMode::Embedded,
-            };
-        Self { data_dir, source }
+        #[cfg(feature = "demo")]
+        demo.check(data_dir.as_deref());
+        #[cfg(debug_assertions)]
+        let source = dev_sidecar(dev).map_or(SourceMode::Embedded, SourceMode::Dev);
+        #[cfg(not(debug_assertions))]
+        let source = SourceMode::Embedded;
+        let (config, settings) = Config::load(data_dir.as_deref());
+        Self {
+            config,
+            settings,
+            only_once: data_dir.is_none(),
+            source,
+            #[cfg(feature = "demo")]
+            demo,
+        }
     }
 }
 
-fn default_dev_sidecar() -> PathBuf {
-    PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../sidecar"))
+/// The sidecar folder to run from instead of the embedded copy, if `--dev` or the variable asks for
+/// it. Not in release builds: they would contain the path of the checkout.
+#[cfg(debug_assertions)]
+fn dev_sidecar(flag: bool) -> Option<PathBuf> {
+    let checkout = || PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../sidecar"));
+    match std::env::var_os("VOPRE_DEV_SIDECAR").filter(|value| !value.is_empty()) {
+        Some(value) => Some(PathBuf::from(value))
+            .filter(|path| path.is_dir())
+            .or_else(|| Some(checkout())),
+        None => flag.then(checkout),
+    }
 }
 
-fn main() {
+/// Where nsh may keep files of its own. Vopre gives it no reason to, but its default is another
+/// folder in the user's profile: so the data folder, or that of the config before there is one.
+fn nsh_data_dir(config: &Config) -> PathBuf {
+    match config.data_dir() {
+        Some(root) => root.join("cache").join("nsh"),
+        None => vopre_env::location::user_config_dir().join("nsh"),
+    }
+}
+
+#[native_module("vopre/app")]
+fn native(registry: &mut Registry) {
+    registry.register::<shell::App>();
+}
+
+fn main() -> impl std::process::Termination {
+    #[cfg(feature = "demo")]
+    demo::run_sidecar_if_asked();
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
-    let launch = Launch::from_args();
-    vopre_env::cleanup_after_update();
+    // Nothing here may change files: this can be a second Vopre, which ends in `run_app`.
+    let launch = LAUNCH.get_or_init(Launch::from_args);
 
-    application().with_assets(assets::Assets).run(move |cx| {
-        init(cx);
-        theme::install(cx);
-        cx.bind_keys([
-            KeyBinding::new("enter", Confirm, Some("SetupView")),
-            KeyBinding::new("ctrl-enter", StartJob, Some("JobView")),
-            KeyBinding::new("escape", CancelJob, Some("JobView")),
-            KeyBinding::new("escape", GoBack, Some("ModelsView")),
-            KeyBinding::new("ctrl-q", Quit, None),
-        ]);
-        cx.on_action(|_: &Quit, cx| cx.quit());
-        cx.on_window_closed(|cx, _| {
-            if cx.windows().is_empty() {
-                cx.quit();
-            }
-        })
-        .detach();
-
-        // No OS title bar: the shell draws its own (`component::TitleBar`), which keeps the
-        // native window buttons' behavior (Snap Layouts on Windows, traffic lights on macOS).
-        // 1280×900 leaves room for the whole sidebar without scrolling; on a small screen
-        // (or one at a high DPI scale) it shrinks to 90% of the display, never below the minimum.
-        let mut initial = size(px(1280.), px(900.));
-        if let Some(display) = cx.primary_display() {
-            let screen = display.bounds().size;
-            initial.width = initial.width.min(screen.width * 0.9).max(px(920.));
-            initial.height = initial.height.min(screen.height * 0.9).max(px(640.));
-        }
-        let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, initial, cx))),
-            window_min_size: Some(size(px(920.), px(640.))),
-            ..component::TitleBar::window_options()
-        };
-        open_window(options, cx, move |window, cx| {
-            cx.new(|cx| shell::AppShell::new(launch, window, cx))
-        })
-        .detach_and_log_err(cx);
-    });
+    platform::set_ui_sets(vec![nsh_base::registry(), registry()]);
+    let theme =
+        nsh_base::Theme::from_json(include_str!("../theme.json")).expect("theme.json is valid");
+    let options = platform::AppOptions {
+        app_id: APP_ID.into(),
+        title: "Vopre".into(),
+        data_dir: Some(nsh_data_dir(&launch.config)),
+        cache: platform::CacheOptions::off(),
+        // macOS starts an app only once anyway.
+        #[cfg(not(target_os = "macos"))]
+        single_instance: launch.only_once,
+        ..Default::default()
+    };
+    platform::run_app(
+        platform::AppSource::Rust(
+            platform::Root::of::<shell::App>()
+                .tokens(theme.into_tokens())
+                .app_id(APP_ID),
+        ),
+        options,
+    )
 }

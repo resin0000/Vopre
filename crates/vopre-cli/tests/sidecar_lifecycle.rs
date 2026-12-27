@@ -5,6 +5,9 @@
 //!
 //! The song is `<data>/test/Synthetic_Test.wav` (any song works).
 
+// Clippy only knows `#[test]` functions as tests, not their helpers.
+#![allow(clippy::unwrap_used)]
+
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -48,6 +51,7 @@ fn job(song: PathBuf) -> JobRunParams {
         custom_sep: None,
         dereverb: None,
         reuse_stem_cache: false,
+        keep_video: false,
         midi: MidiSettings::default(),
         inst_file: None,
         inst_url: None,

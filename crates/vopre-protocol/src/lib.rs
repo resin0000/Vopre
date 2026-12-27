@@ -7,7 +7,8 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use serde::de::DeserializeOwned;
-use serde::{Deserialize, Serialize};
+use serde::ser::SerializeMap;
+use serde::{Deserialize, Serialize, Serializer};
 use serde_json::Value;
 
 pub const PROTOCOL_VERSION: u32 = 5;
@@ -56,6 +57,13 @@ request!(Initialize, "initialize", InitializeParams, InitializeResult);
 request!(SetLanguage, "set_language", LanguageParams, Option<Value>);
 request!(ModelsCatalog, "models.catalog", Empty, ModelCatalog);
 request!(SongsList, "songs.list", Empty, SongsListResult);
+request!(SongsInfo, "songs.info", SongsInfoParams, SongsInfoResult);
+request!(
+    SongsDelete,
+    "songs.delete",
+    SongsDeleteParams,
+    SongsDeleteResult
+);
 request!(JobRun, "job.run", JobRunParams, JobResult);
 request!(Shutdown, "shutdown", Empty, Option<Value>);
 
@@ -471,26 +479,129 @@ pub struct SongsListResult {
     pub songs: Vec<Song>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+/// A song Vopre made: one with cached stems, or one whose finished files are still there.
+/// `name` alone doesn't tell songs apart, as two of them in different folders can share it;
+/// `(name, dir)` does.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Song {
     pub name: String,
     pub dir: PathBuf,
+    /// When its newest finished file was written (Unix seconds); without any, its cache.
+    #[serde(default)]
+    pub modified: i64,
+    /// At least one of the separated tracks is in `dir`.
+    #[serde(default)]
+    pub has_stems: bool,
+    /// Lead or backing vocal MIDI.
+    #[serde(default)]
+    pub has_midi: bool,
+    /// `08_Lyrics.txt`
+    #[serde(default)]
+    pub has_lyrics: bool,
+    /// A backing track (Music Minus One) in any format.
+    #[serde(default)]
+    pub has_mmo: bool,
+    /// Whether a job with [`Source::Song`] can run: its raw stems are cached and `dir` can be
+    /// written to.
+    #[serde(default)]
+    pub can_redo: bool,
+}
+
+/// Describe a processed song without running anything.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SongsInfoParams {
+    /// [`Song::name`]
+    pub name: String,
+    /// [`Song::dir`]. `None`: the song of this name that has the cache, else the newest one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dir: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SongsInfoResult {
+    pub dir: PathBuf,
+    /// The tempo of the song's MIDI files, written as in [`JobResult::bpm`]; empty without any.
+    pub bpm: String,
+    /// Whether `songs.delete` would accept the song.
+    pub can_delete: bool,
+    /// As [`Song::can_redo`].
+    #[serde(default)]
+    pub can_redo: bool,
+    /// Lead or backing vocal MIDI.
+    #[serde(default)]
+    pub has_midi: bool,
+    #[serde(default)]
+    pub has_main_midi: bool,
+    #[serde(default)]
+    pub has_backing_midi: bool,
+    /// Silence at the start of the separated tracks and the MIDI, in seconds. `None` when it
+    /// isn't known: then [`Self::preview`] leaves out what it would put out of step.
+    #[serde(default)]
+    pub lead_in_sec: Option<f64>,
+    /// As [`JobResult::key`]; `None` when it isn't known.
+    #[serde(default)]
+    pub key: Option<Localized>,
+    /// Harmony parts found by the last job that made backing MIDI (0: none); `None` when it
+    /// isn't known.
+    #[serde(default)]
+    pub backing_voices: Option<u32>,
+    /// As [`JobResult::preview`], from the files that are still there.
+    pub preview: Vec<PreviewTrack>,
+}
+
+/// Delete what Vopre made for a song: its outputs in `dir`, and its cache if that isn't
+/// another song's of this name. Only a song of `songs.list`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SongsDeleteParams {
+    /// [`Song::name`] or [`JobResult::song`]
+    pub name: String,
+    /// [`Song::dir`] or [`JobResult::song_dir`]
+    pub dir: PathBuf,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SongsDeleteResult {
+    /// Files left in the folder because Vopre didn't make them.
+    pub kept: Vec<String>,
 }
 
 // ---------------------------------------------------------------------------
 // job.run
 // ---------------------------------------------------------------------------
 
-/// Where the audio comes from. Serialized as `{"file": ...}`, `{"url": ...}` or `{"song": ...}`.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "snake_case")]
+/// Where the audio comes from. Serialized as `{"file": ...}`, `{"url": ...}` or
+/// `{"song": ..., "dir": ...}` (`dir` only when given).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
     /// A local WAV / FLAC / MP3 file: separate it, then make MIDI.
     File(PathBuf),
     /// A YouTube link: download, separate, make MIDI.
     Url(String),
-    /// A song processed before (its folder name): redo the MIDI only.
-    Song(String),
+    /// A song processed before: redo the MIDI or make a backing track from its cached stems.
+    Song {
+        /// [`Song::name`]
+        name: String,
+        /// [`Song::dir`], the folder of the song that was opened. The job writes there, or
+        /// fails before it writes anything. `None`: the folder the song's cache remembers.
+        dir: Option<PathBuf>,
+    },
+}
+
+impl Serialize for Source {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        match self {
+            Self::File(path) => map.serialize_entry("file", path)?,
+            Self::Url(url) => map.serialize_entry("url", url)?,
+            Self::Song { name, dir } => {
+                map.serialize_entry("song", name)?;
+                if let Some(dir) = dir {
+                    map.serialize_entry("dir", dir)?;
+                }
+            }
+        }
+        map.end()
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -630,8 +741,10 @@ pub struct MidiSettings {
     pub game_model_size: GameSize,
     pub auto_backing_voices: bool,
     pub backing_voices: u32,
-    /// 0 = detect the BPM.
+    /// 0 = the song's remembered tempo, else detect the BPM.
     pub manual_bpm: f64,
+    /// Remember `manual_bpm` for the song once the job is done.
+    pub remember_bpm: bool,
     /// 0 = no quantizing.
     pub quantize_strength: f64,
     pub quantize_mode: QuantizeMode,
@@ -647,6 +760,7 @@ impl Default for MidiSettings {
             auto_backing_voices: true,
             backing_voices: 2,
             manual_bpm: 0.0,
+            remember_bpm: false,
             quantize_strength: 0.5,
             quantize_mode: QuantizeMode::Smart,
             quantize_grid: QuantizeGrid::Sixteenth,
@@ -746,6 +860,8 @@ pub struct JobRunParams {
     pub lyric: Option<LyricSettings>,
     /// Reuse cached stems when the same song was separated before with the same models.
     pub reuse_stem_cache: bool,
+    /// For a YouTube source: also keep its video, muted and aligned with the stems.
+    pub keep_video: bool,
     pub midi: MidiSettings,
 }
 
@@ -767,11 +883,35 @@ pub struct JobResult {
     pub backing_voices: u32,
     pub stems: Stems,
     pub midi: VocalMidi,
+    /// What the done screen can play, in display order.
+    #[serde(default)]
+    pub preview: Vec<PreviewTrack>,
+}
+
+/// An audio file to listen to. All of a job's tracks share the timeline of its output files.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct PreviewTrack {
+    pub kind: PreviewKind,
+    pub path: PathBuf,
+    /// Seconds on the timeline before the file starts.
+    #[serde(default)]
+    pub lead_in_sec: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PreviewKind {
+    /// The song as it was before separation.
+    Original,
+    Instrumental,
+    MainVocal,
+    BackingVocal,
+    Mmo,
 }
 
 /// Text the sidecar writes once per language (`{"zhtw": ..., "en": ..., "ja": ...}`), so a
-/// finished job follows a later language switch.
-#[derive(Debug, Clone, Default, Deserialize)]
+/// finished or failed job follows a later language switch.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct Localized(std::collections::HashMap<Language, String>);
 
 impl Localized {
@@ -819,6 +959,7 @@ pub enum Stage {
     MainMidi,
     BackingMidi,
     MixMmo,
+    Video,
     Export,
     #[serde(other)]
     Unknown,
@@ -838,6 +979,12 @@ pub struct JobProgress {
     /// Progress inside `stage`, 0 to 1; `None` when the stage can't measure it.
     #[serde(default)]
     pub step_fraction: Option<f64>,
+    /// The song's name ([`JobResult::song`]) and folder, from the message on that is sent before
+    /// the job writes any file of the song. Close the song's files then.
+    #[serde(default)]
+    pub song: Option<String>,
+    #[serde(default)]
+    pub song_dir: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -892,6 +1039,7 @@ mod tests {
             output_dir: None,
             lyric: None,
             reuse_stem_cache: true,
+            keep_video: false,
             midi: MidiSettings::default(),
         };
         let v = serde_json::to_value(&p).unwrap();
@@ -901,6 +1049,7 @@ mod tests {
         // Off is sent as null: a missing key means the sidecar's default.
         assert_eq!(v.get("dereverb"), Some(&Value::Null));
         assert_eq!(v["midi"]["game_model_size"], "small");
+        assert_eq!(v["midi"]["remember_bpm"], false);
 
         let custom = JobRunParams {
             sep_mode: SepMode::Custom,
@@ -915,6 +1064,88 @@ mod tests {
         assert_eq!(
             v["custom_sep"],
             json!({"vocals": "v.onnx", "karaoke": "k.ckpt"})
+        );
+    }
+
+    #[test]
+    fn songs_info_reads_what_the_sidecar_sends() {
+        let info: SongsInfoResult = serde_json::from_value(json!({
+            "dir": "songs/Demo", "bpm": "140", "can_delete": true,
+            "preview": [{"kind": "original", "path": "a.wav", "lead_in_sec": 0.71}]
+        }))
+        .unwrap();
+        assert_eq!((info.bpm.as_str(), info.can_delete), ("140", true));
+        assert_eq!(info.preview[0].kind, PreviewKind::Original);
+        assert_eq!(info.preview[0].lead_in_sec, 0.71);
+        // Not known, or from an older sidecar
+        assert!(!info.can_redo && !info.has_midi);
+        assert!(info.lead_in_sec.is_none() && info.key.is_none() && info.backing_voices.is_none());
+
+        let info: SongsInfoResult = serde_json::from_value(json!({
+            "dir": "songs/Demo", "bpm": "140", "can_delete": true, "can_redo": true,
+            "has_midi": true, "has_main_midi": false, "has_backing_midi": true,
+            "lead_in_sec": 1.5, "key": {"en": "A Minor"}, "backing_voices": 2, "preview": []
+        }))
+        .unwrap();
+        assert!(info.can_redo && info.has_midi && !info.has_main_midi && info.has_backing_midi);
+        assert_eq!(
+            (info.lead_in_sec, info.backing_voices),
+            (Some(1.5), Some(2))
+        );
+        assert_eq!(info.key.unwrap().get(Language::En), "A Minor");
+    }
+
+    #[test]
+    fn songs_list_reads_old_and_new_entries() {
+        let list: SongsListResult = serde_json::from_value(json!({"songs": [
+            {"name": "New", "dir": "songs/New", "modified": 1_766_534_400, "has_stems": true,
+             "has_midi": true, "has_lyrics": true, "has_mmo": true, "can_redo": true},
+            {"name": "Old", "dir": "songs/Old"}
+        ]}))
+        .unwrap();
+        let [new, old] = &list.songs[..] else {
+            panic!("expected two songs");
+        };
+        assert_eq!(new.modified, 1_766_534_400);
+        assert!(new.has_stems && new.has_midi && new.has_lyrics && new.has_mmo && new.can_redo);
+        assert_eq!(
+            (old.modified, old.has_stems, old.can_redo),
+            (0, false, false)
+        );
+    }
+
+    #[test]
+    fn the_folder_of_a_song_is_sent_only_when_known() {
+        let info = |dir: Option<&str>| SongsInfoParams {
+            name: "Demo".into(),
+            dir: dir.map(PathBuf::from),
+        };
+        let source = |dir: Option<&str>| Source::Song {
+            name: "Demo".into(),
+            dir: dir.map(PathBuf::from),
+        };
+        let json = |value| serde_json::to_value(value).unwrap();
+        assert_eq!(json(info(None)), json!({"name": "Demo"}));
+        assert_eq!(json(info(Some("d"))), json!({"name": "Demo", "dir": "d"}));
+        let json = |value| serde_json::to_value(value).unwrap();
+        assert_eq!(json(source(None)), json!({"song": "Demo"}));
+        assert_eq!(json(source(Some("d"))), json!({"song": "Demo", "dir": "d"}));
+        assert_eq!(json(Source::Url("u".into())), json!({"url": "u"}));
+    }
+
+    #[test]
+    fn progress_names_the_song_once_it_is_known() {
+        let parse = |params| match Notification::parse("job.progress", params) {
+            Notification::JobProgress(p) => (p.song, p.song_dir),
+            other => panic!("not progress: {other:?}"),
+        };
+        let mut params = json!({"request": 1, "fraction": 0.02, "stage": "probe_source"});
+        assert_eq!(parse(params.clone()), (None, None));
+        params["song"] = json!("Demo");
+        params["song_dir"] = json!("songs/Demo");
+        assert_eq!(
+            parse(params),
+            (Some("Demo".into()), Some("songs/Demo".into()))
         );
     }
 

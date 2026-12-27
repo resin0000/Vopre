@@ -1,340 +1,216 @@
-//! The main workspace: choose a source and options on the left, follow the job and see the
-//! result on the right.
-
-use std::collections::{BTreeMap, HashSet};
-use std::path::PathBuf;
-use std::sync::Arc;
-use std::time::{Duration, Instant};
-
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, IconName, IndexPath, Selectable as _, Sizable as _,
-    alert::Alert,
-    button::{Button, ButtonGroup, ButtonVariants as _},
-    checkbox::Checkbox,
-    h_flex,
-    input::{Input, InputEvent, InputState, NumberInput, Textarea, TextareaState},
-    kbd::Kbd,
-    label::Label,
-    progress::Progress,
-    radio::RadioGroup,
-    scroll::ScrollableElement as _,
-    select::{Select, SelectEvent, SelectState},
-    slider::{Slider, SliderEvent, SliderState},
-    spinner::Spinner,
-    switch::Switch,
-    tag::Tag,
-    text::TextView,
-    v_flex,
-};
-use gpui_kit::component::{Disableable as _, StyledExt as _, WindowExt as _};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::*;
-use rust_i18n::t;
-use vopre_env::CancelToken;
-use vopre_protocol::{
-    DeviceStatus, Empty, GameSize, JobMode, JobProgress, JobResult, JobRun, JobRunParams, Language,
-    LyricLanguage, LyricSettings, MidiSettings, MmoFormat, ModelsMissing, QuantizeGrid,
-    QuantizeMode, SepMode, SepStep, Song, SongsList, Source, Stage, error_code,
-};
-use vopre_sidecar::RequestId;
-
-use crate::activity::Activity;
-use crate::download_progress::DownloadProgress;
-use crate::engine::{self, Engine};
-use crate::job_steps::{JobSteps, PlanSpec, StepState};
-use crate::model_list::{ModelList, ModelRow, ModelState, ModelStatus};
-use crate::model_picker::{ModelPicker, PickerEvent};
-use crate::settings::{
-    DereverbLevel, GameChoice, JobOptions, MAX_BPM, MAX_GPU_LIMIT_PCT, MAX_HARMONY_VOICES,
-    MAX_MMO_GAIN_DB, MAX_QUANTIZE, MIN_GPU_LIMIT_PCT, MIN_MMO_GAIN_DB, SepMethod, Tier,
-};
-use crate::sound;
-use crate::stage_text::{self, MessageRotator};
-use crate::{CancelJob, StartJob, units, work};
-
-/// Seconds a rotating message stays before the next one.
-const MESSAGE_SECONDS: u64 = 4;
-const AUDIO_EXTENSIONS: [&str; 3] = ["wav", "flac", "mp3"];
-
-pub enum JobEvent {
-    OptionsChanged(Box<JobOptions>),
-    ComputeChanged { use_gpu: bool, gpu_limit_pct: u32 },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SourceKind {
-    File,
-    Url,
-    Song,
-}
-
-impl SourceKind {
-    const ALL: [Self; 3] = [Self::File, Self::Url, Self::Song];
-}
-
-/// What the preset name dialog does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum PresetDialog {
-    Save,
-    Rename,
-}
-
-/// What a job uses a model for, shown in "Models for this job" and "Models this uses".
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ModelRole {
-    Step(SepStep),
-    Transcription,
-    HarmonyTranscription,
-    BeatDetection,
-    SepLists,
-    LyricAlign,
-    LyricAsr,
-    LyricG2p,
-    Shared,
-}
-
-impl ModelRole {
-    fn label(self) -> SharedString {
-        match self {
-            Self::Step(SepStep::Vocals) => t!("job.models.role.vocals"),
-            Self::Step(SepStep::Karaoke) => t!("job.models.role.karaoke"),
-            Self::Step(SepStep::Dereverb) => t!("job.models.role.dereverb"),
-            Self::Transcription => t!("job.models.role.transcription"),
-            Self::HarmonyTranscription => t!("job.models.role.harmony"),
-            Self::BeatDetection => t!("job.models.role.beat"),
-            Self::SepLists => t!("job.models.role.lists"),
-            Self::LyricAlign => t!("job.models.role.lyric_align"),
-            Self::LyricAsr => t!("job.models.role.lyric_asr"),
-            Self::LyricG2p => t!("job.models.role.lyric_g2p"),
-            Self::Shared => t!("job.models.role.shared"),
-        }
-        .into_owned()
-        .into()
-    }
-}
-
-/// A step's title, worded like the model library's step filter.
-fn step_title(step: SepStep) -> SharedString {
-    match step {
-        SepStep::Vocals => t!("models.step.vocals"),
-        SepStep::Karaoke => t!("models.step.karaoke"),
-        SepStep::Dereverb => t!("models.step.dereverb"),
-    }
-    .into_owned()
-    .into()
-}
-
-enum Songs {
-    Loading,
-    Loaded(Vec<Song>),
-    Failed(SharedString),
-}
-
-enum Run {
-    Idle,
-    Downloading {
-        ids: Vec<String>,
-        what: SharedString,
-        done: u64,
-        total: u64,
-        cancel: CancelToken,
-    },
-    Running {
-        id: RequestId,
-        stage: Option<Stage>,
-        fraction: f64,
-        steps: JobSteps,
-        started: Instant,
-        cancelling: bool,
-    },
-    Done {
-        result: Box<JobResult>,
-        elapsed: Duration,
-    },
-    Cancelled {
-        after: Option<Stage>,
-        /// Stopped while downloading models, before processing.
-        download: bool,
-    },
-    Failed {
-        message: SharedString,
-        detail: Option<SharedString>,
-    },
-}
-
-/// Is this a URL we can hand to the downloader?
-pub fn is_web_link(text: &str) -> bool {
-    let text = text.trim();
-    (text.starts_with("https://") || text.starts_with("http://")) && text.len() > "https://".len()
-}
-
-pub fn is_supported_audio(path: &std::path::Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| AUDIO_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
-}
-
-pub struct JobView {
-    engine: Arc<Engine>,
-    mode: JobMode,
-    options: JobOptions,
-    use_gpu: bool,
-    gpu_limit_pct: u32,
-    source_kind: SourceKind,
-    file: Option<PathBuf>,
-    inst_file: Option<PathBuf>,
-    /// One-off output base folder chosen for this job; overrides `options.output_dir`.
-    output_dir_override: Option<PathBuf>,
-    url: Entity<InputState>,
-    /// The official instrumental as a YouTube link (used when no `inst_file` is picked).
-    inst_url: Entity<InputState>,
-    songs: Songs,
-    song_select: Entity<SelectState<Vec<SharedString>>>,
-    bpm: Entity<InputState>,
-    lyric_text: Entity<TextareaState>,
-    voices: Entity<SliderState>,
-    quantize: Entity<SliderState>,
-    mmo_gain: Entity<SliderState>,
-    gpu_limit: Entity<SliderState>,
-    /// Shown under the source when Start was pressed without a usable one.
-    source_error: Option<SharedString>,
-    /// Model ids not downloaded yet (checked on start and after each download).
-    missing: HashSet<String>,
-    /// Exact download sizes where known without the network (`vopre_env::known_sizes`).
-    known_sizes: BTreeMap<String, u64>,
-    /// The saved presets of the manual mode.
-    preset_select: Entity<SelectState<Vec<SharedString>>>,
-    /// The open model picker's events.
-    _picker: Option<Subscription>,
-    activity: Entity<Activity>,
-    models_revision: u64,
-    run: Run,
-    rotator: MessageRotator,
-    ticks: u64,
-    show_detail: bool,
-    /// "Vocal to MIDI" detail drawer is expanded.
-    show_midi_drawer: bool,
-    show_lyric_drawer: bool,
-    /// "Models for this job" is expanded.
-    show_job_models: bool,
-    focus: FocusHandle,
-    window: AnyWindowHandle,
-    _job: Option<Task<()>>,
-    _ticker: Option<Task<()>>,
-    _songs_task: Option<Task<()>>,
-    _subscriptions: Vec<Subscription>,
-}
-
-impl EventEmitter<JobEvent> for JobView {}
-
-impl Drop for JobView {
-    fn drop(&mut self) {
-        if let Run::Downloading { cancel, .. } = &self.run {
-            cancel.cancel();
-        }
-    }
-}
+//! Running jobs: the engine, the model and the run, with its download and progress.
+//!
+//! `JobModel` (vopre-core) has the logic. It sits in a `Stored`; two counters tell the views to
+//! read it again: `form_changed` for the options, the source and the installed models,
+//! `run_changed` for the run, whose progress comes several times a second.
+//!
+//! `create` (the form) and `songs` (what was made) each hold a [`JobHandle`]. This module knows
+//! neither: who needs to follow the run says so with [`JobHandle::follow`].
 
 mod actions;
-mod compute_card;
-mod midi_panel;
-mod mmo_panel;
-mod models_panel;
-mod sep_panel;
-mod sidebar;
-mod source_panel;
-mod status;
+mod run;
+pub mod texts;
 
-fn format_bpm(bpm: f64) -> String {
-    if bpm.fract() == 0.0 {
-        format!("{bpm:.0}")
-    } else {
-        format!("{bpm}")
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Instant;
+
+use nsh_core::prelude::*;
+use vopre_core::closing::Work;
+use vopre_core::engine::Engine;
+use vopre_core::job::JobModel;
+use vopre_core::settings::JobOptions;
+use vopre_protocol::JobProgress;
+
+use crate::activity::Activity;
+
+pub struct JobProps {
+    pub engine: Arc<Engine>,
+    pub options: JobOptions,
+    pub use_gpu: bool,
+    pub gpu_limit_pct: u32,
+    pub activity: Activity,
+}
+
+pub enum JobEvent {
+    /// The user changed an option: all of them, to save.
+    OptionsChanged(Box<JobOptions>),
+    ComputeChanged {
+        use_gpu: bool,
+        gpu_limit_pct: u32,
+    },
+    /// A job is done or has failed. Not when the user cancelled it.
+    Ended,
+}
+
+/// What [`JobHandle::follow`] hears.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunChange {
+    /// The run, the open song, a deletion or a cleanup got into a new state. Comes before the views
+    /// hear of it, in the same update.
+    State,
+    /// A job ended, however it did, and may have written a song's files. Once per job, after its
+    /// `State` and [`JobEvent::Ended`].
+    Ended,
+}
+
+type Follower = Rc<dyn Fn(RunChange)>;
+
+/// The model and the run. Lives as long as the engine. It keeps `activity.set_job_busy` and
+/// `busy` true while it downloads or runs, follows `activity.models_revision()`, cancels its
+/// download in a `cleanup` and plays the sounds.
+#[derive(Clone, Copy)]
+pub struct JobHandle {
+    /// The engine's screens share this owner.
+    pub scope: Owner,
+    engine: Stored<Arc<Engine>>,
+    pub activity: Activity,
+    emit: Stored<Box<dyn Fn(JobEvent)>>,
+    follower: Stored<Option<Follower>>,
+    pub model: Stored<JobModel>,
+    form_changed: Signal<u64>,
+    run_changed: Signal<u64>,
+    pub busy: Signal<bool>,
+    /// A job runs or a song is being deleted: the source and the song list are off.
+    pub source_locked: Signal<bool>,
+    /// The download or the run under way.
+    task: Stored<Option<Spawned<()>>>,
+    ticker: Stored<Option<Spawned<()>>>,
+}
+
+impl JobHandle {
+    /// Call it, and `new` of `create` and `songs`, under the owner made for the engine.
+    pub fn new(props: JobProps, on_event: impl Fn(JobEvent) + 'static) -> Self {
+        let JobProps {
+            engine,
+            options,
+            use_gpu,
+            gpu_limit_pct,
+            activity,
+        } = props;
+        let mut model = JobModel::new(options, use_gpu, gpu_limit_pct);
+        model.refresh_models(engine.data(), &engine.catalog);
+        let this = Self {
+            scope: Owner::current(),
+            engine: stored(engine),
+            activity,
+            emit: stored(Box::new(on_event)),
+            follower: stored(None),
+            model: stored(model),
+            form_changed: signal(0),
+            run_changed: signal(0),
+            busy: signal(false),
+            source_locked: signal(false),
+            task: stored(None),
+            ticker: stored(None),
+        };
+        this.follow_installed_models();
+        this
     }
-}
 
-// ---------------------------------------------------------------------------------------
-// Rendering
-// ---------------------------------------------------------------------------------------
-
-#[track_caller]
-fn section_title(text: impl Into<SharedString>) -> Label {
-    Label::new(text).text_sm().font_semibold()
-}
-
-/// One option of a segmented choice (a `ButtonGroup`): the picked one is filled, the rest
-/// outlined, so the choice reads at a glance. `selected` also sets the pressed state for
-/// assistive technology.
-fn segment(id: impl Into<SharedString>, label: impl Into<SharedString>, selected: bool) -> Button {
-    Button::new(id.into())
-        .flex_1()
-        .label(label.into())
-        .selected(selected)
-        .when(selected, |b| b.primary())
-        .when(!selected, |b| b.outline())
-}
-
-/// What a speed/quality tier trades off, shown when hovering its button.
-fn tier_hint(tier: Tier) -> SharedString {
-    match tier {
-        Tier::Fast => t!("job.tier.fast_hint"),
-        Tier::Balanced => t!("job.tier.balanced_hint"),
-        Tier::Quality => t!("job.tier.quality_hint"),
-    }
-    .into_owned()
-    .into()
-}
-
-impl Render for JobView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let status = self.render_status(cx);
-        h_flex()
-            .id("job-view")
-            .key_context("JobView")
-            .track_focus(&self.focus)
-            .on_action(cx.listener(Self::on_start_action))
-            .on_action(cx.listener(Self::on_cancel_action))
-            .size_full()
-            .items_stretch()
-            .child(self.render_options(cx))
-            .child(
-                div()
-                    .id("job-status")
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .overflow_y_scrollbar()
-                    .child(
-                        div()
-                            .size_full()
-                            .flex()
-                            .justify_center()
-                            .child(div().size_full().p_6().max_w(rems(52.)).child(status)),
-                    ),
-            )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{format_bpm, is_supported_audio, is_web_link};
-
-    #[test]
-    fn links_and_audio_files() {
-        assert!(is_web_link("https://youtu.be/abc"));
-        assert!(is_web_link("  http://example.com/x "));
-        assert!(!is_web_link("youtube.com/watch?v=1"));
-        assert!(!is_web_link("https://"));
-        assert!(is_supported_audio(std::path::Path::new("C:/a/b.FLAC")));
-        assert!(is_supported_audio(std::path::Path::new("song.mp3")));
-        assert!(!is_supported_audio(std::path::Path::new("song.ogg")));
-        assert!(!is_supported_audio(std::path::Path::new("song")));
+    /// Have `follower` hear of every change of the run. There is one follower.
+    pub fn follow(self, follower: impl Fn(RunChange) + 'static) {
+        let before = self.follower.replace(Some(Rc::new(follower)));
+        debug_assert!(before.is_none(), "the run has a follower already");
     }
 
-    #[test]
-    fn bpm_text() {
-        assert_eq!(format_bpm(0.0), "0");
-        assert_eq!(format_bpm(128.0), "128");
-        assert_eq!(format_bpm(127.5), "127.5");
+    /// Not to be called while `model` or another `Stored` is borrowed: the follower reads them.
+    fn tell(self, change: RunChange) {
+        // Out of the `Stored` first, which would stay borrowed during the call.
+        if let Some(follower) = self.follower.get() {
+            follower(change);
+        }
+    }
+
+    /// What closing the app would cut short. Tracked.
+    pub fn unfinished(self) -> Option<Work> {
+        self.read_run(JobModel::unfinished)
+    }
+
+    /// Whether a job, a download or a deletion is at work, so that the app doesn't restart by itself.
+    /// Not a cleanup of the cache: closing the app doesn't wait for that either. Tracked.
+    pub fn is_at_work(self) -> bool {
+        self.source_locked.get() || self.activity.is_library_busy()
+    }
+
+    /// Settings changed one of these: take it over without emitting `OptionsChanged`, the shell
+    /// saves it.
+    pub fn set_sound(self, sound: bool) {
+        self.change(|model| model.edit_options(|o| o.sound = sound));
+    }
+
+    pub fn set_default_output_dir(self, dir: Option<PathBuf>) {
+        self.change(|model| model.edit_options(|o| o.output_dir = dir));
+    }
+
+    /// The engine's `job.progress`, in order. Those of another request are ignored
+    /// (`JobModel::on_progress` does that).
+    pub fn on_progress(self, progress: &JobProgress) {
+        let now = Instant::now();
+        if self.model.with(|model| model.on_progress(progress, now)) {
+            // It may have named the open song, whose files the player closes then.
+            self.on_run_changed();
+        }
+    }
+
+    /// The engine process ended by itself. The shell says so; a running job failed.
+    pub fn on_engine_exited(self) {
+        if self.model.with(JobModel::engine_exited) {
+            self.stop_ticker();
+            if let Some(task) = self.task.replace(None) {
+                task.cancel();
+            }
+            self.on_job_ended();
+        } else {
+            // Nothing can start any more.
+            self.on_run_changed();
+        }
+    }
+
+    // -- the model ----------------------------------------------------------------------
+
+    /// Read the options, the source or the installed models. Tracked.
+    pub fn read<R>(self, f: impl FnOnce(&JobModel) -> R) -> R {
+        self.form_changed.get();
+        self.model.with(|model| f(model))
+    }
+
+    /// Read the state of the run. Tracked.
+    pub fn read_run<R>(self, f: impl FnOnce(&JobModel) -> R) -> R {
+        self.run_changed.get();
+        self.model.with(|model| f(model))
+    }
+
+    /// Read what depends on both. Tracked.
+    pub fn read_all<R>(self, f: impl FnOnce(&JobModel) -> R) -> R {
+        self.form_changed.get();
+        self.read_run(f)
+    }
+
+    /// An option. Tracked.
+    pub fn option<R>(self, f: impl FnOnce(&JobOptions) -> R) -> R {
+        self.read(|model| f(&model.options))
+    }
+
+    /// Change what `read` shows; `f` says whether it did.
+    pub fn change(self, f: impl FnOnce(&mut JobModel) -> bool) -> bool {
+        let changed = self.model.with(f);
+        if changed {
+            self.form_changed.update(|n| *n += 1);
+        }
+        changed
+    }
+
+    fn touch_run(self) {
+        self.run_changed.update(|n| *n += 1);
+    }
+
+    pub fn engine(self) -> Arc<Engine> {
+        self.engine.get()
+    }
+
+    fn send(self, event: JobEvent) {
+        self.emit.with(|emit| emit(event));
     }
 }

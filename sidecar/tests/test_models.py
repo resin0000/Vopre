@@ -367,6 +367,7 @@ def test_separator_never_downloads(models_dir, monkeypatch):
 
 def test_dereverb_keeps_the_dry_output(tmp_path):
     from vopre_sidecar import audio_sep
+    from vopre_sidecar.user_errors import UserError
 
     def outputs(*stems):
         return [f"02_Main_Vocal_({s})_model.wav" for s in stems]
@@ -379,7 +380,7 @@ def test_dereverb_keeps_the_dry_output(tmp_path):
     ]:
         picked = audio_sep._pick_dry_output(outputs(*stems), str(tmp_path), "model")
         assert picked == str(tmp_path / f"02_Main_Vocal_({dry})_model.wav"), stems
-    with pytest.raises(RuntimeError):
+    with pytest.raises(UserError):
         audio_sep._pick_dry_output(outputs("Reverb", "Other"), str(tmp_path), "model")
 
 
