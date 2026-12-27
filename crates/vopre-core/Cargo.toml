@@ -10,7 +10,7 @@ description = "Vopre's app logic without any UI: settings, engine, job, model li
 flume = "0.12.0"
 log = "0.4.35"
 serde = { version = "1.0.230", features = ["derive"] }
-toml = "0.9"
+toml = "1.2.3"
 url = "2.5"
 vopre-env = { version = "1.0.0", path = "../vopre-env" }
 vopre-protocol = { version = "1.0.0", path = "../vopre-protocol" }
@@ -18,6 +18,7 @@ vopre-sidecar = { version = "1.0.0", path = "../vopre-sidecar" }
 
 [dev-dependencies]
 serde_json = "1.0.157"
+tempfile = "3.27.0"
 
 [lints]
 workspace = true

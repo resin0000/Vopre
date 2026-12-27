@@ -132,8 +132,8 @@ The interface is simple on purpose; behind it is a fair amount of design aimed a
 - **Reproducible environments**: [uv](https://github.com/astral-sh/uv) installs from `uv.lock` (`--frozen`), so every computer gets exactly the same package versions. The release script refuses to publish when `uv.lock` and `pyproject.toml` are out of sync, so users never rebuild their environment for nothing.
 
 ### 🔒 One folder, nothing leaks out
-- **Everything in one place**: through `UV_CACHE_DIR`, `UV_PYTHON_INSTALL_DIR`, `UV_NO_CONFIG` and friends, the Python runtime, package cache, virtual environments, models, song cache and settings all live in the folder the user chooses. Nothing is written to the Windows registry (PEP 514), and the user's own uv/Python configuration has no effect.
-- **A portable pointer**: the folder's location is stored in `vopre.toml` next to the executable (or in `~/.vopre/vopre.toml`); a folder inside the app's own directory is stored as a relative path, so the whole bundle can be moved.
+- **Everything in one place**: through `UV_CACHE_DIR`, `UV_PYTHON_INSTALL_DIR`, `UV_NO_CONFIG` and friends, the Python runtime, package cache, virtual environments, models and song cache all live in the folder the user chooses. Nothing is written to the Windows registry (PEP 514), and the user's own uv/Python configuration has no effect.
+- **One config file**: the settings and the folder's location are in a single `vopre.toml` in the system's place for app settings (`%APPDATA%\Vopre` on Windows). If there is a `vopre.toml` next to the executable, that one is used instead.
 - **Hard links save space**: uv builds environments by hard-linking from its cache, so several environments share the same files instead of duplicating them.
 
 ### 🎵 Song cache identity
@@ -202,7 +202,7 @@ Cross-platform architecture (Rust + nsh + Python sidecar with Apple MPS support)
 
 ## Development
 
-Requires [Rust](https://rustup.rs/), and on Linux the GTK 4 development packages (4.14 or later). Python, uv, FFmpeg, and AI models are installed into the data folder you choose (default `~\.vopre`, saved in `vopre.toml`).
+Requires [Rust](https://rustup.rs/), and on Linux the GTK 4 development packages (4.14 or later). Python, uv, FFmpeg, and AI models are installed into the data folder you choose (default `~\.vopre`, saved in `%APPDATA%\Vopre\vopre.toml` on Windows).
 
 ```powershell
 # Run the desktop app (add -- --dev to load sidecar/ from this checkout)

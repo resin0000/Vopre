@@ -9,6 +9,7 @@
 pub mod bar;
 pub mod cache_prune;
 pub mod closing;
+pub mod config;
 pub mod engine;
 pub mod installed;
 pub mod job;

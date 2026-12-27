@@ -1,17 +1,20 @@
-//! Small app settings kept in `<data>/settings.toml`: language, theme and the last job options.
+//! The app settings: language, theme and the last job options. They are kept in the config file,
+//! see [`crate::config`]; versions up to 1.0.2 had them in `<data>/settings.toml`.
 //! Anything missing or unreadable falls back to the defaults, so an old or hand-edited file
 //! never stops the app from starting.
 
-use std::io;
 use std::path::{Path, PathBuf};
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use toml::{Table, Value};
 use vopre_protocol::{
     CustomSep, DereverbStrength, ExportFormat, GameSize, Language, LyricLanguage, MmoFormat,
     ModelCatalog, QuantizeGrid, QuantizeMode, SepMode, SepStep,
 };
 
-pub const FILE_NAME: &str = "settings.toml";
+/// The file of versions up to 1.0.2.
+const OLD_FILE_NAME: &str = "settings.toml";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -606,47 +609,75 @@ impl Default for Settings {
 }
 
 impl Settings {
-    pub fn path(data_root: &Path) -> PathBuf {
-        data_root.join(FILE_NAME)
-    }
-
-    /// Read the settings; a missing or broken file gives the defaults.
-    pub fn load(data_root: &Path) -> Self {
-        let path = Self::path(data_root);
-        let Ok(text) = std::fs::read_to_string(&path) else {
-            return Self::default();
-        };
-        match toml::from_str::<Self>(&text) {
-            Ok(mut settings) => {
-                settings.gpu_limit_pct = settings
-                    .gpu_limit_pct
-                    .clamp(MIN_GPU_LIMIT_PCT, MAX_GPU_LIMIT_PCT);
-                settings.ui_scale_pct = settings
-                    .ui_scale_pct
-                    .clamp(MIN_UI_SCALE_PCT, MAX_UI_SCALE_PCT);
-                settings.job = settings.job.sanitized();
-                settings
-            }
+    /// The settings a version up to 1.0.2 left in its data folder, if it did.
+    pub fn read_old(data_root: &Path) -> Option<Self> {
+        let path = data_root.join(OLD_FILE_NAME);
+        let text = std::fs::read_to_string(&path).ok()?;
+        match text.parse::<Table>() {
+            Ok(table) => Some(Self::from_table(table).0),
             Err(err) => {
                 log::warn!("ignoring {}: {err}", path.display());
-                Self::default()
+                None
             }
         }
     }
 
-    /// Write atomically (temp file + rename) so a crash never leaves half a file.
-    pub fn save(&self, data_root: &Path) -> io::Result<()> {
-        let text = toml::to_string_pretty(self).map_err(io::Error::other)?;
-        std::fs::create_dir_all(data_root)?;
-        let path = Self::path(data_root);
-        let tmp = path.with_extension("toml.tmp");
-        std::fs::write(&tmp, text)?;
-        std::fs::rename(&tmp, &path)
+    /// What can be read of `table`, and whether that is all of it. What can't be read counts as
+    /// missing: one bad value, say of a newer Vopre, doesn't cost the others.
+    pub fn from_table(mut table: Table) -> (Self, bool) {
+        let mut is_complete = true;
+        if let Some(Value::Table(job)) = table.get_mut("job") {
+            if let Some(Value::Table(manual)) = job.get_mut("manual") {
+                is_complete &= keep_readable::<ManualSep>(manual);
+            }
+            if let Some(Value::Array(presets)) = job.get_mut("presets") {
+                let count = presets.len();
+                presets.retain(|preset| is_readable::<SepPreset>("presets", preset.clone()));
+                is_complete &= presets.len() == count;
+            }
+            is_complete &= keep_readable::<JobOptions>(job);
+        }
+        is_complete &= keep_readable::<Self>(&mut table);
+        match table.try_into::<Self>() {
+            Ok(settings) => (settings.sanitized(), is_complete),
+            Err(err) => {
+                log::warn!("ignoring all settings: {err}");
+                (Self::default(), false)
+            }
+        }
+    }
+
+    /// Clamp values a hand-edited file could put out of range.
+    fn sanitized(mut self) -> Self {
+        self.gpu_limit_pct = self
+            .gpu_limit_pct
+            .clamp(MIN_GPU_LIMIT_PCT, MAX_GPU_LIMIT_PCT);
+        self.ui_scale_pct = self.ui_scale_pct.clamp(MIN_UI_SCALE_PCT, MAX_UI_SCALE_PCT);
+        self.job = self.job.sanitized();
+        self
     }
 
     pub fn language(&self) -> Option<Language> {
         self.language.as_deref().and_then(Language::from_locale)
     }
+}
+
+/// Remove the keys that a `T` can't have like that; whether there were none. Every key of `T` must
+/// be optional.
+fn keep_readable<T: DeserializeOwned>(table: &mut Table) -> bool {
+    let count = table.len();
+    table.retain(|key, value| {
+        let alone = Table::from_iter([(key.to_owned(), value.clone())]);
+        is_readable::<T>(key, Value::Table(alone))
+    });
+    table.len() == count
+}
+
+fn is_readable<T: DeserializeOwned>(key: &str, value: Value) -> bool {
+    value
+        .try_into::<T>()
+        .inspect_err(|err| log::warn!("ignoring the setting {key}: {err}"))
+        .is_ok()
 }
 
 #[cfg(test)]
@@ -661,19 +692,21 @@ mod tests {
         dir
     }
 
-    fn load_text(name: &str, text: &str) -> Settings {
-        let dir = temp_dir(name);
-        std::fs::write(Settings::path(&dir), text).unwrap();
-        let s = Settings::load(&dir);
-        let _ = std::fs::remove_dir_all(dir);
-        s
+    fn load_text(text: &str) -> Settings {
+        Settings::from_table(text.parse().unwrap()).0
+    }
+
+    /// Written and read again, and the text between.
+    fn round_trip(settings: &Settings) -> (Settings, String) {
+        let text = toml::to_string_pretty(settings).unwrap();
+        (load_text(&text), text)
     }
 
     #[test]
     fn missing_file_gives_defaults() {
         let dir = temp_dir("missing");
-        let s = Settings::load(&dir);
-        assert_eq!(s, Settings::default());
+        assert_eq!(Settings::read_old(&dir), None);
+        let s = Settings::default();
         assert_eq!(s.job.method, SepMethod::Auto);
         assert_eq!(s.job.tier, Tier::Balanced);
         assert_eq!(s.job.dereverb_level, DereverbLevel::Heavy);
@@ -682,7 +715,6 @@ mod tests {
 
     #[test]
     fn round_trip_keeps_manual_mode_and_presets() {
-        let dir = temp_dir("roundtrip");
         let mut job = JobOptions {
             method: SepMethod::Manual,
             tier: Tier::Quality,
@@ -716,12 +748,10 @@ mod tests {
             cache_limit_mb: 2048,
             job,
         };
-        settings.save(&dir).unwrap();
-        let loaded = Settings::load(&dir);
+        let (loaded, _) = round_trip(&settings);
         assert_eq!(loaded, settings);
         assert_eq!(loaded.language(), Some(Language::Ja));
         assert_eq!(loaded.job.current_preset().unwrap().name, "J-pop");
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -736,11 +766,11 @@ mod tests {
     fn only_new_installs_follow_the_system_theme() {
         assert!(Settings::default().follow_system);
         for theme in ["light", "dark"] {
-            let old = load_text(theme, &format!("theme = \"{theme}\"\n"));
+            let old = load_text(&format!("theme = \"{theme}\"\n"));
             assert!(!old.follow_system, "{theme}");
         }
-        assert!(!load_text("no-theme", "ui_scale_pct = 100\n").follow_system);
-        assert!(load_text("follows", "theme = \"dark\"\nfollow_system = true\n").follow_system);
+        assert!(!load_text("ui_scale_pct = 100\n").follow_system);
+        assert!(load_text("theme = \"dark\"\nfollow_system = true\n").follow_system);
     }
 
     #[test]
@@ -773,7 +803,7 @@ mod tests {
 
     #[test]
     fn older_settings_get_the_default_cache_limit() {
-        let loaded = load_text("cache-limit-default", "ui_scale_pct = 100\n");
+        let loaded = load_text("ui_scale_pct = 100\n");
         assert_eq!(
             loaded.cache_limit_mb,
             crate::cache_prune::DEFAULT_CACHE_LIMIT_MB
@@ -782,16 +812,18 @@ mod tests {
 
     #[test]
     fn broken_or_partial_files_are_tolerated() {
-        let s = load_text("partial", "theme = \"dark\"\n[job]\nbpm = 9999\n");
+        let s = load_text("theme = \"dark\"\n[job]\nbpm = 9999\n");
         assert_eq!(s.theme, ThemeChoice::Dark);
         assert_eq!(s.job.bpm, MAX_BPM);
         assert_eq!(s.job.method, SepMethod::Auto);
         assert_eq!(s.job.tier, Tier::Balanced);
 
-        let s = load_text("broken", "this is = = not toml");
-        assert_eq!(s, Settings::default());
+        let dir = temp_dir("broken");
+        std::fs::write(dir.join(OLD_FILE_NAME), "this is = = not toml").unwrap();
+        assert_eq!(Settings::read_old(&dir), None);
+        let _ = std::fs::remove_dir_all(dir);
         // A preset name that no longer exists is dropped.
-        let s = load_text("gone", "[job]\nmethod = \"manual\"\npreset = \"gone\"\n");
+        let s = load_text("[job]\nmethod = \"manual\"\npreset = \"gone\"\n");
         assert_eq!(s.job.preset, None);
         assert!(s.job.is_manual());
     }
@@ -800,7 +832,6 @@ mod tests {
     fn same_preset_on_both_steps_becomes_that_tier() {
         // What the version with per-step presets wrote.
         let s = load_text(
-            "old-steps",
             "[job]\nsep_vocals = \"quality\"\nsep_karaoke = \"quality\"\ndereverb = true\n\
              sep_dereverb = \"quality\"\ngame = \"large\"\nreuse_stems = false\n",
         );
@@ -814,26 +845,20 @@ mod tests {
 
     #[test]
     fn custom_steps_become_manual_and_are_not_written_back() {
-        let dir = temp_dir("old-custom");
-        std::fs::write(
-            Settings::path(&dir),
+        let s = load_text(
             "[job]\nsep = \"custom\"\ndereverb = false\ngame = \"medium\"\n\
              [job.custom]\nkaraoke = \"kara.onnx\"\n",
-        )
-        .unwrap();
-        let s = Settings::load(&dir);
+        );
         assert!(s.job.is_manual());
         assert_eq!(s.job.manual.karaoke.as_deref(), Some("kara.onnx"));
         assert_eq!(s.job.manual.vocals, None);
         assert!(!s.job.manual.dereverb);
         assert_eq!(s.job.dereverb_level, DereverbLevel::Off);
         assert_eq!(s.job.manual.game, GameChoice::Medium);
-        s.save(&dir).unwrap();
-        let text = std::fs::read_to_string(Settings::path(&dir)).unwrap();
+        let (loaded, text) = round_trip(&s);
         assert!(!text.contains("sep ="), "{text}");
         assert!(!text.contains("[job.custom]"), "{text}");
-        assert_eq!(Settings::load(&dir), s);
-        let _ = std::fs::remove_dir_all(dir);
+        assert_eq!(loaded, s);
     }
 
     fn catalog() -> ModelCatalog {
@@ -993,11 +1018,6 @@ mod tests {
 
     #[test]
     fn midi_and_mmo_options_round_trip_and_gate_dereverb() {
-        let dir =
-            std::env::temp_dir().join(format!("vopre-settings-mmo-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-
         let mut s = Settings {
             use_gpu: false,
             gpu_limit_pct: 85,
@@ -1015,22 +1035,19 @@ mod tests {
         assert!(!s.job.any_midi());
         assert!(!s.job.dereverb_on());
 
-        s.save(&dir).unwrap();
-        let loaded = Settings::load(&dir);
+        let (loaded, _) = round_trip(&s);
         assert!(!loaded.use_gpu);
         assert_eq!(loaded.gpu_limit_pct, 85);
         assert_eq!(loaded.ui_scale_pct, 120);
 
-        let clamped = load_text("ui-scale-clamp", "ui_scale_pct = 999\n");
+        let clamped = load_text("ui_scale_pct = 999\n");
         assert_eq!(clamped.ui_scale_pct, MAX_UI_SCALE_PCT);
-        let clamped_low = load_text("ui-scale-clamp-low", "ui_scale_pct = 10\n");
+        let clamped_low = load_text("ui_scale_pct = 10\n");
         assert_eq!(clamped_low.ui_scale_pct, MIN_UI_SCALE_PCT);
         assert!(!loaded.job.midi_enabled);
         assert!(loaded.job.run_main_midi);
         assert!(!loaded.job.run_backing_midi);
         assert_eq!(loaded.job.mmo_backing_gain_db, -2.5);
         assert_eq!(loaded.job.mmo_format, vopre_protocol::MmoFormat::Flac);
-
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

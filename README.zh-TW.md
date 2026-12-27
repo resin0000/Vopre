@@ -132,8 +132,8 @@ Vopre 的介面看起來單純，背後則有不少為了「穩、省、乾淨�
 - **可重現的環境**：以 [uv](https://github.com/astral-sh/uv) 依 `uv.lock` 安裝（`--frozen`），每台電腦裝到的套件版本完全相同；發佈腳本也會在 `uv.lock` 與 `pyproject.toml` 不同步時拒絕發佈，避免讓使用者無故重建環境。
 
 ### 🔒 單一資料夾、零系統污染
-- **所有東西關在一個資料夾**：透過 `UV_CACHE_DIR`、`UV_PYTHON_INSTALL_DIR`、`UV_NO_CONFIG` 等設定，Python 本體、套件快取、虛擬環境、模型、歌曲快取與設定都存放在使用者指定的資料夾；不寫入 Windows 登錄檔（PEP 514），也不受使用者自己的 uv／Python 設定影響。
-- **可攜的指標檔**：資料夾位置記錄在執行檔旁的 `vopre.toml`（或 `~/.vopre/vopre.toml`），位於程式資料夾內的路徑會以相對路徑儲存，整包搬移也能繼續使用。
+- **所有東西關在一個資料夾**：透過 `UV_CACHE_DIR`、`UV_PYTHON_INSTALL_DIR`、`UV_NO_CONFIG` 等設定，Python 本體、套件快取、虛擬環境、模型與歌曲快取都存放在使用者指定的資料夾；不寫入 Windows 登錄檔（PEP 514），也不受使用者自己的 uv／Python 設定影響。
+- **單一設定檔**：所有設定與資料夾位置都記錄在同一個 `vopre.toml`，放在系統存放應用程式設定的位置（Windows 為 `%APPDATA%\Vopre`）；若執行檔旁已有 `vopre.toml`，則改用該檔案。
 - **硬連結省空間**：uv 以硬連結從快取建立環境，多個環境共用相同檔案，不會重複佔用空間。
 
 ### 🎵 歌曲快取的身分辨識
@@ -202,7 +202,7 @@ Vopre 的介面看起來單純，背後則有不少為了「穩、省、乾淨�
 
 ## 開發方式
 
-需求：[Rust](https://rustup.rs/)，以及在 Linux 上的 GTK 4 開發套件（4.14 以上）。Python、uv、FFmpeg 與 AI 模型都會下載到你選擇的資料夾（預設 `~\.vopre`，路徑記錄於 `vopre.toml`）。
+需求：[Rust](https://rustup.rs/)，以及在 Linux 上的 GTK 4 開發套件（4.14 以上）。Python、uv、FFmpeg 與 AI 模型都會下載到你選擇的資料夾（預設 `~\.vopre`，路徑在 Windows 上記錄於 `%APPDATA%\Vopre\vopre.toml`）。
 
 ```powershell
 # 啟動桌面應用程式（加 -- --dev 可直接讀取工作目錄中的 sidecar/）
