@@ -614,15 +614,18 @@ impl Settings {
 
     /// Read the settings; a missing or broken file gives the defaults.
     pub fn load(data_root: &Path) -> Self {
+        Self::read_old(data_root).unwrap_or_default()
+    }
+
+    /// The settings a version up to 1.0.2 left in its data folder, if it did.
+    pub fn read_old(data_root: &Path) -> Option<Self> {
         let path = Self::path(data_root);
-        let Ok(text) = std::fs::read_to_string(&path) else {
-            return Self::default();
-        };
+        let text = std::fs::read_to_string(&path).ok()?;
         match text.parse::<Table>() {
-            Ok(table) => Self::from_table(table).0,
+            Ok(table) => Some(Self::from_table(table).0),
             Err(err) => {
                 log::warn!("ignoring {}: {err}", path.display());
-                Self::default()
+                None
             }
         }
     }

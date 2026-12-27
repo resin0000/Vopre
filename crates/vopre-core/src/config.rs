@@ -17,6 +17,10 @@ pub struct Config {
     data_dir: Option<PathBuf>,
     /// Something in the file couldn't be read. It is copied before it is first written.
     back_up: bool,
+    /// The settings are the user's: from the file, or from one of an older version.
+    has_settings: bool,
+    /// The file has no settings yet, as those of older versions. See [`Self::is_taken_over`].
+    is_old: bool,
 }
 
 impl Config {
@@ -30,25 +34,29 @@ impl Config {
         let file = ConfigFile::find(places, data_dir);
         let contents = file.read();
         let data_dir = file.data_dir(&contents);
-        let (settings, back_up) = match contents {
-            Contents::Missing => (Settings::default(), false),
-            Contents::Broken => (Settings::default(), true),
+        let (in_file, back_up) = match contents {
+            Contents::Missing => (None, false),
+            Contents::Broken => (None, true),
             Contents::Table(mut table) => {
                 let has_bad_dir = table.remove("data_dir").is_some() && data_dir.is_none();
                 if table.is_empty() {
-                    (Settings::default(), has_bad_dir)
+                    (None, has_bad_dir)
                 } else {
                     let (settings, is_complete) = Settings::from_table(table);
-                    (settings, has_bad_dir || !is_complete)
+                    (Some(settings), has_bad_dir || !is_complete)
                 }
             }
         };
+        let is_old = in_file.is_none();
+        let settings = in_file.or_else(|| Settings::read_old(data_dir.as_deref()?));
         let config = Self {
             file,
             data_dir,
             back_up,
+            has_settings: settings.is_some(),
+            is_old,
         };
-        (config, settings)
+        (config, settings.unwrap_or_default())
     }
 
     /// `None` until the user chose one.
@@ -56,19 +64,41 @@ impl Config {
         self.data_dir.as_deref()
     }
 
+    /// The data folder or the settings are from files of an older version: save them now, so that
+    /// those files don't count any more.
+    pub fn is_taken_over(&self) -> bool {
+        self.is_old && self.data_dir.is_some()
+    }
+
     /// Use another data folder. With `--data-dir` that is for this run only, and the config file
     /// stays where it is.
-    pub fn choose_data_dir(&mut self, dir: PathBuf) {
+    ///
+    /// A user without settings gets those an older version left in the folder. Without a language
+    /// in them, language and theme stay what they are in `settings`.
+    pub fn choose_data_dir(&mut self, dir: PathBuf, settings: &mut Settings) {
+        if !self.has_settings
+            && let Some(mut old) = Settings::read_old(&dir)
+        {
+            if old.language.is_none() {
+                old.language = settings.language.take();
+                (old.theme, old.follow_system) = (settings.theme, settings.follow_system);
+            }
+            *settings = old;
+        }
+        self.has_settings = true;
         self.data_dir = Some(dir);
     }
 
     pub fn save(&mut self, settings: &Settings) -> io::Result<()> {
-        if self.back_up {
+        // An old file has little to lose: it doesn't replace a copy.
+        if self.back_up || (self.is_old && !self.file.backup_path().exists()) {
             self.file.back_up()?;
             self.back_up = false;
         }
         let text = toml::to_string_pretty(settings).map_err(io::Error::other)?;
-        self.file.write(self.data_dir.as_deref(), &text)
+        self.file.write(self.data_dir.as_deref(), &text)?;
+        (self.has_settings, self.is_old) = (true, false);
+        Ok(())
     }
 }
 
@@ -77,7 +107,7 @@ mod tests {
     use std::fs;
 
     use super::*;
-    use crate::settings::{GameChoice, ThemeChoice};
+    use crate::settings::{GameChoice, ThemeChoice, Tier};
 
     struct Computer {
         dir: tempfile::TempDir,
@@ -90,6 +120,7 @@ mod tests {
             let places = Places {
                 program: Some(dir.path().join("program")),
                 user: dir.path().join("config"),
+                old: dir.path().join("home/.vopre"),
             };
             Self { dir, places }
         }
@@ -124,11 +155,12 @@ mod tests {
     #[test]
     fn a_new_user_gets_one_file_in_the_config_folder() {
         let pc = Computer::new();
-        let (mut config, settings) = pc.load();
-        assert_eq!((config.data_dir(), settings), (None, Settings::default()));
+        let (mut config, mut settings) = pc.load();
+        assert_eq!(config.data_dir(), None);
+        assert_eq!(settings, Settings::default());
         assert!(!pc.path("config").exists(), "loading writes nothing");
 
-        config.choose_data_dir(pc.path("data"));
+        config.choose_data_dir(pc.path("data"), &mut settings);
         config.save(&dark()).unwrap();
         assert!(!pc.path("program").exists());
         assert!(!pc.path("data").exists());
@@ -165,7 +197,7 @@ mod tests {
         assert_eq!(config.data_dir(), Some(dir.as_path()));
         assert_eq!(settings, Settings::default());
         // Another folder is for this run only.
-        config.choose_data_dir(pc.path("other"));
+        config.choose_data_dir(pc.path("other"), &mut Settings::default());
         config.save(&dark()).unwrap();
         assert_eq!(config.data_dir(), Some(pc.path("other").as_path()));
         assert!(!pc.path("other").exists());
@@ -230,9 +262,9 @@ mod tests {
     fn a_file_that_is_broken_as_a_whole_is_kept_as_a_copy() {
         let pc = Computer::new();
         pc.write("config/vopre.toml", "theme = = 'dark'");
-        let (mut config, settings) = pc.load();
+        let (mut config, mut settings) = pc.load();
         assert_eq!((config.data_dir(), &settings), (None, &Settings::default()));
-        config.choose_data_dir(pc.path("data"));
+        config.choose_data_dir(pc.path("data"), &mut settings);
         config.save(&settings).unwrap();
         assert_eq!(pc.text("config/vopre.toml.bak"), "theme = = 'dark'");
     }
@@ -248,5 +280,135 @@ mod tests {
             assert!(err.to_string().contains("vopre.toml"), "{err}");
         }
         assert_eq!(pc.text("config/vopre.toml"), "= =");
+    }
+
+    /// The settings as 1.0.2 has them.
+    const OLD: &str = "language = 'ja'\ntheme = 'dark'\n[job]\nsep = 'quality'\n";
+
+    fn assert_old(settings: &Settings) {
+        assert_eq!(settings.language.as_deref(), Some("ja"));
+        assert_eq!(settings.theme, ThemeChoice::Dark);
+        assert_eq!(settings.job.tier, Tier::Quality);
+        assert!(!settings.follow_system && !settings.job.tier_pending);
+    }
+
+    #[test]
+    fn an_old_file_in_the_home_folder_is_taken_over() {
+        let pc = Computer::new();
+        pc.write("home/.vopre/vopre.toml", "data_dir = 'data'\n");
+        pc.write("home/.vopre/data/settings.toml", OLD);
+        let data = pc.path("home").join(".vopre").join("data");
+        let (mut config, settings) = pc.load();
+        assert_eq!(config.data_dir(), Some(data.as_path()));
+        assert_old(&settings);
+        assert!(config.is_taken_over());
+        config.save(&settings).unwrap();
+        assert!(!config.is_taken_over());
+
+        // From now on the old files don't count, and they are as they were.
+        assert_eq!(pc.text("home/.vopre/data/settings.toml"), OLD);
+        assert_eq!(pc.text("home/.vopre/vopre.toml"), "data_dir = 'data'\n");
+        pc.write("home/.vopre/vopre.toml", "data_dir = 'elsewhere'\n");
+        pc.write("home/.vopre/data/settings.toml", "theme = 'light'\n");
+        let table: toml::Table = pc.text("config/vopre.toml").parse().unwrap();
+        assert_eq!(table["data_dir"].as_str(), data.to_str());
+        assert!(!table["job"].as_table().unwrap().contains_key("sep"));
+        let (config, loaded) = pc.load();
+        assert_eq!(config.data_dir(), Some(data.as_path()));
+        assert_eq!(loaded, settings);
+        assert!(!config.is_taken_over());
+    }
+
+    #[test]
+    fn an_old_file_next_to_the_program_is_taken_over() {
+        let pc = Computer::new();
+        pc.write("program/vopre.toml", "data_dir = 'data'\n");
+        pc.write("program/data/settings.toml", OLD);
+        pc.write("home/.vopre/vopre.toml", "data_dir = 'other'\n");
+        let (mut config, settings) = pc.load();
+        assert_eq!(config.data_dir(), Some(pc.path("program/data").as_path()));
+        assert_old(&settings);
+        config.save(&settings).unwrap();
+        assert_eq!(pc.text("program/vopre.toml.bak"), "data_dir = 'data'\n");
+        assert!(!pc.path("config").exists());
+
+        // 1.0.2 wrote only the folder again: the copy that is there stays.
+        pc.write("program/vopre.toml.bak", "theme = 'dark'\n");
+        pc.write("program/vopre.toml", "data_dir = 'data'\n");
+        let (mut config, settings) = pc.load();
+        config.save(&settings).unwrap();
+        assert_eq!(pc.text("program/vopre.toml.bak"), "theme = 'dark'\n");
+    }
+
+    #[test]
+    fn a_file_without_use_next_to_the_program_leads_to_the_old_one() {
+        for text in ["", "# nothing\n", "= ="] {
+            let pc = Computer::new();
+            pc.write("program/vopre.toml", text);
+            pc.write("config/vopre.toml", "data_dir = 'users'\n");
+            pc.write("home/.vopre/vopre.toml", "data_dir = 'data'\n");
+            let (mut config, settings) = pc.load();
+            let data = pc.path("home").join(".vopre").join("data");
+            assert_eq!(config.data_dir(), Some(data.as_path()), "{text}");
+            config.save(&settings).unwrap();
+            assert_eq!(pc.load().0.data_dir(), Some(data.as_path()));
+        }
+    }
+
+    #[test]
+    fn choosing_again_does_not_bring_the_old_folder_back() {
+        let pc = Computer::new();
+        pc.write("home/.vopre/vopre.toml", "data_dir = 'data'\n");
+        for place in ["config/vopre.toml", "program/vopre.toml"] {
+            pc.write(place, "theme = 'dark'\n");
+            assert_eq!(pc.load().0.data_dir(), None, "{place}");
+        }
+    }
+
+    #[test]
+    fn a_first_run_takes_the_settings_of_an_existing_folder() {
+        let pc = Computer::new();
+        pc.write("data/settings.toml", OLD);
+        pc.write("plain/settings.toml", "ui_scale_pct = 120\n");
+        let picked = Settings {
+            language: Some("ko".into()),
+            ..dark()
+        };
+
+        let (mut config, _) = pc.load();
+        let mut settings = picked.clone();
+        config.choose_data_dir(pc.path("data"), &mut settings);
+        assert_old(&settings);
+        // The settings are the user's now, not the folder's.
+        config.choose_data_dir(pc.path("plain"), &mut settings);
+        assert_old(&settings);
+
+        let (mut config, _) = pc.load();
+        let mut settings = picked.clone();
+        config.choose_data_dir(pc.path("plain"), &mut settings);
+        assert_eq!(settings.ui_scale_pct, 120);
+        assert_eq!(settings.language, picked.language);
+        assert_eq!(settings.theme, ThemeChoice::Dark);
+
+        let (mut config, _) = pc.load();
+        let mut settings = picked.clone();
+        config.choose_data_dir(pc.path("new"), &mut settings);
+        assert_eq!(settings, picked);
+    }
+
+    #[test]
+    fn the_old_home_folder_on_the_command_line_keeps_its_line() {
+        let pc = Computer::new();
+        pc.write("home/.vopre/vopre.toml", "data_dir = 'D:/data'\n");
+        pc.write("home/.vopre/settings.toml", OLD);
+        let dir = pc.path("home/.vopre");
+        let (mut config, settings) = Config::load_in(&pc.places, Some(&dir));
+        assert_eq!(config.data_dir(), Some(dir.as_path()));
+        assert_old(&settings);
+        config.save(&settings).unwrap();
+        config.save(&settings).unwrap();
+        let table: toml::Table = pc.text("home/.vopre/vopre.toml").parse().unwrap();
+        assert_eq!(table["data_dir"].as_str(), Some("D:/data"));
+        assert_old(&Config::load_in(&pc.places, Some(&dir)).1);
     }
 }

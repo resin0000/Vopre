@@ -18,6 +18,9 @@
 //!
 //! A relative `data_dir` counts from the folder of the file. Next to the executable, a data folder
 //! below it is saved like that, so that both can be moved together.
+//!
+//! Versions up to 1.0.2 had only `data_dir` in `vopre.toml`, next to the executable or in
+//! `~/.vopre`. The latter is still read when there is nothing newer, and never written.
 
 use std::fs;
 use std::io;
@@ -38,6 +41,8 @@ pub struct Places {
     pub program: Option<PathBuf>,
     /// The user's config folder of Vopre.
     pub user: PathBuf,
+    /// Where versions up to 1.0.2 had the file, if not next to the program.
+    pub old: PathBuf,
 }
 
 impl Places {
@@ -45,6 +50,7 @@ impl Places {
         Self {
             program: program_dir(),
             user: user_config_dir(),
+            old: default_data_dir(),
         }
     }
 }
@@ -62,6 +68,7 @@ enum Place {
 pub struct ConfigFile {
     path: PathBuf,
     place: Place,
+    old: PathBuf,
 }
 
 /// What a config file has.
@@ -79,6 +86,7 @@ impl ConfigFile {
         let in_dir = |dir: &Path, place| Self {
             path: dir.join(CONFIG_FILE),
             place,
+            old: places.old.join(CONFIG_FILE),
         };
         if let Some(dir) = data_dir {
             let dir = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
@@ -105,11 +113,25 @@ impl ConfigFile {
         read(&self.path)
     }
 
-    /// The data folder, if one was chosen.
+    /// The data folder, if one was chosen. Also from the file of older versions, but not when this
+    /// one is fine and only lacks the line: that is how to choose again.
     pub fn data_dir(&self, contents: &Contents) -> Option<PathBuf> {
         match (self.place, contents) {
             (Place::DataDir, _) => Some(self.dir().to_path_buf()),
+            // Older versions went on to the next file too when this one was broken.
+            (Place::User, Contents::Missing)
+            | (Place::BesideProgram, Contents::Missing | Contents::Broken) => self.old_data_dir(),
+            (Place::BesideProgram, Contents::Table(table)) if table.is_empty() => {
+                self.old_data_dir()
+            }
             (_, Contents::Table(table)) => data_dir_in(table, self.dir()),
+            (Place::User, Contents::Broken) => None,
+        }
+    }
+
+    fn old_data_dir(&self) -> Option<PathBuf> {
+        match read(&self.old) {
+            Contents::Table(table) => data_dir_in(&table, self.old.parent()?),
             _ => None,
         }
     }
