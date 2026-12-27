@@ -10,6 +10,7 @@ mod sidebar;
 mod update;
 mod view;
 
+use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -22,6 +23,7 @@ use nsh_core::element::desktop::{
 use nsh_core::element::{create_root, dark};
 use nsh_core::platform::Appearance;
 use nsh_core::prelude::*;
+use vopre_core::config::Config;
 use vopre_core::engine::Engine;
 use vopre_core::settings::{MAX_UI_SCALE_PCT, MIN_UI_SCALE_PCT, Settings, ThemeChoice};
 use vopre_core::update::UpdateState;
@@ -41,7 +43,8 @@ use crate::services::work;
 use crate::settings_view::{SettingsEvent, SettingsProps};
 use crate::setup::{Setup, SetupEvent, SetupProps};
 use crate::songs::SongsEvent;
-use crate::{ui, window as app_window};
+use crate::ui::{ToastKind, toast};
+use crate::{t, ui, window as app_window};
 
 #[derive(Clone, Copy)]
 enum Screen {
@@ -64,8 +67,8 @@ struct Shell {
     /// Counts screens: an event of a screen that was replaced meanwhile is dropped.
     turn: Stored<u64>,
     settings: Signal<Settings>,
-    /// `None` until the user picked a folder (first run).
-    data_root: Stored<Option<PathBuf>>,
+    /// Has no data folder until the user picked one (first run).
+    config: Stored<Config>,
     engine: Stored<Option<Arc<Engine>>>,
     /// The engine process ended while the app was running.
     engine_stopped: Signal<bool>,
@@ -79,8 +82,10 @@ struct Shell {
     /// The new version was started and this one is closing. A second press must not start another.
     restarting: Stored<bool>,
     save: work::Debounce,
-    /// The folder whose settings wait for `save`.
-    unsaved: Stored<Option<PathBuf>>,
+    /// The settings wait for `save`.
+    unsaved: Stored<bool>,
+    /// The user knows that saving doesn't work.
+    save_failed: Stored<bool>,
     window: Stored<Option<WindowRef>>,
     /// The last question about closing the app; it may have been answered since.
     closing: Stored<Option<ui::QuestionId>>,
@@ -118,11 +123,7 @@ pub fn App() -> impl IntoElement {
 impl Shell {
     fn new() -> Self {
         let launch = Launch::get();
-        let settings = launch
-            .data_root
-            .as_deref()
-            .map(Settings::load)
-            .unwrap_or_default();
+        let settings = launch.settings.clone();
         i18n::apply(i18n::initial_language(
             settings.language(),
             i18n::system_locale().as_deref(),
@@ -134,7 +135,7 @@ impl Shell {
             screen_scope: stored(None),
             turn: stored(0),
             settings: signal(settings),
-            data_root: stored(launch.data_root.clone()),
+            config: stored(launch.config.clone()),
             engine: stored(None),
             engine_stopped: signal(false),
             page: signal(Page::Stems),
@@ -143,7 +144,8 @@ impl Shell {
             restarting: stored(false),
             // Settings change in bursts (sliders); write once things settle.
             save: work::Debounce::new(Duration::from_millis(400)),
-            unsaved: stored(None),
+            unsaved: stored(launch.config.is_taken_over()),
+            save_failed: stored(false),
             window: stored(None),
             closing: stored(None),
         };
@@ -156,12 +158,13 @@ impl Shell {
                 }
             }
         });
+        shell.save_now();
         shell.check_updates_at_start();
         #[cfg(feature = "demo")]
         if shell.start_demo(launch) {
             return shell;
         }
-        if launch.data_root.is_some() {
+        if launch.config.data_dir().is_some() {
             shell.show_setup();
         } else {
             shell.show_first_run(vopre_env::location::default_data_dir(), true);
@@ -173,13 +176,13 @@ impl Shell {
     /// screen at all.
     #[cfg(feature = "demo")]
     fn start_demo(self, launch: &'static Launch) -> bool {
-        let (true, Some(root)) = (launch.demo.engine, launch.data_root.clone()) else {
+        let (true, Some(root)) = (launch.demo.engine, launch.config.data_dir()) else {
             return launch.demo.gallery;
         };
         let language = untracked(i18n::language);
         work::run(
             self.root,
-            move || crate::demo::start_engine(&root, language),
+            move || crate::demo::start_engine(root, language),
             move |(engine, events)| self.show_job(Arc::new(engine), events),
         );
         true
@@ -231,40 +234,46 @@ impl Shell {
                     FirstRunProps {
                         initial,
                         ask_language,
+                        choose: Box::new(move |root| self.choose_data_folder(root)),
                     },
                     emit,
                 ))
             },
             |shell, event| match event {
                 FirstRunEvent::Language(language) => shell.set_language(language),
-                FirstRunEvent::Chosen(root) => shell.use_data_folder(root),
+                FirstRunEvent::Chosen => shell.show_setup(),
             },
         );
     }
 
-    fn use_data_folder(self, root: PathBuf) {
-        // Keep what the user already chose in this session (language, theme) for a new folder.
-        self.save_now();
-        let mut settings = Settings::load(&root);
-        if settings.language.is_none() {
-            settings.language = Some(i18n::language().locale().to_string());
-            (settings.theme, settings.follow_system) =
-                self.settings.with(|s| (s.theme, s.follow_system));
+    /// Only the folder: the settings stay, they are the user's.
+    fn choose_data_folder(self, root: PathBuf) -> io::Result<()> {
+        let mut config = self.config.get();
+        let mut settings = self.settings.get_untracked();
+        if config.data_dir().is_none() && settings.language.is_none() {
+            // The one the user saw and went on with.
+            settings.language = Some(untracked(i18n::language).locale().to_string());
         }
+        config.choose_data_dir(root, &mut settings);
+        write_config(&mut config, &settings)?;
+        self.unsaved.replace(false);
+        self.config.replace(config);
+        // An older version may have left settings in the folder.
         if let Some(language) = settings.language() {
             i18n::apply(language);
         }
         apply_theme(&settings);
-        if let Err(err) = settings.save(&root) {
-            log::warn!("could not save settings: {err}");
-        }
         self.settings.set(settings);
-        self.data_root.replace(Some(root));
-        self.show_setup();
+        Ok(())
+    }
+
+    fn data_root(self) -> Option<PathBuf> {
+        self.config
+            .with(|config| config.data_dir().map(PathBuf::from))
     }
 
     fn show_setup(self) {
-        let Some(data_root) = self.data_root.get() else {
+        let Some(data_root) = self.data_root() else {
             return;
         };
         self.stop_engine();
@@ -296,8 +305,7 @@ impl Shell {
 
     fn change_data_folder(self) {
         let current = self
-            .data_root
-            .get()
+            .data_root()
             .unwrap_or_else(vopre_env::location::default_data_dir);
         self.show_first_run(current, false);
     }
@@ -525,19 +533,34 @@ impl Shell {
 
     fn change_settings(self, change: impl FnOnce(&mut Settings)) {
         self.settings.update(change);
-        let Some(root) = self.data_root.get() else {
+        // The first run only saves with the folder.
+        if self.data_root().is_none() {
             return;
-        };
-        self.unsaved.replace(Some(root));
+        }
+        self.unsaved.replace(true);
         self.save.run(move || self.save_now());
     }
 
-    /// Write a change that still waits: also on quitting and before another folder's settings load.
+    /// Write a change that still waits. Also on quitting.
     fn save_now(self) {
-        if let Some(root) = self.unsaved.replace(None)
-            && let Err(err) = self.settings.with_untracked(|s| s.save(&root))
-        {
-            log::warn!("could not save settings: {err}");
+        if !self.unsaved.replace(false) {
+            return;
+        }
+        let saved = self.config.with(|config| {
+            self.settings
+                .with_untracked(|settings| write_config(config, settings))
+        });
+        let failed_before = self.save_failed.replace(saved.is_err());
+        if let Err(err) = saved {
+            log::warn!("could not save the settings: {err}");
+            // Tried again with the next change, and on quitting.
+            self.unsaved.replace(true);
+            if !failed_before {
+                toast(
+                    ToastKind::Error,
+                    t!("app.save_failed", error = err.to_string()),
+                );
+            }
         }
     }
 
@@ -573,6 +596,15 @@ impl Shell {
             ThemeChoice::Dark
         }));
     }
+}
+
+fn write_config(config: &mut Config, settings: &Settings) -> io::Result<()> {
+    #[cfg(feature = "demo")]
+    if Launch::get().demo.leaves_config_alone {
+        log::info!("preview: the config isn't saved");
+        return Ok(());
+    }
+    config.save(settings)
 }
 
 fn apply_theme(settings: &Settings) {

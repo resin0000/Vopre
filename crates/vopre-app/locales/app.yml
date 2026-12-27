@@ -51,6 +51,12 @@ app:
     zh-CN: "点击前往更新"
     ja: "クリックして更新"
     ko: "클릭하여 업데이트"
+  save_failed:
+    en: "Your settings can't be saved: %{error}"
+    zh-TW: "無法儲存設定：%{error}"
+    zh-CN: "无法保存设置：%{error}"
+    ja: "設定を保存できません：%{error}"
+    ko: "설정을 저장할 수 없습니다: %{error}"
   update_installed:
     en: "The update is installed. To use it, choose “Restart now” in Settings once nothing is at work."
     zh-TW: "更新已安裝。要使用新版本，請等所有工作結束後，到「設定」選擇「立即重新啟動」。"

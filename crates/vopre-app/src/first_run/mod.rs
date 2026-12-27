@@ -2,13 +2,12 @@
 //! Python runtime, the models and the songs.
 //!
 //! Feature `demo`: with the variable `VOPRE_PREVIEW_LANGUAGE_STEP` set, the language step comes
-//! first whatever the shell asked for. It is otherwise only seen without `--data-dir`. With it, or
-//! in a preview of setup, the chosen folder isn't saved as the choice.
+//! first whatever the shell asked for. It is otherwise only seen without `--data-dir`.
 
 mod folder;
 
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -37,14 +36,15 @@ pub struct FirstRunProps {
     /// Start with the language step (the very first launch). Changing the data folder later goes
     /// straight to the folder step.
     pub ask_language: bool,
+    /// Uses the folder, which is there and can be written, as the data folder from now on.
+    pub choose: Box<dyn Fn(PathBuf) -> io::Result<()>>,
 }
 
 pub enum FirstRunEvent {
     /// A language was picked: the shell switches the UI at once.
     Language(Language),
-    /// The folder was created and saved as the choice (`vopre_env::location::save_data_dir`, by
-    /// this screen). The shell loads its settings and replaces this screen with setup.
-    Chosen(PathBuf),
+    /// [`FirstRunProps::choose`] took a folder. The shell replaces this screen with setup.
+    Chosen,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,6 +63,7 @@ pub struct FirstRun {
     check: Signal<FolderCheck>,
     /// Why creating or saving the folder failed.
     error: Signal<Option<String>>,
+    choose: Stored<Rc<dyn Fn(PathBuf) -> io::Result<()>>>,
     emit: Stored<Rc<dyn Fn(FirstRunEvent)>>,
 }
 
@@ -84,6 +85,7 @@ impl FirstRun {
             check: signal(check_folder(&path)),
             path: signal(path),
             error: signal(None),
+            choose: stored(props.choose.into()),
             emit: stored(Rc::new(on_event)),
         }
     }
@@ -116,9 +118,9 @@ impl FirstRun {
             return;
         }
         let path = PathBuf::from(text);
-        let saved = prepare_folder(&path).and_then(|()| save_choice(&path));
-        match saved {
-            Ok(()) => self.emit(FirstRunEvent::Chosen(path)),
+        let choose = self.choose.get();
+        match prepare_folder(&path).and_then(|()| choose(path)) {
+            Ok(()) => self.emit(FirstRunEvent::Chosen),
             Err(err) => self.error.set(Some(err.to_string())),
         }
     }
@@ -290,17 +292,4 @@ impl FirstRun {
 
 fn intro(title: impl Fn() -> String + 'static, body: impl Fn() -> String + 'static) -> View {
     col().child(heading(title)).child(body_text(body))
-}
-
-/// Remember the folder, but not that of a preview: the choice is the user's.
-fn save_choice(path: &Path) -> io::Result<()> {
-    #[cfg(feature = "demo")]
-    if ["VOPRE_PREVIEW_LANGUAGE_STEP", "VOPRE_PREVIEW_SETUP"]
-        .iter()
-        .any(|name| std::env::var_os(name).is_some())
-    {
-        log::info!("preview: {} isn't saved as the choice", path.display());
-        return Ok(());
-    }
-    vopre_env::location::save_data_dir(path).map(|_pointer_file| ())
 }

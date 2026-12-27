@@ -10,7 +10,7 @@
 //! - `fail-environment`, `fail-engine`, `fail-models`: that step fails the first time.
 //! - `cpu`: the computer has no GPU.
 //!
-//! *Change folder* shows the first run, which doesn't save the choice in a preview.
+//! *Change folder* shows the first run.
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};

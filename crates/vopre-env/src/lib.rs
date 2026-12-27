@@ -36,7 +36,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 use std::{env, fs};
 
-pub use location::{ConfigFile, Contents, default_data_dir, load_saved_data_dir, save_data_dir};
+pub use location::{ConfigFile, Contents, default_data_dir, load_saved_data_dir};
 pub use models::{
     SourceCheck, check_sources, delete_model, download_models, download_size_mb, known_sizes,
     missing_models, model_sizes,

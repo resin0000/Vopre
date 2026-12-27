@@ -14,7 +14,8 @@
 //! services/  work, files, sounds  window.rs  the window and its material
 //! ```
 //!
-//! Flags: `--data-dir <path>` uses a folder without saving it. Debug builds also have `--dev` (or
+//! Flags: `--data-dir <path>` uses a folder for this run, with a config file of its own in it.
+//! Debug builds also have `--dev` (or
 //! the `VOPRE_DEV_SIDECAR` variable, optionally set to a path), which runs the sidecar from the
 //! checkout.
 //! The feature `demo` adds `--demo`, `--demo-update` and `--gallery`, see `demo`.
@@ -50,6 +51,8 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use nsh_core::prelude::*;
+use vopre_core::config::Config;
+use vopre_core::settings::Settings;
 use vopre_env::SourceMode;
 
 #[cfg(target_os = "linux")]
@@ -64,9 +67,9 @@ const APP_ID: &str = "dev.vopre.app";
 /// How this run was launched.
 #[derive(Debug, Clone)]
 pub struct Launch {
-    /// The folder of `--data-dir` (for this run only, doesn't touch the saved choice), else the
-    /// saved one. `None` on the first run.
-    pub data_root: Option<PathBuf>,
+    /// With `--data-dir` the one of that folder, and the user's is left alone.
+    pub config: Config,
+    pub settings: Settings,
     pub source: SourceMode,
     #[cfg(feature = "demo")]
     pub demo: demo::Mode,
@@ -108,8 +111,10 @@ impl Launch {
         let source = dev_sidecar(dev).map_or(SourceMode::Embedded, SourceMode::Dev);
         #[cfg(not(debug_assertions))]
         let source = SourceMode::Embedded;
+        let (config, settings) = Config::load(data_dir.as_deref());
         Self {
-            data_root: data_dir.or_else(vopre_env::location::load_saved_data_dir),
+            config,
+            settings,
             source,
             #[cfg(feature = "demo")]
             demo,
@@ -130,13 +135,12 @@ fn dev_sidecar(flag: bool) -> Option<PathBuf> {
     }
 }
 
-/// Where nsh may keep files of its own. Vopre gives it no reason to, but its default is the
-/// user's profile, and Vopre must stay portable: so the data folder, or next to the program
-/// before there is one.
-fn nsh_data_dir(data_root: Option<&PathBuf>) -> Option<PathBuf> {
-    match data_root {
-        Some(root) => Some(root.join("cache").join("nsh")),
-        None => Some(std::env::current_exe().ok()?.parent()?.join("vopre-ui")),
+/// Where nsh may keep files of its own. Vopre gives it no reason to, but its default is another
+/// folder in the user's profile: so the data folder, or that of the config before there is one.
+fn nsh_data_dir(config: &Config) -> PathBuf {
+    match config.data_dir() {
+        Some(root) => root.join("cache").join("nsh"),
+        None => vopre_env::location::user_config_dir().join("nsh"),
     }
 }
 
@@ -158,7 +162,7 @@ fn main() -> impl std::process::Termination {
     let options = platform::AppOptions {
         app_id: APP_ID.into(),
         title: "Vopre".into(),
-        data_dir: nsh_data_dir(launch.data_root.as_ref()),
+        data_dir: Some(nsh_data_dir(&launch.config)),
         cache: platform::CacheOptions::off(),
         ..Default::default()
     };

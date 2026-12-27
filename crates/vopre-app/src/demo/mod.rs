@@ -37,6 +37,8 @@ pub struct Mode {
     pub engine: bool,
     pub gallery: bool,
     with_update: bool,
+    /// A preview of the first run or setup without `--data-dir`: the config is the user's.
+    pub leaves_config_alone: bool,
 }
 
 impl Mode {
@@ -51,7 +53,11 @@ impl Mode {
     }
 
     /// Refuse to put pretend models and songs into a real data folder.
-    pub fn check(&self, data_dir: Option<&Path>) {
+    pub fn check(&mut self, data_dir: Option<&Path>) {
+        let is_preview = ["VOPRE_PREVIEW_LANGUAGE_STEP", "VOPRE_PREVIEW_SETUP"]
+            .iter()
+            .any(|name| std::env::var_os(name).is_some());
+        self.leaves_config_alone = is_preview && data_dir.is_none();
         if !(self.engine || self.gallery) {
             return;
         }

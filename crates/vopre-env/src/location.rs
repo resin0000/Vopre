@@ -26,7 +26,6 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
 use toml::{Table, Value};
 
 /// Name of the config file.
@@ -231,14 +230,6 @@ fn env_folder(name: &str) -> Option<PathBuf> {
     path.is_absolute().then_some(path)
 }
 
-/// Name of the pointer file of versions before the one config file.
-pub const POINTER_FILE: &str = CONFIG_FILE;
-
-#[derive(Serialize, Deserialize)]
-struct Pointer {
-    data_dir: PathBuf,
-}
-
 /// The user's home folder (`%USERPROFILE%` on Windows, `$HOME` elsewhere).
 fn home_dir() -> PathBuf {
     std::env::home_dir().unwrap_or_else(|| PathBuf::from("."))
@@ -266,63 +257,16 @@ fn program_dir() -> Option<PathBuf> {
     Some(dir)
 }
 
-/// Pointer file locations, in lookup order.
-fn candidates() -> Vec<PathBuf> {
-    program_dir()
-        .into_iter()
-        .chain([default_data_dir()])
-        .map(|dir| dir.join(POINTER_FILE))
-        .collect()
-}
-
-/// The data folder saved by [`save_data_dir`], if any (see the module docs for the order).
+/// The data folder the user chose, if any. For programs other than the app, which don't need the
+/// settings.
 pub fn load_saved_data_dir() -> Option<PathBuf> {
-    load_from(&candidates())
-}
-
-/// Remember `path` as the data folder. Returns the pointer file that was written.
-pub fn save_data_dir(path: &Path) -> io::Result<PathBuf> {
-    save_to(&candidates(), path)
-}
-
-fn read_pointer(file: &Path) -> Option<PathBuf> {
-    let text = fs::read_to_string(file).ok()?;
-    let pointer: Pointer = toml::from_str(&text).ok()?;
-    if pointer.data_dir.as_os_str().is_empty() {
-        return None;
-    }
-    Some(match pointer.data_dir.is_absolute() {
-        true => pointer.data_dir,
-        false => file.parent()?.join(pointer.data_dir),
-    })
-}
-
-fn load_from(files: &[PathBuf]) -> Option<PathBuf> {
-    files.iter().find_map(|f| read_pointer(f))
-}
-
-fn save_to(files: &[PathBuf], path: &Path) -> io::Result<PathBuf> {
-    let path = std::path::absolute(path)?;
-    let mut last_err = io::Error::new(io::ErrorKind::NotFound, "nowhere to save vopre.toml");
-    for file in files {
-        let Some(dir) = file.parent() else { continue };
-        let stored = match path.strip_prefix(dir) {
-            Ok(rel) if !rel.as_os_str().is_empty() => rel.to_path_buf(),
-            _ => path.clone(),
-        };
-        let text = toml::to_string(&Pointer { data_dir: stored }).map_err(io::Error::other)?;
-        let text = format!("# The Vopre data folder. Delete this file to choose again.\n{text}");
-        match write_atomic(dir, file, &text) {
-            Ok(()) => return Ok(file.clone()),
-            Err(err) => last_err = err,
-        }
-    }
-    Err(last_err)
+    let file = ConfigFile::find(&Places::of_this_system(), None);
+    file.data_dir(&file.read())
 }
 
 fn write_atomic(dir: &Path, file: &Path, text: &str) -> io::Result<()> {
     fs::create_dir_all(dir)?;
-    let tmp = dir.join(format!(".{POINTER_FILE}.tmp"));
+    let tmp = dir.join(format!(".{CONFIG_FILE}.tmp"));
     fs::write(&tmp, text)?;
     fs::rename(&tmp, file).inspect_err(|_| {
         let _ = fs::remove_file(&tmp);
@@ -341,40 +285,35 @@ mod tests {
     }
 
     #[test]
-    fn saves_to_first_writable_and_loads_in_order() {
+    fn a_folder_below_the_program_is_saved_relative_to_it() {
         let tmp = tempfile::tempdir().unwrap();
-        let exe_dir = tmp.path().join("app");
-        let home = tmp.path().join("home").join(".vopre");
-        // A file where a folder should be makes the first location unwritable.
-        fs::write(&exe_dir, b"not a folder").unwrap();
-        let files = [exe_dir.join(POINTER_FILE), home.join(POINTER_FILE)];
+        let places = Places {
+            program: Some(tmp.path().join("app")),
+            user: tmp.path().join("user"),
+            old: tmp.path().join("old"),
+        };
+        let data = tmp.path().join("app").join("data");
+        let stored = |file: &ConfigFile| match file.read() {
+            Contents::Table(table) => table["data_dir"].as_str().map(PathBuf::from),
+            _ => None,
+        };
 
-        assert_eq!(load_from(&files), None);
-        let data = tmp.path().join("my data");
-        let written = save_to(&files, &data).unwrap();
-        assert_eq!(written, files[1]);
-        assert_eq!(load_from(&files), Some(data.clone()));
+        let file = ConfigFile::find(&places, None);
+        assert_eq!(file.path(), places.user.join(CONFIG_FILE));
+        file.write(Some(&data), "").unwrap();
+        assert_eq!(stored(&file), Some(data.clone()));
 
-        // Once the portable location works, it wins.
-        fs::remove_file(&exe_dir).unwrap();
-        let portable = exe_dir.join("data");
-        assert_eq!(save_to(&files, &portable).unwrap(), files[0]);
-        assert_eq!(load_from(&files), Some(portable));
-        // ...and was stored relative to the executable's folder.
-        let text = fs::read_to_string(&files[0]).unwrap();
-        assert!(
-            text.contains("data_dir = \"data\"") || text.contains("data_dir = 'data'"),
-            "{text}"
-        );
-    }
-
-    #[test]
-    fn ignores_broken_pointer_files() {
-        let tmp = tempfile::tempdir().unwrap();
-        let a = tmp.path().join("a.toml");
-        let b = tmp.path().join("b.toml");
-        fs::write(&a, "this is not toml = = =").unwrap();
-        fs::write(&b, "data_dir = 'elsewhere'\n").unwrap();
-        assert_eq!(load_from(&[a, b]), Some(tmp.path().join("elsewhere")));
+        fs::create_dir(tmp.path().join("app")).unwrap();
+        fs::write(tmp.path().join("app").join(CONFIG_FILE), "").unwrap();
+        let file = ConfigFile::find(&places, None);
+        file.write(Some(&data), "").unwrap();
+        assert_eq!(stored(&file), Some("data".into()));
+        assert_eq!(file.data_dir(&file.read()), Some(data));
+        // The folder of the program itself, and one elsewhere.
+        for dir in ["app", "elsewhere"] {
+            let dir = tmp.path().join(dir);
+            file.write(Some(&dir), "").unwrap();
+            assert_eq!(stored(&file), Some(dir));
+        }
     }
 }
