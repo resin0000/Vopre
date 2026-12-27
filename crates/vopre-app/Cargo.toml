@@ -40,10 +40,10 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sys-locale = "0.3.2"
 toml = "1.2.3"
-vopre-core = { version = "1.0.0", path = "../vopre-core" }
-vopre-env = { version = "1.0.0", path = "../vopre-env" }
-vopre-protocol = { version = "1.0.0", path = "../vopre-protocol" }
-vopre-sidecar = { version = "1.0.0", path = "../vopre-sidecar" }
+vopre-core = { version = "2.0.0", path = "../vopre-core" }
+vopre-env = { version = "2.0.0", path = "../vopre-env" }
+vopre-protocol = { version = "2.0.0", path = "../vopre-protocol" }
+vopre-sidecar = { version = "2.0.0", path = "../vopre-sidecar" }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 nsh-platform-windows = { version = "0.11.1", default-features = false, features = ["svg"] }
