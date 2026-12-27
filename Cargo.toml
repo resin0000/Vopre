@@ -15,3 +15,11 @@ unwrap_used = "deny"
 # Layout is slow in debug builds; optimize just this.
 [profile.dev.package.taffy]
 opt-level = 3
+
+# The release files, see `packaging/`. Small rather than fast: the heavy work is in the sidecar.
+# No `panic = "abort"`: nsh unwinds in normal use.
+[profile.dist]
+inherits = "release"
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
