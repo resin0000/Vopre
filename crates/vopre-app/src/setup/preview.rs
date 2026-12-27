@@ -1,10 +1,10 @@
-//! Debug builds only: go through setup with invented progress and the pretend engine of `demo`, so
-//! that every state can be seen without the multi-GB download. No network, except the pretend
-//! engine's own server on this machine.
+//! Only with the feature `demo`: go through setup with invented progress and the pretend engine of
+//! `demo`, so that every state can be seen without the multi-GB download. No network, except the
+//! pretend engine's own server on this machine.
 //!
 //! ```powershell
 //! $env:VOPRE_PREVIEW_SETUP = 'on'    # or a list of the words below, with commas
-//! target\debug\vopre.exe --data-dir <a new folder>
+//! cargo run -p vopre-app --locked --features demo -- --data-dir <a new folder>
 //! ```
 //!
 //! - `fail-environment`, `fail-engine`, `fail-models`: that step fails the first time.

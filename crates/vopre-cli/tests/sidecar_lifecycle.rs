@@ -5,6 +5,9 @@
 //!
 //! The song is `<data>/test/Synthetic_Test.wav` (any song works).
 
+// Clippy only knows `#[test]` functions as tests, not their helpers.
+#![allow(clippy::unwrap_used)]
+
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::{Duration, Instant};

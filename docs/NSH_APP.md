@@ -43,7 +43,7 @@ Pages:
   again and again while Enter is held.
 - `Material` (`window.rs`) says what is behind the window. Windows before 11 22H2 has nothing there,
   so `ui::content_layer`, `sidebar_layer` and `card_fill` are solid. See it on a newer Windows with
-  `VOPRE_PREVIEW_BUILD=22000` (debug builds).
+  `VOPRE_PREVIEW_BUILD=22000` (feature `demo`).
 - The open song is `JobModel::open_song`, a name **and** a folder: two songs can share a name. It
   stays open when its page is left, and has nothing to do with the Create form. `Page::Song` shows it,
   or the job, deletion or cleanup that has its files (`open_use`).
@@ -176,7 +176,7 @@ changes. Cancelling a task stops its callbacks, not blocking work, which needs a
 
 ## Controls (`crate::ui`)
 
-See them all with `--gallery`; `src/demo/gallery.rs` is the example code.
+See them all with `--gallery` (feature `demo`); `src/demo/gallery.rs` is the example code.
 
 - **Layout**: `card`, `surface`, `row`, `col`, `divider`, `view_of_width`, `scroll_from`, `rem(n)`.
   Rows of settings: `group`, `titled_group`, `option_row`, `custom_row`, `sub_row`, `link_row`, `expander`, and
@@ -206,7 +206,7 @@ What an option does is said in the caption of its row, in one short line. There 
 hide an explanation: leave out what the user doesn't need to decide.
 
 Compiler warnings show what no screen uses any more, in `ui` too: remove it, with its row in the
-gallery. The gallery is only in debug builds, so look at a release check as well. For texts,
+gallery. With the feature `demo` the gallery counts as a use, so check without it. For texts,
 `i18n_check.rs` tests that every key used exists, not that every key is used.
 
 ```rust
@@ -290,8 +290,8 @@ Bind in `view()`, so that the key lives as long as the view: `on_key("escape", m
 ## Run and look
 
 ```powershell
-cargo run -p vopre-app --locked -- --demo --data-dir <new folder>      # with a pretend engine
-cargo run -p vopre-app --locked -- --gallery --data-dir <new folder>   # every control
+cargo run -p vopre-app --locked --features demo -- --demo --data-dir <new folder>      # with a pretend engine
+cargo run -p vopre-app --locked --features demo -- --gallery --data-dir <new folder>   # every control
 ```
 
 The demo has songs of today, this week and long ago: two of one name, one whose cache is gone, one
@@ -304,6 +304,6 @@ step first.
 Add `--demo-update` for a pretend update of the app: installing it takes about 5 seconds and restarts
 this program. It works without `--demo` too.
 
-These are only in debug builds. Without `--data-dir` the app uses the real data folder. Setup with
-invented steps: set `VOPRE_PREVIEW_SETUP` (see `setup/preview.rs`). *Change folder…* leads
+These need the feature `demo`, which normal builds don't have; `--release` works with it too.
+Without `--data-dir` the app uses the real data folder. Setup with invented steps: set `VOPRE_PREVIEW_SETUP` (see `setup/preview.rs`). *Change folder…* leads
 to the first run from there; the folder isn't saved as the choice then.

@@ -21,7 +21,7 @@ const DEPS: &[&str] = &["pyproject.toml", "uv.lock"];
 const SRC_EXTENSIONS: &[&str] = &[".py", ".yml", ".yaml", ".txt"];
 
 fn main() {
-    let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
+    let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("cargo sets it"));
     let sidecar = manifest
         .join("../../sidecar")
         .canonicalize()
@@ -51,7 +51,8 @@ fn main() {
     }
     println!("cargo:rerun-if-changed={}", sidecar.join("src").display());
 
-    let out = PathBuf::from(env::var("OUT_DIR").unwrap()).join("embedded_sidecar.rs");
+    let out =
+        PathBuf::from(env::var("OUT_DIR").expect("cargo sets it")).join("embedded_sidecar.rs");
     let code = format!(
         "/// (relative path, contents) of every embedded sidecar file.\n\
          pub static FILES: &[(&str, &[u8])] = &[\n{entries}];\n\
@@ -62,11 +63,14 @@ fn main() {
         hex::encode(&source.finalize()[..8]),
         hex::encode(&deps.finalize()[..8]),
     );
-    fs::write(out, code).unwrap();
+    fs::write(out, code).expect("OUT_DIR can be written");
 }
 
 fn collect_src(root: &Path, dir: &Path, out: &mut Vec<String>) {
-    for entry in fs::read_dir(dir).unwrap().flatten() {
+    for entry in fs::read_dir(dir)
+        .expect("sidecar/src can be read")
+        .flatten()
+    {
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().into_owned();
         if path.is_dir() {
@@ -76,7 +80,7 @@ fn collect_src(root: &Path, dir: &Path, out: &mut Vec<String>) {
         } else if SRC_EXTENSIONS.iter().any(|ext| name.ends_with(ext)) {
             let rel = path
                 .strip_prefix(root)
-                .unwrap()
+                .expect("found under root")
                 .to_string_lossy()
                 .replace('\\', "/");
             out.push(rel);

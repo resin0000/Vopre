@@ -1,4 +1,4 @@
-//! The blocking steps. In debug builds `preview` can stand in for them.
+//! The blocking steps. With the feature `demo`, `preview` can stand in for them.
 
 use std::path::Path;
 
@@ -13,7 +13,7 @@ pub fn prepare_environment(
     cancel: &CancelToken,
     report: &mut dyn FnMut(Progress),
 ) -> Result<Ready, vopre_env::Error> {
-    #[cfg(debug_assertions)]
+    #[cfg(feature = "demo")]
     if let Some(preview) = super::preview::Preview::wanted() {
         return preview.prepare_environment(root, cancel, report);
     }
@@ -24,7 +24,7 @@ pub fn start_engine(
     ready: Ready,
     language: Language,
 ) -> Result<(Engine, flume::Receiver<Event>), vopre_sidecar::Error> {
-    #[cfg(debug_assertions)]
+    #[cfg(feature = "demo")]
     if let Some(preview) = super::preview::Preview::wanted() {
         return preview.start_engine(&ready, language);
     }
@@ -38,7 +38,7 @@ pub fn download_models(
     cancel: &CancelToken,
     report: &mut dyn FnMut(Progress),
 ) -> Result<(), vopre_env::Error> {
-    #[cfg(debug_assertions)]
+    #[cfg(feature = "demo")]
     if let Some(preview) = super::preview::Preview::wanted() {
         preview.before_download(report)?;
     }

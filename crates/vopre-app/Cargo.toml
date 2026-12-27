@@ -10,6 +10,10 @@ description = "Vopre desktop app (nsh)"
 name = "vopre"
 path = "src/main.rs"
 
+[features]
+# The pretend engine, the gallery and the `VOPRE_PREVIEW_*` variables, see `src/demo`.
+demo = []
+
 # No default features of nsh: they are QuickJS, editors, charts and the like, which Vopre doesn't use.
 [dependencies]
 env_logger = "0.11"
@@ -44,3 +48,6 @@ winresource = "0.1"
 
 [dev-dependencies]
 serde_yaml = "0.9"
+
+[lints]
+workspace = true

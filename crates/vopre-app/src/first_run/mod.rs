@@ -1,9 +1,9 @@
 //! First run: pick a language (only the very first time) and the data folder, which will hold the
 //! Python runtime, the models and the songs.
 //!
-//! Debug builds: with the variable `VOPRE_PREVIEW_LANGUAGE_STEP` set, the language step comes first
-//! whatever the shell asked for. It is otherwise only seen without `--data-dir`. With it, or in a
-//! preview of setup, the chosen folder isn't saved as the choice.
+//! Feature `demo`: with the variable `VOPRE_PREVIEW_LANGUAGE_STEP` set, the language step comes
+//! first whatever the shell asked for. It is otherwise only seen without `--data-dir`. With it, or
+//! in a preview of setup, the chosen folder isn't saved as the choice.
 
 mod folder;
 
@@ -70,7 +70,7 @@ impl FirstRun {
     pub fn new(props: FirstRunProps, on_event: impl Fn(FirstRunEvent) + 'static) -> Self {
         let path = props.initial.display().to_string();
         let ask_language = props.ask_language;
-        #[cfg(debug_assertions)]
+        #[cfg(feature = "demo")]
         let ask_language =
             ask_language || std::env::var_os("VOPRE_PREVIEW_LANGUAGE_STEP").is_some();
         Self {
@@ -294,7 +294,7 @@ fn intro(title: impl Fn() -> String + 'static, body: impl Fn() -> String + 'stat
 
 /// Remember the folder, but not that of a preview: the choice is the user's.
 fn save_choice(path: &Path) -> io::Result<()> {
-    #[cfg(debug_assertions)]
+    #[cfg(feature = "demo")]
     if ["VOPRE_PREVIEW_LANGUAGE_STEP", "VOPRE_PREVIEW_SETUP"]
         .iter()
         .any(|name| std::env::var_os(name).is_some())

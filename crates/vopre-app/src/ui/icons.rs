@@ -12,7 +12,7 @@ macro_rules! icons {
         pub enum Icon { $($name),* }
 
         impl Icon {
-            #[cfg(any(test, debug_assertions))]
+            #[cfg(any(test, feature = "demo"))]
             pub const ALL: &'static [Self] = &[$(Self::$name),*];
 
             pub(super) fn markup(self) -> &'static str {
@@ -48,7 +48,6 @@ icons! {
     MouseRight => "icons/mouse-right.svg",
     Music => "icons/music.svg",
     PauseFill => "icons/pause-fill.svg",
-    Pencil => "icons/pencil.svg",
     PlayFill => "icons/play-fill.svg",
     Plus => "icons/plus.svg",
     RefreshCw => "icons/refresh-cw.svg",
