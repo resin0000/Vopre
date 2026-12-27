@@ -37,13 +37,27 @@ sidecar/                  Python project (pyproject.toml + uv.lock), src/vopre_s
 docs/SIDECAR_PROTOCOL.md  the protocol
 ```
 
-## Where the data folder is
+## The config file
 
-The first run asks for a folder (default `~/.vopre`). The choice is saved in `vopre.toml` next to
-the executable (beside the bundle on macOS), or in `~/.vopre/vopre.toml` when that folder isn't
-writable; it is looked up in the same order. A data folder inside the executable's folder is saved
-as a relative path, so a portable copy on a USB drive keeps working. App settings (language,
-theme, last options) live in `<data>/settings.toml`.
+`vopre.toml` has the data folder (`data_dir`, asked for on the first run, default `~/.vopre`) and the
+settings (language, theme, last options, presets). The first of these is used, for reading and
+writing (`vopre-env::location`, `vopre-core::config`):
+
+1. With `--data-dir D`: `D/vopre.toml`. `D` is the data folder and the user's own file is left alone.
+2. `vopre.toml` next to the executable (beside the bundle on macOS), if it exists. Vopre never
+   creates it. A data folder below it is saved as a relative path. macOS may run a downloaded app
+   from another place until it is moved, and then the file beside it isn't seen.
+3. `%APPDATA%\Vopre\vopre.toml`, `~/Library/Application Support/Vopre/vopre.toml`, or
+   `$XDG_CONFIG_HOME/vopre/vopre.toml` (`~/.config`).
+
+Without the line `data_dir` the app asks for the folder again and keeps the settings. A value that
+can't be read counts as missing; the file is copied to `vopre.toml.bak` before it is written then.
+
+Up to 1.0.2 the folder was in `vopre.toml` next to the executable or in `~/.vopre`, and the settings
+in `<data>/settings.toml`. They are taken over once and stay as they are.
+
+Vopre runs once per user session: a second start shows the window of the first. Not with
+`--data-dir`, and debug builds have an app id of their own.
 
 ## Models
 
@@ -102,7 +116,7 @@ and only does what is missing. A second run takes about 50 ms.
 |---|---|
 | Transport | Decided: JSON-RPC over stdio, local only |
 | Sidecar source | Decided for now: embedded in the exe (downloadable updates later, maybe) |
-| Packaging | Decided: portable, no installer |
+| Packaging | Decided: no installer, just a program to download and run |
 | UI | nsh (`vopre-app`): data folder → setup → job screen |
 | Model downloads | In Rust (`vopre-env`), list from the sidecar's `models.catalog` |
 | FFmpeg on macOS/Linux | Pinned 9.1 builds; Linux needs glibc ≥ 2.35. Untested on those OSes |

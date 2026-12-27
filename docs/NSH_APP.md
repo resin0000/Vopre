@@ -12,7 +12,7 @@ All screens have the same form:
 - `view(self)` is called each time the screen is shown. Going to another page drops the view, so
   state belongs in `new`, not in `view`: also how far it is scrolled (`ui::scroll_from`).
 - Requests to the shell are events. Don't write settings: send the event. The shell saves
-  `settings.toml`, 400 ms after the last change.
+  `vopre.toml`, 400 ms after the last change.
 - When the shell replaces the screen it disposes the scope: signals, tasks and timers end, and
   `cleanup` runs. Cancel `CancelToken`s there. Events of a replaced screen are dropped.
 
@@ -113,7 +113,8 @@ Between screens:
   installs or deletes a model calls `models_changed()`; the others follow `models_revision()`.
 - **The update of the app** belongs to the shell (`shell/update.rs`), so it goes on when the engine is
   replaced. Settings only shows it and sends `CheckUpdates`, `InstallUpdate` and `RestartToUpdate`.
-  Once it is installed the app restarts by itself, but only if `Shell::can_restart`: not in first run
+  Once it is installed the app restarts by itself (with nsh's `restart`: the new process has to wait
+  until this one has ended, or it only shows it), but only if `Shell::can_restart`: not in first run
   or setup, nor while `JobHandle::is_at_work`, which counts deletions too. Else a toast says so, and
   the button in Settings restarts it. It is a `Watched`
   (`services/watched.rs`) that changes many times a second during an install: a `dynamic` that needs
@@ -305,5 +306,7 @@ Add `--demo-update` for a pretend update of the app: installing it takes about 5
 this program. It works without `--demo` too.
 
 These need the feature `demo`, which normal builds don't have; `--release` works with it too.
-Without `--data-dir` the app uses the real data folder. Setup with invented steps: set `VOPRE_PREVIEW_SETUP` (see `setup/preview.rs`). *Change folder…* leads
-to the first run from there; the folder isn't saved as the choice then.
+Without `--data-dir` the app uses the user's config and data folder, and a second start only shows the
+first. Setup with invented steps: set `VOPRE_PREVIEW_SETUP` (see `setup/preview.rs`). *Change folder…* leads
+to the first run from there. With `--data-dir`, a folder chosen there counts for that run only; in a
+preview without it the config isn't written.
