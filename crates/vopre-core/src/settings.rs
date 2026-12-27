@@ -5,7 +5,9 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use toml::{Table, Value};
 use vopre_protocol::{
     CustomSep, DereverbStrength, ExportFormat, GameSize, Language, LyricLanguage, MmoFormat,
     ModelCatalog, QuantizeGrid, QuantizeMode, SepMode, SepStep,
@@ -616,22 +618,48 @@ impl Settings {
         let Ok(text) = std::fs::read_to_string(&path) else {
             return Self::default();
         };
-        match toml::from_str::<Self>(&text) {
-            Ok(mut settings) => {
-                settings.gpu_limit_pct = settings
-                    .gpu_limit_pct
-                    .clamp(MIN_GPU_LIMIT_PCT, MAX_GPU_LIMIT_PCT);
-                settings.ui_scale_pct = settings
-                    .ui_scale_pct
-                    .clamp(MIN_UI_SCALE_PCT, MAX_UI_SCALE_PCT);
-                settings.job = settings.job.sanitized();
-                settings
-            }
+        match text.parse::<Table>() {
+            Ok(table) => Self::from_table(table).0,
             Err(err) => {
                 log::warn!("ignoring {}: {err}", path.display());
                 Self::default()
             }
         }
+    }
+
+    /// What can be read of `table`, and whether that is all of it. What can't be read counts as
+    /// missing: one bad value, say of a newer Vopre, doesn't cost the others.
+    pub fn from_table(mut table: Table) -> (Self, bool) {
+        let mut is_complete = true;
+        if let Some(Value::Table(job)) = table.get_mut("job") {
+            if let Some(Value::Table(manual)) = job.get_mut("manual") {
+                is_complete &= keep_readable::<ManualSep>(manual);
+            }
+            if let Some(Value::Array(presets)) = job.get_mut("presets") {
+                let count = presets.len();
+                presets.retain(|preset| is_readable::<SepPreset>("presets", preset.clone()));
+                is_complete &= presets.len() == count;
+            }
+            is_complete &= keep_readable::<JobOptions>(job);
+        }
+        is_complete &= keep_readable::<Self>(&mut table);
+        match table.try_into::<Self>() {
+            Ok(settings) => (settings.sanitized(), is_complete),
+            Err(err) => {
+                log::warn!("ignoring all settings: {err}");
+                (Self::default(), false)
+            }
+        }
+    }
+
+    /// Clamp values a hand-edited file could put out of range.
+    fn sanitized(mut self) -> Self {
+        self.gpu_limit_pct = self
+            .gpu_limit_pct
+            .clamp(MIN_GPU_LIMIT_PCT, MAX_GPU_LIMIT_PCT);
+        self.ui_scale_pct = self.ui_scale_pct.clamp(MIN_UI_SCALE_PCT, MAX_UI_SCALE_PCT);
+        self.job = self.job.sanitized();
+        self
     }
 
     /// Write atomically (temp file + rename) so a crash never leaves half a file.
@@ -647,6 +675,24 @@ impl Settings {
     pub fn language(&self) -> Option<Language> {
         self.language.as_deref().and_then(Language::from_locale)
     }
+}
+
+/// Remove the keys that a `T` can't have like that; whether there were none. Every key of `T` must
+/// be optional.
+fn keep_readable<T: DeserializeOwned>(table: &mut Table) -> bool {
+    let count = table.len();
+    table.retain(|key, value| {
+        let alone = Table::from_iter([(key.to_owned(), value.clone())]);
+        is_readable::<T>(key, Value::Table(alone))
+    });
+    table.len() == count
+}
+
+fn is_readable<T: DeserializeOwned>(key: &str, value: Value) -> bool {
+    value
+        .try_into::<T>()
+        .inspect_err(|err| log::warn!("ignoring the setting {key}: {err}"))
+        .is_ok()
 }
 
 #[cfg(test)]
