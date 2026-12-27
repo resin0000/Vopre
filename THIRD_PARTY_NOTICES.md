@@ -3,8 +3,8 @@
 Vopre 本身以 GPL-3.0 授權；下列元件與模型**各自依其作者的條款**，不因此改變。
 Vopre's own code is GPL-3.0. The components and models below **keep their own authors' terms**.
 
-本儲存庫與安裝檔不包含任何模型；模型在安裝或使用時從原發布位置下載。
-Neither the repository nor the installer contains any model; models are downloaded from their publishers.
+本儲存庫與程式檔不包含任何模型；模型在首次設定或使用時從原發布位置下載。
+Neither the repository nor the program contains any model; models are downloaded from their publishers.
 
 查詢日期 / Checked: 2026-12-17。「未聲明」表示查詢時沒有找到作者明示的授權，不代表可以自由使用。
 "Not stated" means no explicit licence from the author was found. It does not mean free to use.
@@ -35,6 +35,8 @@ Separation models come from the [Ultimate Vocal Remover](https://github.com/Anjo
 
 | Component | Licence |
 |---|---|
+| [nsh](https://github.com/longbridge/nsh) (user interface) | Apache-2.0 |
+| [Lucide](https://lucide.dev) icons (`crates/vopre-app/icons`) | ISC; some icons come from Feather, MIT. Full text in [`LICENSE-LUCIDE`](crates/vopre-app/icons/LICENSE-LUCIDE) |
 | [python-audio-separator](https://github.com/nomadkaraoke/python-audio-separator) | MIT |
 | [openvpi/TIFA](https://github.com/openvpi/TIFA) (vendored ONNX host pipeline, G2P converters & PyTorch-to-ONNX export helpers) | MIT |
 | [Vocal2Midi](https://github.com/Xiantaidu/Vocal2Midi) (adapted smart quantization, GAME batching, vocal synth exporters, DirectML DXGI helper, Japanese lyric G2P front end, and lyric mapping logic; Copyright 2026 Xiantaidu) | Apache-2.0 |
