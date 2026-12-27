@@ -21,7 +21,7 @@ impl Shell {
     pub(super) fn view(self) -> View {
         window::root()
             .child(dynamic(move || {
-                #[cfg(debug_assertions)]
+                #[cfg(feature = "demo")]
                 if crate::Launch::get().demo.gallery {
                     return self.plain(crate::demo::gallery());
                 }

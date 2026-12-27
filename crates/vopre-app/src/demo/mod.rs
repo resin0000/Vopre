@@ -1,4 +1,4 @@
-//! Debug builds only: show the screens without a multi-GB engine.
+//! Only with the feature `demo`: show the screens without a multi-GB engine.
 //!
 //! - `--demo` opens the job screen with a pretend engine: this program again, which answers the
 //!   sidecar protocol with made-up songs, models (a few "installed", the rest downloadable from

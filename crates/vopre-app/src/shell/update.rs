@@ -105,9 +105,9 @@ impl Shell {
 
 /// Blocking. The demo has an answer of its own.
 fn check_latest_release() -> Option<ReleaseUpdate> {
-    #[cfg(debug_assertions)]
+    #[cfg(feature = "demo")]
     return crate::Launch::get().demo.check_latest_release();
-    #[cfg(not(debug_assertions))]
+    #[cfg(not(feature = "demo"))]
     vopre_env::check_latest_release()
 }
 
@@ -116,8 +116,8 @@ fn download_and_apply(
     asset: &UpdateAsset,
     report: &mut dyn FnMut(Progress),
 ) -> Result<PathBuf, vopre_env::Error> {
-    #[cfg(debug_assertions)]
+    #[cfg(feature = "demo")]
     return crate::Launch::get().demo.install_update(asset, report);
-    #[cfg(not(debug_assertions))]
+    #[cfg(not(feature = "demo"))]
     vopre_core::update::download_and_apply(asset, report)
 }

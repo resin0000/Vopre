@@ -16,7 +16,7 @@
 //!
 //! Flags: `--data-dir <path>` uses a folder without saving it; `--dev` (or the
 //! `VOPRE_DEV_SIDECAR` variable, optionally set to a path) runs the sidecar from the checkout.
-//! Debug builds also have `--demo` and `--gallery`, see `demo`.
+//! The feature `demo` adds `--demo`, `--demo-update` and `--gallery`, see `demo`.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -25,7 +25,7 @@ rust_i18n::i18n!("locales", fallback = "en");
 mod activity;
 mod bar;
 mod create;
-#[cfg(debug_assertions)]
+#[cfg(feature = "demo")]
 mod demo;
 mod first_run;
 mod i18n;
@@ -67,7 +67,7 @@ pub struct Launch {
     /// saved one. `None` on the first run.
     pub data_root: Option<PathBuf>,
     pub source: SourceMode,
-    #[cfg(debug_assertions)]
+    #[cfg(feature = "demo")]
     pub demo: demo::Mode,
 }
 
@@ -81,19 +81,25 @@ impl Launch {
     fn from_args() -> Self {
         let mut data_dir = None;
         let mut dev = false;
-        #[cfg(debug_assertions)]
+        #[cfg(feature = "demo")]
         let mut demo = demo::Mode::default();
         let mut args = std::env::args_os().skip(1);
         while let Some(arg) = args.next() {
             match arg.to_str() {
                 Some("--data-dir") => data_dir = args.next().map(PathBuf::from),
                 Some("--dev") => dev = true,
-                #[cfg(debug_assertions)]
+                #[cfg(feature = "demo")]
                 Some(flag) if demo.take_flag(flag) => {}
+                // Not just ignored: the real app would start, with its downloads.
+                #[cfg(all(debug_assertions, not(feature = "demo")))]
+                Some(flag @ ("--demo" | "--demo-update" | "--gallery")) => {
+                    log::error!("{flag} needs a build with `--features demo`");
+                    std::process::exit(2);
+                }
                 _ => log::warn!("ignoring argument {arg:?}"),
             }
         }
-        #[cfg(debug_assertions)]
+        #[cfg(feature = "demo")]
         demo.check(data_dir.as_deref());
         // The variable works in any build (it may name the `sidecar/` folder); `--dev` only in
         // debug builds, where the checkout is known to exist.
@@ -115,7 +121,7 @@ impl Launch {
         Self {
             data_root: data_dir.or_else(vopre_env::location::load_saved_data_dir),
             source,
-            #[cfg(debug_assertions)]
+            #[cfg(feature = "demo")]
             demo,
         }
     }
@@ -141,7 +147,7 @@ fn native(registry: &mut Registry) {
 }
 
 fn main() -> impl std::process::Termination {
-    #[cfg(debug_assertions)]
+    #[cfg(feature = "demo")]
     demo::run_sidecar_if_asked();
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
     let launch = LAUNCH.get_or_init(Launch::from_args);

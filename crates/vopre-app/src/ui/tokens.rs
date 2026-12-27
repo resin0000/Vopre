@@ -90,7 +90,7 @@ pub fn card_fill() -> AdaptiveColor {
 
 /// The accent color of the system's settings, else Windows' blue. `theme().primary` is this too.
 pub fn accent() -> AdaptiveColor {
-    #[cfg(debug_assertions)]
+    #[cfg(feature = "demo")]
     if let Some(color) = preview_accent() {
         return color;
     }
@@ -98,7 +98,7 @@ pub fn accent() -> AdaptiveColor {
 }
 
 /// `VOPRE_PREVIEW_ACCENT=FFD800`: look at another accent without changing the system's.
-#[cfg(debug_assertions)]
+#[cfg(feature = "demo")]
 fn preview_accent() -> Option<AdaptiveColor> {
     static CHOSEN: std::sync::LazyLock<Option<u32>> = std::sync::LazyLock::new(|| {
         let hex = std::env::var("VOPRE_PREVIEW_ACCENT").ok()?;

@@ -157,7 +157,7 @@ impl Shell {
             }
         });
         shell.check_updates_at_start();
-        #[cfg(debug_assertions)]
+        #[cfg(feature = "demo")]
         if shell.start_demo(launch) {
             return shell;
         }
@@ -171,7 +171,7 @@ impl Shell {
 
     /// `--demo`: the pages with a pretend engine, no setup and no network. `--gallery`: no
     /// screen at all.
-    #[cfg(debug_assertions)]
+    #[cfg(feature = "demo")]
     fn start_demo(self, launch: &'static Launch) -> bool {
         let (true, Some(root)) = (launch.demo.engine, launch.data_root.clone()) else {
             return launch.demo.gallery;

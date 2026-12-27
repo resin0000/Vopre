@@ -78,7 +78,7 @@ impl Material {
 #[cfg(target_os = "windows")]
 fn windows_build() -> u32 {
     // `VOPRE_PREVIEW_BUILD=19045`: look at the window as that build shows it.
-    #[cfg(debug_assertions)]
+    #[cfg(feature = "demo")]
     if let Some(build) = std::env::var("VOPRE_PREVIEW_BUILD")
         .ok()
         .and_then(|build| build.parse().ok())

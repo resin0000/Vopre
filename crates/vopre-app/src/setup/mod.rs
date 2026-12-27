@@ -3,7 +3,7 @@
 //! otherwise). Every step is skipped when done, so on a normal start this screen shows only
 //! "Starting the engine…" for a few seconds.
 
-#[cfg(debug_assertions)]
+#[cfg(feature = "demo")]
 mod preview;
 mod steps;
 mod tiers;
