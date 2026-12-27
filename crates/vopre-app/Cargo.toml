@@ -10,6 +10,18 @@ description = "Vopre desktop app (nsh)"
 name = "vopre"
 path = "src/main.rs"
 
+# For cargo-bundle, see `packaging/macos`. It has to run in this folder: from another one it leaves
+# out what it doesn't find, without an error.
+[package.metadata.bundle]
+name = "Vopre"
+identifier = "io.github.resin0000.vopre"
+icon = ["../../assets/icon.svg"]
+category = "Music"
+
+[package.metadata.bundle.osx]
+minimum_system_version = "14.0"
+info_plist_exts = ["../../packaging/macos/extra.plist"]
+
 [features]
 # The pretend engine, the gallery and the `VOPRE_PREVIEW_*` variables, see `src/demo`.
 demo = []
