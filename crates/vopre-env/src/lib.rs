@@ -369,7 +369,7 @@ pub fn prepare_source(data: &DataDir, mode: &SourceMode) -> Result<SidecarSource
                 let _ = fs::remove_dir_all(&scratch);
                 for (rel, bytes) in embedded::FILES {
                     let path = scratch.join(rel);
-                    fs::create_dir_all(path.parent().unwrap())?;
+                    fs::create_dir_all(path.parent().expect("a file in a folder"))?;
                     fs::write(path, bytes)?;
                 }
                 fs::write(scratch.join(".complete"), b"")?;
@@ -577,7 +577,7 @@ fn run_streaming(
         .stderr(Stdio::piped())
         .spawn()?;
     // Read stderr on a thread so this one can watch the cancel flag between lines.
-    let stderr = child.stderr.take().unwrap();
+    let stderr = child.stderr.take().expect("piped above");
     let (tx, rx) = mpsc::channel::<io::Result<String>>();
     let reader = std::thread::spawn(move || {
         for line in BufReader::new(stderr).lines() {

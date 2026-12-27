@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
@@ -616,7 +616,8 @@ fn check_urls_of(catalog: &ModelCatalog, cancel: &vopre_env::CancelToken) -> Res
     })?;
     let (mut dead, mut degraded) = (0usize, 0usize);
     for ((id, path), checks) in &results {
-        let file = catalog.models[id].files.iter().find(|f| &f.path == path);
+        let files = catalog.models.get(id).map_or(&[][..], |model| &model.files);
+        let file = files.iter().find(|f| &f.path == path);
         let primary_ok = file.is_some_and(|f| checks.iter().any(|(u, ok)| *ok && *u == f.url));
         let any_ok = checks.iter().any(|(_, ok)| *ok);
         if any_ok && primary_ok {
@@ -891,6 +892,11 @@ struct Interrupt {
     target: Arc<Mutex<Target>>,
 }
 
+/// A thread that panicked while it held the lock leaves nothing half done here.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 impl Interrupt {
     fn install() -> Result<Self> {
         let cancel = CancelToken::new();
@@ -898,7 +904,7 @@ impl Interrupt {
         let presses = AtomicU32::new(0);
         let (token, tgt) = (cancel.clone(), target.clone());
         ctrlc::set_handler(move || {
-            let (sidecar, request) = tgt.lock().unwrap().clone();
+            let (sidecar, request) = lock(&tgt).clone();
             if presses.fetch_add(1, Ordering::SeqCst) == 0 {
                 token.cancel();
                 match (&sidecar, request) {
@@ -922,12 +928,12 @@ impl Interrupt {
     }
 
     fn set_sidecar(&self, sidecar: Arc<Sidecar>) {
-        self.target.lock().unwrap().0 = Some(sidecar);
+        lock(&self.target).0 = Some(sidecar);
     }
 
     /// Let Ctrl+C cancel this request.
     fn track(&self, id: RequestId) {
-        self.target.lock().unwrap().1 = Some(id);
+        lock(&self.target).1 = Some(id);
     }
 }
 

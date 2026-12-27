@@ -48,7 +48,9 @@ impl Envelope {
         Ok(Some(Self {
             blocks,
             lead_in: track.lead_in,
-            end: track.lead_in + Duration::from_secs_f64(total as f64 / per_sec as f64),
+            end: track
+                .lead_in
+                .saturating_add(Duration::from_secs_f64(total as f64 / per_sec as f64)),
         }))
     }
 
