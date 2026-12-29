@@ -34,6 +34,7 @@ import threading
 from . import backing_dettato
 from .config import BACKING_ENGINE, BEAT_THIS_CHECKPOINT, DEREVERB_TIERS, MODEL_DIR, SEP_MODES
 from .game_engine import GAME_MODEL_VARIANTS, game_zip_name, is_game_model_installed
+from .local_models import LEAP_XE_VOCAL_MODEL, LOCAL_SEPARATORS
 
 STEP_VOCALS = "vocals"  # step 1: song → vocals + instrumental
 STEP_KARAOKE = "karaoke"  # step 2: vocals → lead + backing
@@ -45,6 +46,8 @@ _SIZE_MB = {
     "UVR-MDX-NET-Voc_FT.onnx": 67,
     "UVR_MDXNET_KARA_2.onnx": 53,
     "model_bs_roformer_ep_317_sdr_12.9755.ckpt": 610,
+    LEAP_XE_VOCAL_MODEL: 256,
+    "mel_band_roformer_karaoke_gabox.ckpt": 871,
     "bs_roformer_karaoke_anvuew.ckpt": 204,
     "UVR-DeEcho-DeReverb.pth": 213,
     "UVR-De-Reverb-aufr33-jarredou.pth": 59,
@@ -325,6 +328,10 @@ def _separator_info(arch: str, friendly_name: str, info: dict) -> dict:
 
 def _build_catalog(allow_network: bool) -> dict:
     separators, sep_files, list_files = _separator_files(allow_network)
+    for model_id, local in LOCAL_SEPARATORS.items():
+        info = {"filename": model_id, "stems": local.stems}
+        separators[model_id] = _separator_info("MDXC", local.name, info)
+        sep_files[model_id] = [_file(f.url, f.name, f.size, f.sha256) for f in local.files]
     missing_presets = set(separator_models()) - set(sep_files)
     if missing_presets:
         raise ValueError(f"the installed audio-separator doesn't list {sorted(missing_presets)}")

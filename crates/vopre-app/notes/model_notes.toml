@@ -35,13 +35,20 @@ zh-CN = "Big Beta 系列的较新版本：表现与 Beta 4 相近，速度很慢
 ja = "Big Beta の新しい版。Beta 4 に近く、非常に遅い"
 ko = "Big Beta 후속 버전: Beta 4와 유사한 성능, 속도 매우 느림"
 
-["model_bs_roformer_ep_317_sdr_12.9755.ckpt"]
+["bs_leap_xe_voc.ckpt"]
 recommended = true
-en = "The quality tier's model: clean vocals and instrumental, medium speed"
-zh-TW = "品質檔使用：人聲與伴奏皆分離乾淨，速度中等"
-zh-CN = "品质档使用：人声与伴奏分离都很干净，速度中等"
-ja = "品質モードで使用。ボーカルも伴奏もきれいに分かれる。速度は中程度"
-ko = "품질 등급 모델: 보컬과 반주 모두 깔끔하게 분리, 속도 보통"
+en = "The quality tier's model, by pcunwa (unwa): clean vocals, smaller and faster than Viperx-1297"
+zh-TW = "品質檔使用（pcunwa / unwa 製作）：人聲分離乾淨，比 Viperx-1297 小又快"
+zh-CN = "品质档使用（pcunwa / unwa 制作）：人声分离干净，比 Viperx-1297 更小更快"
+ja = "品質モードで使用（pcunwa / unwa 作）。ボーカルがきれいに分かれ、Viperx-1297 より小さく速い"
+ko = "품질 등급 모델(pcunwa / unwa 제작): 보컬을 깔끔하게 분리, Viperx-1297보다 작고 빠름"
+
+["model_bs_roformer_ep_317_sdr_12.9755.ckpt"]
+en = "Viperx-1297: clean vocals and instrumental, medium speed"
+zh-TW = "Viperx-1297：人聲與伴奏皆分離乾淨，速度中等"
+zh-CN = "Viperx-1297：人声与伴奏分离都很干净，速度中等"
+ja = "Viperx-1297。ボーカルも伴奏もきれいに分かれる。速度は中程度"
+ko = "Viperx-1297: 보컬과 반주 모두 깔끔하게 분리, 속도 보통"
 
 ["model_bs_roformer_ep_368_sdr_12.9628.ckpt"]
 en = "Sister model of Viperx-1297 from the same training; nearly the same results"
@@ -134,11 +141,11 @@ ko = "Inst HQ 후속 버전: 반주 중심이며 HQ 3과 유사한 성능"
 
 ["bs_roformer_karaoke_anvuew.ckpt"]
 recommended = true
-en = "The balanced and quality tiers' model: the cleanest split of lead and harmony; takes over twice as long"
-zh-TW = "平衡檔與品質檔使用：主唱與和聲分離最乾淨，處理時間約為兩倍以上"
-zh-CN = "平衡档与品质档使用：主唱与和声分离最干净，耗时约为两倍以上"
-ja = "バランス・品質モードで使用。メインとハモリが最もきれいに分かれる。時間は 2 倍強"
-ko = "균형·품질 등급 모델: 리드와 화음을 가장 깔끔하게 분리, 처리 시간 2배 이상 소요"
+en = "The balanced tier's model: a clean split of lead and harmony, small download"
+zh-TW = "平衡檔使用：主唱與和聲分離乾淨，檔案小"
+zh-CN = "平衡档使用：主唱与和声分离干净，文件小"
+ja = "バランスモードで使用。メインとハモリがきれいに分かれる。サイズは小さい"
+ko = "균형 등급 모델: 리드와 화음을 깔끔하게 분리, 작은 용량"
 
 ["UVR_MDXNET_KARA_2.onnx"]
 recommended = true
@@ -164,11 +171,12 @@ ja = "よく使われる RoFormer のカラオケモデル。きれいに分か�
 ko = "널리 쓰이는 RoFormer 카라오케 모델: 깔끔한 분리, MDX-Net보다 느림"
 
 ["mel_band_roformer_karaoke_gabox.ckpt"]
-en = "RoFormer karaoke model by Gabox: the highest score here among karaoke models"
-zh-TW = "Gabox 的 RoFormer 和聲分離模型：於和聲分離模型中分數最高"
-zh-CN = "Gabox 的 RoFormer 和声分离模型：在和声分离模型中评分最高"
-ja = "Gabox の RoFormer カラオケモデル。カラオケモデルの中でスコアが最も高い"
-ko = "Gabox RoFormer 카라오케 모델: 카라오케 모델 중 최고 점수"
+recommended = true
+en = "The quality tier's model, by Gabox: less of the lead spills into the harmony; large download"
+zh-TW = "品質檔使用（Gabox 製作）：主唱較不會漏進和聲，檔案較大"
+zh-CN = "品质档使用（Gabox 制作）：主唱较不会漏进和声，文件较大"
+ja = "品質モードで使用（Gabox 作）。メインがハモリに混ざりにくい。サイズは大きい"
+ko = "품질 등급 모델(Gabox 제작): 리드가 화음에 덜 새어 들어감, 용량 큼"
 
 ["mel_band_roformer_karaoke_gabox_v2.ckpt"]
 en = "Second version of Gabox's karaoke model (no published score yet)"

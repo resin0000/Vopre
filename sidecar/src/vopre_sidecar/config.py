@@ -11,6 +11,7 @@ import time
 from contextlib import contextmanager
 
 from . import runtime_env  # noqa: F401  # 必須最先載入：設定 CPU 執行緒上限
+from .local_models import LEAP_XE_VOCAL_MODEL
 from .runtime_env import CPU_THREADS
 
 SITE_PACKAGES = sysconfig.get_paths()["purelib"]
@@ -76,7 +77,10 @@ os.makedirs(MODEL_DIR, exist_ok=True)
 # 分離模型
 # ---------------------------------------------------------------------------
 # 品質版（RoFormer）：第一階段全人聲／伴奏 + 第二階段主唱／和聲
-ROFORMER_VOCAL_MODEL = "model_bs_roformer_ep_317_sdr_12.9755.ckpt"
+# 2026-12-29 由 BS-RoFormer 1297 + anvuew 改成 Leap Xe + Gabox：Leap Xe 較小較快；Gabox 實聽時
+# 主唱比較不會漏進和聲。
+QUALITY_VOCAL_MODEL = LEAP_XE_VOCAL_MODEL
+QUALITY_KARAOKE_MODEL = "mel_band_roformer_karaoke_gabox.ckpt"
 
 # 第二階段：主唱 / 和聲（輸出 (Vocals) = 主唱、(Instrumental) = 和聲）。
 # 2026-12-17 實聽比較後由 aufr33 改為 anvuew。三個 Karaoke 模型平均融合（aufr33、gabox_v2、becruily）
@@ -119,9 +123,9 @@ SEP_MODES = {
         "stage2": KARAOKE_MODEL_NAME,
     },
     "quality": {
-        "quality_name": "BS-RoFormer + BS-RoFormer Karaoke (anvuew)",
-        "stage1": ROFORMER_VOCAL_MODEL,
-        "stage2": KARAOKE_MODEL_NAME,
+        "quality_name": "BS-RoFormer Leap Xe + MelBand RoFormer Karaoke (Gabox)",
+        "stage1": QUALITY_VOCAL_MODEL,
+        "stage2": QUALITY_KARAOKE_MODEL,
     },
 }
 DEFAULT_SEP_MODE = "fast"

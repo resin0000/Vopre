@@ -111,6 +111,8 @@ PRESET_STEPS = {
     "model_bs_roformer_ep_317_sdr_12.9755.ckpt": ["vocals"],
     "UVR_MDXNET_KARA_2.onnx": ["karaoke"],
     "bs_roformer_karaoke_anvuew.ckpt": ["karaoke"],
+    "bs_leap_xe_voc.ckpt": ["vocals"],
+    "mel_band_roformer_karaoke_gabox.ckpt": ["karaoke"],
     **{model_id: ["dereverb"] for model_id in models.dereverb_models()},
 }
 
@@ -363,6 +365,20 @@ def test_separator_never_downloads(models_dir, monkeypatch):
     with pytest.raises(audio_sep.ModelFileMissing):
         sep.load_model(model_filename="Kim_Vocal_2.onnx")
     assert sorted(os.listdir(models_dir)) == ["download_checks.json"]
+
+
+def test_local_separator_loads_only_installed_files(models_dir, tmp_path):
+    """A model audio-separator doesn't list: its files come from our own registry, and are never fetched."""
+    from vopre_sidecar import audio_sep
+
+    model = config.QUALITY_VOCAL_MODEL
+    sep = audio_sep._separator(output_dir=str(tmp_path))
+    with pytest.raises(audio_sep.ModelFileMissing):
+        sep.load_model(model_filename=model)
+    _install(models.catalog(), [model], models_dir)
+    filename, arch, _, path, yaml_name = sep.download_model_files(model)
+    assert (filename, arch, yaml_name) == (model, "MDXC", "leap_xe_config_voc.yaml")
+    assert path == str(models_dir / model)
 
 
 def test_dereverb_keeps_the_dry_output(tmp_path):

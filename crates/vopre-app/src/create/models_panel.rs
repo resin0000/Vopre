@@ -2,10 +2,10 @@
 //! card comes after all that changes it, so that it doesn't move what is being pressed.
 
 use nsh_core::prelude::*;
-use vopre_core::job::StartPage;
+use vopre_core::job::{ModelRole, StartPage};
 
 use super::{Create, texts};
-use crate::shared::{ModelRow, model_list, role_label};
+use crate::shared::{ModelRow, ModelState, model_list, role_label};
 use crate::t;
 use crate::ui::{Tone, card_title, rem, row, secondary, tag, titled_group};
 
@@ -19,10 +19,13 @@ impl Create {
                 .read(|model| model.page_models(page, &engine.catalog, &form));
             models
                 .into_iter()
-                .map(|(id, role)| ModelRow {
-                    name: engine.catalog.display_name(&id).to_string().into(),
-                    role: Some(role_label(role).into()),
-                    state: self.job.models_state([&id]),
+                .filter_map(|(id, role)| {
+                    let state = self.job.models_state([&id]);
+                    listed(role, state).then(|| ModelRow {
+                        name: engine.catalog.display_name(&id).to_string().into(),
+                        role: Some(role_label(role).into()),
+                        state,
+                    })
                 })
                 .collect()
         })
@@ -44,5 +47,23 @@ impl Create {
                 .py(rem(0.75))
                 .child(model_list(move || models.get()))],
         )
+    }
+}
+
+/// audio-separator's model lists are its own catalog, not a model: they show only while they
+/// still have to be downloaded, so that the download total stays right.
+fn listed(role: ModelRole, state: ModelState) -> bool {
+    role != ModelRole::SepLists || state != ModelState::Installed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn model_lists_show_only_while_missing() {
+        let download = ModelState::Download { bytes: 1 };
+        assert!(!listed(ModelRole::SepLists, ModelState::Installed));
+        assert!(listed(ModelRole::SepLists, download));
     }
 }

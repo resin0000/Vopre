@@ -15,6 +15,8 @@ Neither the repository nor the program contains any model; models are downloaded
 |---|---|---|---|
 | `model_bs_roformer_ep_317_sdr_12.9755.ckpt` (BS-RoFormer) | Vocals / instrumental | viperx | Not stated |
 | `bs_roformer_karaoke_anvuew.ckpt` | Lead / harmony | anvuew | GPL-3.0 |
+| `bs_leap_xe_voc.ckpt` (BS-RoFormer Leap Xe) | Vocals / instrumental (quality) | [pcunwa (unwa)](https://huggingface.co/pcunwa/BS-Roformer-Leap) | No licence file; the author [permits commercial and non-commercial use with credit](https://huggingface.co/pcunwa/BS-Roformer-Leap/discussions/4) |
+| `mel_band_roformer_karaoke_gabox.ckpt` | Lead / harmony (quality) | [Gabox](https://huggingface.co/GaboxR67) | Not stated; credit "by Gabox" |
 | `Kim_Vocal_2.onnx` | Vocals / instrumental (fast) | Kimberley Jensen, via UVR | Not stated |
 | `UVR_MDXNET_KARA_2.onnx` | Lead / harmony (fast) | UVR community | Not stated |
 | `UVR-DeEcho-DeReverb.pth` | De-reverb (fast) | FoxJoy, via UVR | Not stated |

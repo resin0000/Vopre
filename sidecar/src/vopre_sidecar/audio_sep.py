@@ -29,6 +29,7 @@ from .config import (
     get_sep_mode_info,
 )
 from .device_utils import resolve_onnx_providers
+from .local_models import use_local_models
 from .models import DRY_STEMS
 from .progress import StepProgress, report_stage, separator_progress
 from .song_cache import is_plain_name, save_cached_audio
@@ -168,6 +169,7 @@ def _separator(**kwargs):
         raise ModelFileMissing(f"model file not installed: {output_path} (from {url})")
 
     sep.download_file_if_not_exists = offline
+    use_local_models(sep)
     return sep
 
 
@@ -323,7 +325,7 @@ def separate_three_stems(source_wav, temp_dir, paths, use_gpu=True, device_label
     sep_info 是 config.resolve_sep_mode() 的結果（預設輕量版）：
     - 輕量（fast）：Kim_Vocal_2.onnx → UVR_MDXNET_KARA_2.onnx
     - 平衡（balanced）：UVR-MDX-NET-Voc_FT.onnx → BS-RoFormer Karaoke (anvuew)
-    - 最高精度（quality）：BS-RoFormer → BS-RoFormer Karaoke (anvuew)
+    - 最高精度（quality）：BS-RoFormer Leap Xe → MelBand RoFormer Karaoke (Gabox)
     - 自訂（custom）：使用者選的第一步（人聲）與第二步（Karaoke）模型
     """
     mode_info = sep_info or get_sep_mode_info(DEFAULT_SEP_MODE)

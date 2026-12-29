@@ -83,7 +83,7 @@ def test_initialize_catalog_and_models_missing(sidecar, tmp_path):
         assert error["code"] == -32003, error
         missing = error["data"]["missing"]
         assert f"game:{size}" in missing and "beat_this" in missing and "audio-separator:lists" in missing
-        has_sep = "Kim_Vocal_2.onnx" in missing or "model_bs_roformer_ep_317_sdr_12.9755.ckpt" in missing
+        has_sep = "Kim_Vocal_2.onnx" in missing or "bs_leap_xe_voc.ckpt" in missing
         assert has_sep == ("file" in source)
         assert "UVR-DeEcho-DeReverb.pth" in missing  # no "dereverb" key: the default model
 
