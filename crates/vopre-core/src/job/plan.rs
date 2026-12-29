@@ -125,6 +125,7 @@ impl JobModel {
             reuse_stem_cache: true,
             // Only a YouTube source has a video.
             keep_video: o.keep_video && matches!(source, Source::Url(_)),
+            simplify_title: o.simplify_title,
             sep_mode,
             custom_sep,
             // Start is blocked while de-reverb is on with no model.

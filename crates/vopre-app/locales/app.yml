@@ -2198,6 +2198,19 @@ create:
       zh-CN: "这个文件已不存在，请重新选择或取消选择。"
       ja: "このファイルは見つかりません。選び直すか、選択を解除してください。"
       ko: "이 파일이 더 이상 없습니다. 다시 선택하거나 선택을 해제하세요."
+  title:
+    title:
+      en: "Short song names"
+      zh-TW: "歌名只留曲名"
+      zh-CN: "歌名只保留曲名"
+      ja: "曲名だけを使う"
+      ko: "곡 제목만 사용"
+    caption:
+      en: "Drops tags such as \"Official MV\" from a YouTube title. Songs you already made keep their name."
+      zh-TW: "拿掉 YouTube 標題裡的「Official MV」等字樣。做過的歌名稱不變。"
+      zh-CN: "去掉 YouTube 标题里的“Official MV”等字样。做过的歌名称不变。"
+      ja: "YouTube のタイトルから「Official MV」などを取り除きます。処理済みの曲の名前は変わりません。"
+      ko: "YouTube 제목에서 'Official MV' 같은 문구를 뺍니다. 이미 만든 곡의 이름은 그대로입니다."
   video:
     title:
       en: "Keep the video"

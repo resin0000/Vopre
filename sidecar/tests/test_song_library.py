@@ -85,7 +85,7 @@ def app(tmp_path, monkeypatch):
         server._run(spec, rpc.Request(1, method, params, cancel, conn))
         return sent[-1]
 
-    def probe(_url, file):
+    def probe(_url, file, **_):
         return audio_sep.sanitize_filename(Path(file).stem), "file:" + Path(file).read_text(encoding="utf-8")
 
     def separate(_source_wav, _temp_dir, paths, progress=None, **_kwargs):

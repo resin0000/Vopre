@@ -459,7 +459,8 @@ def _effective_throttle(use_gpu, gpu_limit_pct):
 
 
 def _prepare_stems(url, source_file, sep_mode, custom_sep, inst_file, reuse_stem_cache, output_dir,
-                   use_gpu, device_label, temp_dir, progress, cancel_event, inst_url=None, on_song=None, check=None):
+                   use_gpu, device_label, temp_dir, progress, cancel_event, inst_url=None, on_song=None, check=None,
+                   simplify_title=True):
     """
     找出（或建立）這首歌的快取，需要時才重新分離三軌。回傳 (SongPaths, 是否沿用了快取的分軌)。
     快取在資料夾裡，所以換輸出資料夾、或改做 MMO，同一來源都會沿用同一份分軌。
@@ -472,7 +473,7 @@ def _prepare_stems(url, source_file, sep_mode, custom_sep, inst_file, reuse_stem
     else:
         inst_source_id = probe_source(None, inst_file)[1] if inst_file else None
     report_stage(progress, "probe_source")
-    title, source_id = probe_source(url, source_file)
+    title, source_id = probe_source(url, source_file, simplify=simplify_title)
     _checkpoint(cancel_event, "probe_source")
     paths = resolve_song_paths(title, source_id, base_dir=output_dir)  # 同名不同來源會自動加流水編號
     if check is not None:
@@ -509,12 +510,13 @@ def _prepare_stems(url, source_file, sep_mode, custom_sep, inst_file, reuse_stem
 def run_full_pipeline(url, source_file, sep_mode, reuse_stem_cache, settings, temp_dir, progress, cancel_event,
                       custom_sep=None, dereverb=DEFAULT_DEREVERB, inst_file=None, inst_url=None, output_dir=None,
                       run_main_midi=True, run_backing_midi=True, use_gpu_pref=True, gpu_limit_pct=100, keep_video=False,
-                      on_song=None):
+                      on_song=None, simplify_title=True):
     """
     sep_mode: "fast" / "quality", or "custom" with custom_sep = {"vocals": model id, "karaoke": model id}.
     dereverb: the de-reverb model id, or None to make MIDI from the stems as separated.
     inst_file / inst_url: optional official instrumental (a local file or a YouTube link) to align and use.
     keep_video: for a YouTube source, also keep its video, muted and aligned with the stems.
+    simplify_title: name a new YouTube song by its song title rather than the whole video title.
     """
     use_gpu, device_label = _effective_gpu_choice(use_gpu_pref)
     with compute_device_context(use_gpu), gpu_throttle(_effective_throttle(use_gpu, gpu_limit_pct)):
@@ -522,6 +524,7 @@ def run_full_pipeline(url, source_file, sep_mode, reuse_stem_cache, settings, te
             url, source_file, sep_mode, custom_sep, inst_file, reuse_stem_cache, output_dir,
             use_gpu, device_label, temp_dir, progress, cancel_event, inst_url=inst_url, on_song=on_song,
             check=lambda paths: _check_tempo(paths, settings, run_main_midi, run_backing_midi),
+            simplify_title=simplify_title,
         )
         return _produce_outputs(
             paths, settings, use_gpu, temp_dir, progress, reused_stems=stems_ready, cancel_event=cancel_event,
@@ -562,7 +565,7 @@ def run_midi_only_pipeline(song_name, settings, temp_dir, progress, cancel_event
 def run_mmo_pipeline(url, source_file, song_name, sep_mode, temp_dir, progress, cancel_event,
                      custom_sep=None, inst_file=None, inst_url=None, output_dir=None, backing_gain_db=0.0,
                      mmo_format="wav", use_gpu_pref=True, gpu_limit_pct=100, reuse_stem_cache=True, keep_video=False,
-                     song_dir=None, on_song=None):
+                     song_dir=None, on_song=None, simplify_title=True):
     """
     Music Minus One：只混出 Inst + Backing 單一音檔，輸出資料夾不放 Main_Vocal 與 MIDI。
     分軌和「分離＋MIDI」共用資料夾裡的同一份快取：做過的歌不必再分離一次。
@@ -578,6 +581,7 @@ def run_mmo_pipeline(url, source_file, song_name, sep_mode, temp_dir, progress, 
             paths, reused = _prepare_stems(
                 url, source_file, sep_mode, custom_sep, inst_file, reuse_stem_cache, output_dir,
                 use_gpu, device_label, temp_dir, progress, cancel_event, inst_url=inst_url, on_song=on_song,
+                simplify_title=simplify_title,
             )
         title = paths.song_name
         out_dir = paths.song_dir

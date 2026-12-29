@@ -12,7 +12,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(song_cache, "BASE_OUTPUT_DIR", str(tmp_path / "songs"))
     monkeypatch.setattr(song_cache, "SONG_CACHE_DIR", str(tmp_path / "cache"))
 
-    def probe(url, uploaded):
+    def probe(url, uploaded, **_):
         if url == "https://youtu.be/inst":
             return "Inst", "youtube:inst"
         return "Song", "youtube:song"

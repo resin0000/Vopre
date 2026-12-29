@@ -89,7 +89,7 @@ def song(tmp_path, monkeypatch):
             state.cancel.set()
         return None, False
 
-    monkeypatch.setattr(pipeline, "probe_source", lambda _url, _file: ("Song", "src-1"))
+    monkeypatch.setattr(pipeline, "probe_source", lambda _url, _file, **_: ("Song", "src-1"))
     monkeypatch.setattr(pipeline, "prepare_source_wav", lambda *_args: str(tmp_path / "source.wav"))
     monkeypatch.setattr(pipeline, "separate_three_stems", separate)
     monkeypatch.setattr(pipeline, "detect_tempo_grid", lambda *_args, **_kwargs: TempoGrid(69.8, state.first_beat))

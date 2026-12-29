@@ -69,6 +69,7 @@ finished job follows a later language switch. UI text belongs to the app.
  "dereverb": "UVR-DeEcho-DeReverb.pth",
  "reuse_stem_cache": true,
  "keep_video": false,
+ "simplify_title": true,
  "run_main_midi": true,
  "run_backing_midi": true,
  "use_gpu": true,
@@ -93,6 +94,10 @@ usage and duty-cycle throttling. `output_dir` optionally overrides the base outp
 run. `lyric` optionally enables `08_Lyrics.txt` export (and lyric alignment to notes when
 `run_main_midi` is `true`, using `language` `zh` | `ja`, `include_romanization` and optional
 `reference_lyrics`).
+
+`simplify_title` (default `true`) names a new `url` song by its song title (yt-dlp's `track`, or the
+video title without promotional text) instead of the whole video title. A source processed before
+keeps the name it already has, whatever this says.
 
 `keep_video` (default `false`), for a `url` source, also writes the video without sound as
 `00_Video.mp4` (`<song>_MMO.mp4` in `mmo` mode): up to 1080p H.264, with black frames at the start

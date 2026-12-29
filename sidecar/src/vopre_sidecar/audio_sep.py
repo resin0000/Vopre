@@ -33,6 +33,7 @@ from .local_models import use_local_models
 from .models import DRY_STEMS
 from .progress import StepProgress, report_stage, separator_progress
 from .song_cache import is_plain_name, save_cached_audio
+from .song_title import pick_name
 from .user_errors import UserError
 
 if HAS_TORCH:
@@ -96,7 +97,7 @@ def _youtube_options(work_dir=None):
     return opts
 
 
-def probe_source(url, uploaded_audio):
+def probe_source(url, uploaded_audio, simplify=False):
     """
     不下載、不轉檔，只取得 (歌名, 來源識別碼)。
     來源識別碼：上傳檔 = "file:<內容雜湊>"，YouTube = "youtube:<影片 ID>"。
@@ -111,8 +112,9 @@ def probe_source(url, uploaded_audio):
             info = ydl.extract_info(url.strip(), download=False)
         if info.get("_type") == "playlist":
             raise UserError("error.playlist_link")
-        title = sanitize_filename(info.get("title", "Unknown_Song"))
-        return title, f"youtube:{info.get('id') or url.strip()}"
+        raw_name = sanitize_filename(info.get("title", "Unknown_Song"))
+        source_id = f"youtube:{info.get('id') or url.strip()}"
+        return pick_name(info, raw_name, source_id, simplify, sanitize_filename), source_id
 
     raise UserError("error.no_source")
 
