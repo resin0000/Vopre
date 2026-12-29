@@ -89,6 +89,27 @@ def preprocess_vocal_for_midi(wav_path, clean_wav_path, hpf_hz=70.0):
     return True
 
 
+# 和聲軌比主唱小超過這個值，就只剩分離模型漏出的主唱殘響（實測沒和聲的歌差 43 dB，有和聲的差 3~5 dB）
+BACKING_RESIDUE_GAP_DB = 30.0
+
+
+def _loud_level_db(wav_path):
+    """整軌大聲處的音量：每 0.1 秒取 RMS，再取第 98 百分位（dBFS）。"""
+    y, sr = sf.read(wav_path, dtype="float32", always_2d=True)
+    y = y.mean(axis=1)
+    win = max(sr // 10, 1)
+    frames = y[: len(y) // win * win].reshape(-1, win)
+    if not len(frames):
+        return -240.0
+    rms = float(np.percentile(np.sqrt((frames**2).mean(axis=1)), 98))
+    return 20.0 * float(np.log10(max(rms, 1e-12)))
+
+
+def backing_is_residue(backing_wav_path, main_wav_path):
+    """前處理會把音量拉到固定大小，殘響因此被當成和聲、轉出一堆主唱的音；要在那之前擋掉。"""
+    return _loud_level_db(main_wav_path) - _loud_level_db(backing_wav_path) > BACKING_RESIDUE_GAP_DB
+
+
 def get_active_backing_intervals(backing_wav_path, pad_sec=0.08):
     """以 RMS 能量找出真正有和聲的時間區段 [(起, 訖), ...]，過濾靜音底噪。"""
     y, sr = librosa.load(backing_wav_path, sr=22050, mono=True)
@@ -389,6 +410,10 @@ def transcribe_backing_vocal(
         cleaned_wav = os.path.join(work_dir, "backing_clean.wav")
         if not auto_voices and int(backing_voices) == 0:
             _write_midi([pretty_midi.Instrument(program=0, name="Backing_Muted")], out_mid_path, midi_tempo)
+            return 0
+        if main_audio_path and os.path.exists(main_audio_path) and backing_is_residue(audio_path, main_audio_path):
+            logger.info("backing stem holds only residue of the lead; no harmony MIDI")
+            _write_midi([], out_mid_path, midi_tempo)
             return 0
         if not preprocess_vocal_for_midi(audio_path, cleaned_wav):
             _write_midi([], out_mid_path, midi_tempo)
