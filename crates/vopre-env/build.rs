@@ -15,8 +15,10 @@ use std::{env, fs};
 
 use sha2::{Digest, Sha256};
 
+#[path = "src/source_hash.rs"]
+mod source_hash;
+
 const TOP_LEVEL: &[&str] = &["pyproject.toml", "uv.lock", ".python-version"];
-const DEPS: &[&str] = &["pyproject.toml", "uv.lock"];
 /// File types embedded from src/.
 const SRC_EXTENSIONS: &[&str] = &[".py", ".yml", ".yaml", ".txt"];
 
@@ -36,12 +38,10 @@ fn main() {
     let mut entries = String::new();
     for rel in &files {
         let path = sidecar.join(rel);
-        // Normalise line endings so a Windows checkout (autocrlf) hashes like a Unix one.
         let bytes = fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        let normalized = strip_cr(&bytes);
-        feed(&mut source, rel, &normalized);
-        if DEPS.contains(&rel.as_str()) {
-            feed(&mut deps, rel, &normalized);
+        source_hash::feed_normalized(&mut source, rel, &bytes);
+        if source_hash::DEPS_FILES.contains(&rel.as_str()) {
+            source_hash::feed_normalized(&mut deps, rel, &bytes);
         }
         entries.push_str(&format!(
             "    ({rel:?}, include_bytes!({:?})),\n",
@@ -49,7 +49,6 @@ fn main() {
         ));
         println!("cargo:rerun-if-changed={}", path.display());
     }
-    println!("cargo:rerun-if-changed={}", sidecar.join("src").display());
 
     let out =
         PathBuf::from(env::var("OUT_DIR").expect("cargo sets it")).join("embedded_sidecar.rs");
@@ -60,13 +59,16 @@ fn main() {
          pub const SOURCE_HASH: &str = {:?};\n\
          /// Hash of pyproject.toml + uv.lock.\n\
          pub const DEPS_HASH: &str = {:?};\n",
-        hex::encode(&source.finalize()[..8]),
-        hex::encode(&deps.finalize()[..8]),
+        source_hash::finish_short_hex(source),
+        source_hash::finish_short_hex(deps),
     );
     fs::write(out, code).expect("OUT_DIR can be written");
 }
 
 fn collect_src(root: &Path, dir: &Path, out: &mut Vec<String>) {
+    // Watch every visited directory so adding or removing a file in any nested package
+    // (not just sidecar/src itself) always retriggers this build script.
+    println!("cargo:rerun-if-changed={}", dir.display());
     for entry in fs::read_dir(dir)
         .expect("sidecar/src can be read")
         .flatten()
@@ -86,15 +88,4 @@ fn collect_src(root: &Path, dir: &Path, out: &mut Vec<String>) {
             out.push(rel);
         }
     }
-}
-
-fn feed(hasher: &mut Sha256, name: &str, contents: &[u8]) {
-    hasher.update(name.as_bytes());
-    hasher.update([0]);
-    hasher.update(contents);
-    hasher.update([0]);
-}
-
-fn strip_cr(bytes: &[u8]) -> Vec<u8> {
-    bytes.iter().copied().filter(|&b| b != b'\r').collect()
 }

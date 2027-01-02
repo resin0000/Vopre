@@ -22,6 +22,7 @@
 mod download;
 pub mod location;
 pub mod models;
+mod source_hash;
 mod tools;
 pub mod update;
 mod uvr;
@@ -41,7 +42,6 @@ pub use models::{
     SourceCheck, check_sources, delete_model, download_models, download_size_mb, known_sizes,
     missing_models, model_sizes,
 };
-use sha2::{Digest, Sha256};
 pub use tools::UV_VERSION;
 pub use update::{
     ReleaseUpdate, UpdateAsset, apply_update, check_latest_release, cleanup_after_update,
@@ -376,21 +376,11 @@ pub fn prepare_source(data: &DataDir, mode: &SourceMode) -> Result<SidecarSource
     match mode {
         SourceMode::Dev(dir) => {
             let dir = std::path::absolute(dir)?;
-            let mut hasher = Sha256::new();
-            for name in ["pyproject.toml", "uv.lock"] {
-                let bytes: Vec<u8> = fs::read(dir.join(name))?
-                    .into_iter()
-                    .filter(|&b| b != b'\r')
-                    .collect();
-                hasher.update(name.as_bytes());
-                hasher.update([0]);
-                hasher.update(&bytes);
-                hasher.update([0]);
-            }
+            let deps_hash = source_hash::hash_deps_dir(&dir)?;
             Ok(SidecarSource {
                 src_dir: dir.join("src"),
                 project_dir: dir,
-                deps_hash: hex::encode(&hasher.finalize()[..8]),
+                deps_hash,
                 version: "dev".into(),
             })
         }
@@ -957,6 +947,16 @@ mod tests {
             Some(yt_dlp_stamp_after(now, true)),
             now + hour
         ));
+    }
+
+    #[test]
+    fn dev_and_embedded_deps_hash_match() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = DataDir::open(tmp.path()).unwrap();
+        let sidecar = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../sidecar");
+        let dev = prepare_source(&data, &SourceMode::Dev(sidecar)).unwrap();
+        let embedded = prepare_source(&data, &SourceMode::Embedded).unwrap();
+        assert_eq!(dev.deps_hash, embedded.deps_hash);
     }
 
     #[test]
