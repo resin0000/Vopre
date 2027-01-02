@@ -330,7 +330,7 @@ def _build_catalog(allow_network: bool) -> dict:
     separators, sep_files, list_files = _separator_files(allow_network)
     for model_id, local in LOCAL_SEPARATORS.items():
         info = {"filename": model_id, "stems": local.stems}
-        separators[model_id] = _separator_info("MDXC", local.name, info)
+        separators[model_id] = _separator_info(local.arch, local.name, info)
         sep_files[model_id] = [_file(f.url, f.name, f.size, f.sha256) for f in local.files]
     for model_id in HIDDEN & set(sep_files):
         # Someone who already has it can still use or delete it

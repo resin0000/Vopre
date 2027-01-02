@@ -34,6 +34,7 @@ from .models import DRY_STEMS
 from .progress import StepProgress, report_stage, separator_progress
 from .song_cache import is_plain_name, save_cached_audio
 from .song_title import pick_name
+from .stem_fission import use_stem_fission
 from .user_errors import UserError
 
 if HAS_TORCH:
@@ -172,6 +173,7 @@ def _separator(**kwargs):
 
     sep.download_file_if_not_exists = offline
     use_local_models(sep)
+    use_stem_fission(sep)
     return sep
 
 

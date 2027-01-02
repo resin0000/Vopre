@@ -16,6 +16,7 @@ Neither the repository nor the program contains any model; models are downloaded
 | `model_bs_roformer_ep_317_sdr_12.9755.ckpt` (BS-RoFormer) | Vocals / instrumental | viperx | Not stated |
 | `bs_roformer_karaoke_anvuew.ckpt` | Lead / harmony | anvuew | GPL-3.0 |
 | `bs_leap_xe_voc.ckpt` (BS-RoFormer Leap Xe) | Vocals / instrumental (quality) | [pcunwa (unwa)](https://huggingface.co/pcunwa/BS-Roformer-Leap) | No licence file; the author [permits commercial and non-commercial use with credit](https://huggingface.co/pcunwa/BS-Roformer-Leap/discussions/4) |
+| [Stem Fission](https://huggingface.co/facebook/stem-fission) `v1-Small` (opt-in) | Vocals / instrumental (custom mode) | Meta; its audio encoder derives from PupuM2D | MIT (both). Pinned to the revision in `local_models.py`. Checked 2027-01-02 |
 | `mel_band_roformer_karaoke_gabox.ckpt` | Lead / harmony (quality) | [Gabox](https://huggingface.co/GaboxR67) | Not stated; credit "by Gabox" |
 | `Kim_Vocal_2.onnx` | Vocals / instrumental (fast) | Kimberley Jensen, via UVR | Not stated |
 | `UVR_MDXNET_KARA_2.onnx` | Lead / harmony (fast) | UVR community | Not stated |
@@ -40,6 +41,7 @@ Separation models come from the [Ultimate Vocal Remover](https://github.com/Anjo
 | [nsh](https://github.com/longbridge/nsh) (user interface) | Apache-2.0 |
 | [Lucide](https://lucide.dev) icons (`crates/vopre-app/icons`) | ISC; some icons come from Feather, MIT. Full text in [`LICENSE-LUCIDE`](crates/vopre-app/icons/LICENSE-LUCIDE) |
 | [python-audio-separator](https://github.com/nomadkaraoke/python-audio-separator) | MIT |
+| [facebookresearch/stem-fission](https://github.com/facebookresearch/stem-fission) (vendored inference code; licences in `stem_fission_vendor/`) | MIT |
 | [openvpi/TIFA](https://github.com/openvpi/TIFA) (vendored ONNX host pipeline, G2P converters & PyTorch-to-ONNX export helpers) | MIT |
 | [Vocal2Midi](https://github.com/Xiantaidu/Vocal2Midi) (adapted smart quantization, GAME batching, vocal synth exporters, DirectML DXGI helper, Japanese lyric G2P front end, and lyric mapping logic; Copyright 2026 Xiantaidu) | Apache-2.0 |
 | [HubertFA](https://github.com/wolfgitpr/HubertFA) (word/phoneme containers and Japanese mora G2P used by the aligner, via Vocal2Midi) | Apache-2.0 |

@@ -137,6 +137,13 @@ zh-CN = "Inst HQ 的较新版：偏重伴奏，表现与 HQ 3 相近"
 ja = "Inst HQ の新しい版。伴奏重視で HQ 3 に近い"
 ko = "Inst HQ 후속 버전: 반주 중심이며 HQ 3과 유사한 성능"
 
+["stem-fission-v1-Small-separator-967e9642.pt"]
+en = "Meta's Stem Fission, small version: fast on an NVIDIA GPU (about 4 GB of GPU memory). Very slow without one, Mac included; 1.8 GB download"
+zh-TW = "Meta 的 Stem Fission 小型版：有 NVIDIA 顯示卡時很快（約需 4 GB 顯示記憶體）；沒有的話很慢，Mac 也是。下載約 1.8 GB"
+zh-CN = "Meta 的 Stem Fission 小型版：有 NVIDIA 显卡时很快（约需 4 GB 显存）；没有的话很慢，Mac 也是。下载约 1.8 GB"
+ja = "Meta の Stem Fission 小型版。NVIDIA GPU があれば速い（VRAM 約 4 GB）。ない場合は Mac も含めて非常に遅い。ダウンロード約 1.8 GB"
+ko = "Meta의 Stem Fission 소형판: NVIDIA GPU가 있으면 빠름(VRAM 약 4GB). 없으면 Mac 포함 매우 느림. 다운로드 약 1.8GB"
+
 # ---- Step 2: lead + backing --------------------------------------------------------------
 
 ["bs_roformer_karaoke_anvuew.ckpt"]

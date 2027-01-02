@@ -107,6 +107,7 @@ _SEPARATOR_MODULES = (
     "audio_separator.separator.architectures.mdx_separator",
     "audio_separator.separator.architectures.mdxc_separator",
     "audio_separator.separator.architectures.vr_separator",
+    "vopre_sidecar.stem_fission_vendor.pipeline",
 )
 # 不是模型推論的迴圈（VR 逐頻帶算頻譜，很快），不回報
 _SKIP_CALLERS = frozenset({"loading_mix"})
