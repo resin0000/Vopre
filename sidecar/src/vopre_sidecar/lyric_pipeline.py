@@ -8,6 +8,7 @@
 """
 import os
 import shutil
+import sys
 import tempfile
 import threading
 import zipfile
@@ -232,144 +233,152 @@ def _phoneme_tokens_to_romaji_moras(tokens):
     return out
 
 
+_NOT_SUNG = {"<blank>", "pad", "<unk>", "unk", "sil", "sp", "pau", "ap", "ep"}
+
+
+def _copy_notes(notes):
+    return [VocalNote(n.start, n.end, n.pitch, n.velocity, n.lyric) for n in notes]
+
+
+def _write_chunk_wavs(y16, chunks, tmp_dir):
+    """每個樂句各存一個 16 kHz WAV（chunk_0.wav…），供 ASR 與 TiFA 使用。"""
+    wavs = []
+    for idx, (start, end, _notes) in enumerate(chunks):
+        s_i = max(0, int(round(start * 16000)))
+        e_i = min(len(y16), max(s_i + 160, int(round(end * 16000))))
+        path = os.path.join(tmp_dir, f"chunk_{idx}.wav")
+        sf.write(path, y16[s_i:e_i], 16000, subtype="PCM_16")
+        wavs.append(path)
+    return wavs
+
+
+def _asr_tokens(result):
+    """ASR 結果裡的音素；舊格式只有文字。"""
+    if not isinstance(result, dict):
+        return str(result).split()
+    tokens = result.get("phonemes")
+    return result.get("text", "").split() if tokens is None else tokens
+
+
+def _romaji_to_kana():
+    from .lyric_vendor.ja_lyric_g2p import KATA_TO_ROMAJI, JaG2p
+
+    table = {rom.lower(): JaG2p._katakana_to_hiragana(kat) for kat, rom in KATA_TO_ROMAJI.items()}
+    table.setdefault("n", "ん")
+    return table
+
+
+def _chinese_text(tokens, reference, out_mode):
+    """一句中文的 (給 TiFA 對齊的字, 顯示用的字)。對得上參考歌詞就用參考歌詞的。"""
+    from .lyric_reference import match_asr
+
+    syllables = [t for t in (str(t).strip().lower() for t in tokens) if t and t not in _NOT_SUNG]
+    match = match_asr(syllables, reference) if reference else None
+    if match:
+        syllables = match.display if out_mode == "hanzi" else match.phonetic
+    return list(syllables), list(syllables)
+
+
+def _japanese_text(tokens, reference, out_mode, romaji_to_kana):
+    """一句日文的 (給 TiFA 對齊的羅馬字, 顯示用的字)。對得上參考歌詞就用參考歌詞的。"""
+    from .lyric_reference import match_asr
+
+    moras = _phoneme_tokens_to_romaji_moras(tokens)
+    match = match_asr(moras, reference) if reference else None
+    if match:
+        return list(match.phonetic), list(match.display if out_mode == "kana" else match.phonetic)
+    return moras, [romaji_to_kana.get(m, m) for m in moras] if out_mode == "kana" else list(moras)
+
+
 def align_and_map_lyrics(
     dry_main_wav: str,
     notes: list[VocalNote],
     options: LyricOptions,
     model_dir: str,
     use_gpu: bool = True,
-) -> tuple[list[VocalNote], list[str]]:
+) -> tuple[list[VocalNote], list]:
     """
     可選式歌詞辨識 + TiFA 強制對齊 + GAME-first 單調 DP 貼詞切分。
     - options.enabled == False 時零開銷直接原樣返回。
     - 缺模型或單句對齊失敗時保留原音符（不推移後續歌詞），並於 warnings 回傳說明。
     """
     if not options or not options.enabled or not notes:
-        return [VocalNote(n.start, n.end, n.pitch, n.velocity, n.lyric) for n in notes], []
+        return _copy_notes(notes), []
 
     lang = str(options.language or "ja").strip().lower()
     if lang not in ("zh", "ja"):
         lang = "ja"
-    out_mode = options.resolved_output_mode()
-
     if not is_lyric_models_installed(model_dir, lang):
-        return (
-            [VocalNote(n.start, n.end, n.pitch, n.velocity, n.lyric) for n in notes],
-            [("lyrics.warn.missing_models", {"lang": lang})],
-        )
-
-    warnings: list = []  # (訊息鍵, 參數)，匯出時依各語言翻譯
+        return _copy_notes(notes), [("lyrics.warn.missing_models", {"lang": lang})]
     chunks = _chunk_notes_by_phrase(notes)
     if not chunks:
-        return [VocalNote(n.start, n.end, n.pitch, n.velocity, n.lyric) for n in notes], warnings
+        return _copy_notes(notes), []
 
     y16, _ = librosa.load(dry_main_wav, sr=16000, mono=True)
-    y16 = y16.astype(np.float32, copy=False)
     tmp_dir = tempfile.mkdtemp(prefix="vopre_lyric_")
     try:
-        chunk_wavs = []
-        for idx, (cs, ce, _cnotes) in enumerate(chunks):
-            s_i = max(0, int(round(cs * 16000)))
-            e_i = min(len(y16), max(s_i + 160, int(round(ce * 16000))))
-            wav_p = os.path.join(tmp_dir, f"chunk_{idx}.wav")
-            sf.write(wav_p, y16[s_i:e_i], 16000, subtype="PCM_16")
-            chunk_wavs.append(wav_p)
-
-        # 1. ASR + 參考歌詞對齊（參考歌詞保留使用者原本的字，繁體不會被轉成簡體）
-        kashi_dir = os.path.join(model_dir, KASHI_G2P_DIRNAME)
-        reference = None
-        if options.reference_lyrics and options.reference_lyrics.strip():
-            from .lyric_reference import build_reference
-
-            reference = build_reference(options.reference_lyrics, lang, kashi_model_dir=kashi_dir)
-            if not reference.phonetic:
-                reference = None
-                warnings.append(("lyrics.warn.no_syllables", {}))
-
-        from .lyric_reference import match_asr
-        from .lyric_vendor.ja_lyric_g2p import KATA_TO_ROMAJI, JaG2p
-        romaji_to_kana = {rom.lower(): JaG2p._katakana_to_hiragana(kat) for kat, rom in KATA_TO_ROMAJI.items()}
-        romaji_to_kana.setdefault("n", "ん")
-
-        asr_results = (
-            _get_asr(
-                model_dir, PINYIN_ASR_DIRNAME if lang == "zh" else ROMAJI_ASR_DIRNAME, use_gpu
-            ).transcribe(chunk_wavs, batch_size=4)
-        )
-
-        chunk_display_tokens: dict[str, list[str]] = {}
-        for idx, res in enumerate(asr_results):
-            stem = f"chunk_{idx}"
-            raw_tokens = res.get("phonemes") if isinstance(res, dict) else None
-            if raw_tokens is None:
-                raw_text = res.get("text", "") if isinstance(res, dict) else str(res)
-                raw_tokens = raw_text.split()
-
-            if lang == "zh":
-                asr_syls = [
-                    str(t).strip().lower()
-                    for t in raw_tokens
-                    if str(t).strip() and str(t).strip().lower() not in {"<blank>", "pad", "<unk>", "unk", "sil", "sp", "pau", "ap", "ep"}
-                ]
-                txt_for_fa = " ".join(asr_syls)
-                disp = list(asr_syls)
-                match = match_asr(asr_syls, reference) if reference else None
-                if match:
-                    if out_mode == "hanzi":
-                        txt_for_fa = " ".join(match.display)
-                        disp = list(match.display)
-                    else:
-                        txt_for_fa = " ".join(match.phonetic)
-                        disp = list(match.phonetic)
-            else:
-                moras = _phoneme_tokens_to_romaji_moras(raw_tokens)
-                txt_for_fa = " ".join(moras)
-                disp = [romaji_to_kana.get(m, m) for m in moras] if out_mode == "kana" else list(moras)
-                match = match_asr(moras, reference) if reference else None
-                if match:
-                    txt_for_fa = " ".join(match.phonetic)
-                    disp = list(match.display) if out_mode == "kana" else list(match.phonetic)
-
-            chunk_display_tokens[stem] = disp
-            with open(os.path.join(tmp_dir, f"{stem}.txt"), "w", encoding="utf-8") as f:
-                f.write(txt_for_fa)
-
-        # 2. TiFA 強制對齊
-        from .lyric_vendor.TiFA.aligner import run_tifa_fa
-
-        tifa_model = _get_tifa_model(model_dir, use_gpu)
-        pred_dict, tifa_display = run_tifa_fa(
-            tifa_model,
-            tmp_dir,
-            language=lang,
-            japanese_g2p_engine="kashi-g2p-onnx",
-            kashi_g2p_model_dir=kashi_dir,
-        )
-
-        # 3. GAME-first 單調 DP 貼詞 + 同音連唱切分
-        mapped_all: list[VocalNote] = []
-        stats = MappingStats()
-        for idx, (cs, _ce, cnotes) in enumerate(chunks):
-            stem = f"chunk_{idx}"
-            if stem not in pred_dict:
-                mapped_all.extend(VocalNote(n.start, n.end, n.pitch, n.velocity, "") for n in cnotes)
-                warnings.append(("lyrics.warn.phrase_unaligned", {"n": idx + 1}))
-                continue
-            word_list = pred_dict[stem][2]
-            disp = chunk_display_tokens.get(stem, [])
-            if lang == "ja" and tifa_display.get(stem) and not reference:
-                pairs = tifa_display[stem]
-                disp = [kana or rom for rom, kana in pairs] if out_mode == "kana" else [rom for rom, _ in pairs]
-            units = build_lyric_units(word_list, disp, language=lang, offset=cs)
-            mapped_all.extend(map_lyrics_to_notes(cnotes, units, stats=stats))
-
-        if stats.dropped:
-            warnings.append(("lyrics.warn.dropped_syllables", {"count": len(stats.dropped)}))
-        return mapped_all, warnings
+        return _align_chunks(y16.astype(np.float32, copy=False), chunks, lang, options, model_dir, tmp_dir, use_gpu)
     except Exception as exc:
-        return (
-            [VocalNote(n.start, n.end, n.pitch, n.velocity, n.lyric) for n in notes],
-            [("lyrics.warn.failed", {"error": str(exc)})],
-        )
+        print(f"[sidecar] lyric alignment failed: {exc!r}", file=sys.stderr, flush=True)
+        return _copy_notes(notes), [("lyrics.warn.failed", {"error": str(exc)})]
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def _align_chunks(y16, chunks, lang, options, model_dir, tmp_dir, use_gpu):
+    """align_and_map_lyrics 的本體：chunks 是 [(開始秒, 結束秒, 音符)]。警告是 (訊息鍵, 參數)，匯出時依各語言翻譯。"""
+    from .lyric_vendor.TiFA.aligner import run_tifa_fa
+
+    warnings: list = []
+    out_mode = options.resolved_output_mode()
+    kashi_dir = os.path.join(model_dir, KASHI_G2P_DIRNAME)
+
+    # 1. ASR + 參考歌詞對齊（參考歌詞保留使用者原本的字，繁體不會被轉成簡體）
+    reference = None
+    if options.reference_lyrics and options.reference_lyrics.strip():
+        from .lyric_reference import build_reference
+
+        reference = build_reference(options.reference_lyrics, lang, kashi_model_dir=kashi_dir)
+        if not reference.phonetic:
+            reference = None
+            warnings.append(("lyrics.warn.no_syllables", {}))
+
+    romaji_to_kana = _romaji_to_kana() if lang == "ja" else {}
+    asr = _get_asr(model_dir, PINYIN_ASR_DIRNAME if lang == "zh" else ROMAJI_ASR_DIRNAME, use_gpu)
+    shown: dict[str, list[str]] = {}
+    for idx, result in enumerate(asr.transcribe(_write_chunk_wavs(y16, chunks, tmp_dir), batch_size=4)):
+        tokens = _asr_tokens(result)
+        if lang == "zh":
+            sung, shown[f"chunk_{idx}"] = _chinese_text(tokens, reference, out_mode)
+        else:
+            sung, shown[f"chunk_{idx}"] = _japanese_text(tokens, reference, out_mode, romaji_to_kana)
+        with open(os.path.join(tmp_dir, f"chunk_{idx}.txt"), "w", encoding="utf-8") as f:
+            f.write(" ".join(sung))
+
+    # 2. TiFA 強制對齊
+    aligned, tifa_display = run_tifa_fa(
+        _get_tifa_model(model_dir, use_gpu),
+        tmp_dir,
+        language=lang,
+        japanese_g2p_engine="kashi-g2p-onnx",
+        kashi_g2p_model_dir=kashi_dir,
+    )
+
+    # 3. GAME-first 單調 DP 貼詞 + 同音連唱切分
+    mapped: list[VocalNote] = []
+    stats = MappingStats()
+    for idx, (start, _end, chunk_notes) in enumerate(chunks):
+        stem = f"chunk_{idx}"
+        if stem not in aligned:
+            mapped.extend(VocalNote(n.start, n.end, n.pitch, n.velocity, "") for n in chunk_notes)
+            warnings.append(("lyrics.warn.phrase_unaligned", {"n": idx + 1}))
+            continue
+        words = shown.get(stem, [])
+        if lang == "ja" and tifa_display.get(stem) and not reference:
+            words = [kana or rom if out_mode == "kana" else rom for rom, kana in tifa_display[stem]]
+        units = build_lyric_units(aligned[stem][2], words, language=lang, offset=start)
+        mapped.extend(map_lyrics_to_notes(chunk_notes, units, stats=stats))
+
+    if stats.dropped:
+        warnings.append(("lyrics.warn.dropped_syllables", {"count": len(stats.dropped)}))
+    return mapped, warnings
