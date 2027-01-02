@@ -148,7 +148,7 @@ def required(
         elif model_id == backing_dettato.DETTATO_MODEL_ID:
             if not is_mmo and run_backing_midi:
                 ids.append(model_id)
-        elif any_midi:
+        elif any_midi or (model_id == "beat_this" and not is_mmo):  # 分軌都要寫速度
             ids.append(model_id)
     return list(dict.fromkeys(ids))
 

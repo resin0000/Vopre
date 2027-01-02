@@ -163,6 +163,7 @@ BEAT_THIS_CHECKPOINT = os.path.join(MODEL_DIR, "beat_this-final0.ckpt")
 # ---------------------------------------------------------------------------
 # 匯出格式
 # ---------------------------------------------------------------------------
+PROJECT_FORMATS = frozenset({"dawproject", "rpp"})  # 有勾時分軌要對齊小節格線
 DEFAULT_EXPORT_FORMATS = []  # 預設不勾：不需要專案檔的人不用另外取消
 
 

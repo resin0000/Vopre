@@ -38,7 +38,7 @@ def test_models_required_for_mmo_and_selective_midi():
     assert "UVR-DeEcho-DeReverb.pth" not in mmo_reqs
 
     stems_only = models.required("fast", "small", dereverb="UVR-DeEcho-DeReverb.pth", mode="separate", run_main_midi=False, run_backing_midi=False)
-    assert stems_only == mmo_reqs
+    assert stems_only == mmo_reqs + ["beat_this"]  # the tempo is written without MIDI too
 
     main_only = models.required("fast", "small", dereverb="UVR-DeEcho-DeReverb.pth", mode="separate", run_main_midi=True, run_backing_midi=False)
     assert "game:small" in main_only

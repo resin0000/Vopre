@@ -446,11 +446,12 @@ mod tests {
         job.options.manual.dereverb = false;
         let models = |job: &JobModel, page| job.page_models(page, &catalog(), &url_form());
         let lists = ("audio-separator:lists".to_string(), ModelRole::SepLists);
-        assert_eq!(models(&job, STEMS), std::slice::from_ref(&lists));
+        let beat = ("beat_this".to_string(), ModelRole::BeatDetection);
+        assert_eq!(models(&job, STEMS), [lists.clone(), beat.clone()]);
         job.options.manual.karaoke = Some("mine.ckpt".into());
         let mine = ("mine.ckpt".to_string(), ModelRole::Step(SepStep::Karaoke));
-        assert_eq!(models(&job, STEMS), [mine, lists.clone()]);
-        assert_eq!(models(&job, REDO), [lists]);
+        assert_eq!(models(&job, STEMS), [mine, lists.clone(), beat.clone()]);
+        assert_eq!(models(&job, REDO), [lists, beat]);
     }
 
     #[test]

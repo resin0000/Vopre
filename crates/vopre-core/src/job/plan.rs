@@ -64,6 +64,7 @@ pub(super) fn models_of(catalog: &ModelCatalog, params: &JobRunParams) -> Vec<(S
         let include = match id.as_str() {
             "audio-separator:lists" => true,
             "dettato" => run_backing,
+            "beat_this" => params.mode == JobMode::Separate,
             _ => run_main || run_backing,
         };
         if !include {
@@ -125,7 +126,6 @@ impl JobModel {
             reuse_stem_cache: true,
             // Only a YouTube source has a video.
             keep_video: o.keep_video && matches!(source, Source::Url(_)),
-            simplify_title: o.simplify_title,
             sep_mode,
             custom_sep,
             // Start is blocked while de-reverb is on with no model.

@@ -90,9 +90,9 @@ def _saved_name(raw_name, source_id):
     return None
 
 
-def pick_name(info, raw_name, source_id, simplify, sanitize):
+def pick_name(info, raw_name, source_id, sanitize):
     """raw_name 是原標題整理成的檔名。"""
     saved = _saved_name(raw_name, source_id)
     if saved is not None:
         return saved
-    return sanitize(clean_title(info)) if simplify else raw_name
+    return sanitize(clean_title(info))

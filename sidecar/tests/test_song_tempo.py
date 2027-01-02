@@ -89,7 +89,7 @@ def song(tmp_path, monkeypatch):
             state.cancel.set()
         return None, False
 
-    monkeypatch.setattr(pipeline, "probe_source", lambda _url, _file, **_: ("Song", "src-1"))
+    monkeypatch.setattr(pipeline, "probe_source", lambda _url, _file: ("Song", "src-1"))
     monkeypatch.setattr(pipeline, "prepare_source_wav", lambda *_args: str(tmp_path / "source.wav"))
     monkeypatch.setattr(pipeline, "separate_three_stems", separate)
     monkeypatch.setattr(pipeline, "detect_tempo_grid", lambda *_args, **_kwargs: TempoGrid(69.8, state.first_beat))
@@ -163,7 +163,7 @@ def test_a_stems_only_run_writes_its_project_at_the_corrected_tempo(song, monkey
     real = pipeline.write_exports_and_info
 
     def spy(*args, **kwargs):
-        seen.append(kwargs.get("project_bpm"))
+        seen.append(kwargs.get("bpm"))
         return real(*args, **kwargs)
 
     monkeypatch.setattr(pipeline, "write_exports_and_info", spy)
@@ -171,6 +171,24 @@ def test_a_stems_only_run_writes_its_project_at_the_corrected_tempo(song, monkey
     song.redo(midi=X2)
     song.redo(**STEMS_ONLY)
     assert [seen[0], seen[2]] == [70.0, 140.0]
+
+
+def test_a_stems_only_run_with_a_project_file_lines_up_bar_one(song):
+    result = song.redo(**STEMS_ONLY)  # the fixture asks for .rpp
+    assert (result["bpm"], round(result["pad_sec"], 2)) == ("70", 2.93)
+    assert _stems_lead_in(song.paths) == 2.93
+    assert "BPM" in result["summary_md"]["en"]
+
+
+def test_a_stems_only_run_without_a_project_file_reports_tempo_and_key_unpadded(song, tmp_path):
+    result = pipeline.run_midi_only_pipeline(
+        "Song", pipeline.MidiSettings(export_formats=[]), str(tmp_path / "temp"), lambda *_args: None,
+        song.cancel, dereverb=None, use_gpu_pref=False, **STEMS_ONLY,
+    )
+    assert (result["bpm"], result["pad_sec"]) == ("70", 0.0)
+    assert result["key"]["en"]
+    assert "**BPM**: 70" in result["summary_md"]["en"]
+    assert _stems_lead_in(song.paths) == 0.0
 
 
 # --- when it is remembered ----------------------------------------------------
@@ -460,7 +478,7 @@ def test_jobs_without_midi_do_not_lose_the_lead_in_of_the_midi(song, part):
     song.first_beat = 0.3
     song.process(sep_mode="quality", **STEMS_ONLY)
     song.mmo()
-    assert _stems_lead_in(song.paths) == 0.0
+    assert _stems_lead_in(song.paths) == 3.13  # the project's own tempo, 70 BPM, lines up bar 1
     assert _all_fields(song.paths)["midi_lead_in_sec"] == 1.1
     song.redo(**ONLY[part])
     assert _in_step(song.paths) == (150.0, 1.1)

@@ -543,7 +543,7 @@ mod tests {
             };
             assert_eq!(running.job, about);
             assert_eq!(running.stage, Some(Stage::SepVocals));
-            assert_eq!(running.step, Some((3, 6)));
+            assert_eq!(running.step, Some((3, 8)));
             assert_eq!(running.fraction, 0.25);
         }
         app.job.cancel();

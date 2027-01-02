@@ -26,12 +26,7 @@ impl Create {
     pub(super) fn song_group(self, mode: JobMode) -> View {
         group(
             || t!("create.song.title"),
-            [
-                self.song(mode),
-                self.instrumental(),
-                self.title_row(),
-                self.video_row(),
-            ],
+            [self.song(mode), self.instrumental(), self.video_row()],
         )
     }
 
@@ -247,22 +242,6 @@ impl Create {
                 move |on| self.job.update_options(|o| o.keep_video = on),
             )
             .accessibility_label(|| Some(t!("create.video.title").into())),
-        )
-    }
-
-    fn title_row(self) -> View {
-        // A file keeps its own name.
-        let has_file = self.has_file(Field::Song);
-        option_row(
-            || t!("create.title.title"),
-            Some((|| t!("create.title.caption")).into_reactive()),
-            switch(
-                move || !has_file.get() && self.job.option(|o| o.simplify_title),
-                "",
-                has_file,
-                move |on| self.job.update_options(|o| o.simplify_title = on),
-            )
-            .accessibility_label(|| Some(t!("create.title.title").into())),
         )
     }
 

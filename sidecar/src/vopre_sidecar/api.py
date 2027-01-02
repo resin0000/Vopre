@@ -209,7 +209,6 @@ def register(server: Server) -> None:
 
         reuse_stem_cache = bool(req.params.get("reuse_stem_cache", True))
         keep_video = bool(req.params.get("keep_video", False))
-        simplify_title = bool(req.params.get("simplify_title", True))
         temp_dir = tempfile.mkdtemp(prefix="vopre_job_")
         try:
             require_free_space(temp_dir, output_dir or _default_output_dir(source))
@@ -246,7 +245,6 @@ def register(server: Server) -> None:
                     gpu_limit_pct=gpu_limit_pct,
                     reuse_stem_cache=reuse_stem_cache,
                     keep_video=keep_video,
-                    simplify_title=simplify_title,
                     song_dir=source.get("dir"),
                     on_song=on_song,
                 )
@@ -286,7 +284,6 @@ def register(server: Server) -> None:
                 gpu_limit_pct=gpu_limit_pct,
                 keep_video=keep_video,
                 on_song=on_song,
-                simplify_title=simplify_title,
             )
         except pipeline.PipelineCancelled as exc:
             raise RpcError(REQUEST_CANCELLED, "cancelled", {"after_stage": exc.stage}) from None

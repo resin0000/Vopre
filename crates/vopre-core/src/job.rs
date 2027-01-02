@@ -1178,7 +1178,12 @@ mod tests {
         let mut job = model();
         assert_eq!(
             ids(&job, STEMS),
-            ["ft.onnx", "kara2.onnx", "audio-separator:lists"]
+            [
+                "ft.onnx",
+                "kara2.onnx",
+                "audio-separator:lists",
+                "beat_this"
+            ]
         );
         job = with_midi(job);
         assert_eq!(

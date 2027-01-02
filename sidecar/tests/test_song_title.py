@@ -41,22 +41,20 @@ class _Saved:
         self.name, self.source_id = name, source_id
 
 
-def _pick(simplify=True):
+def _pick():
     info = {"title": "歌手「歌名」MV"}
-    return song_title.pick_name(info, "歌手「歌名」MV", "youtube:abc", simplify, sanitize_filename)
+    return song_title.pick_name(info, "歌手「歌名」MV", "youtube:abc", sanitize_filename)
 
 
-def test_a_new_song_is_named_as_asked(tmp_path, monkeypatch):
+def test_a_new_song_is_named_by_its_song_title(tmp_path, monkeypatch):
     monkeypatch.setattr(song_library, "saved_songs", lambda tidy=True: [])
     monkeypatch.setattr(song_cache, "SONG_CACHE_DIR", str(tmp_path))
     assert _pick() == "歌名"
-    assert _pick(simplify=False) == "歌手「歌名」MV"
 
 
-@pytest.mark.parametrize("simplify", [True, False])
-def test_a_song_made_before_keeps_its_name(monkeypatch, simplify):
+def test_a_song_made_before_keeps_its_name(monkeypatch):
     monkeypatch.setattr(song_library, "saved_songs", lambda tidy=True: [_Saved("舊名_2", "youtube:abc")])
-    assert _pick(simplify) == "舊名_2"
+    assert _pick() == "舊名_2"
 
 
 def test_a_cache_without_a_source_keeps_the_full_title(tmp_path, monkeypatch):

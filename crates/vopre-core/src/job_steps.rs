@@ -84,7 +84,7 @@ impl JobSteps {
             })
             .filter(|s| match s {
                 Stage::Dereverb => any_midi && spec.run_main_midi && spec.dereverb,
-                Stage::BeatGrid | Stage::AnalyzeKey => any_midi,
+                Stage::BeatGrid | Stage::AnalyzeKey => spec.mode == JobMode::Separate,
                 Stage::MainMidi => spec.mode == JobMode::Separate && spec.run_main_midi,
                 Stage::BackingMidi => spec.mode == JobMode::Separate && spec.run_backing_midi,
                 _ => true,
@@ -225,6 +225,8 @@ mod tests {
                 Stage::PrepareAudio,
                 Stage::SepVocals,
                 Stage::SepKaraoke,
+                Stage::BeatGrid,
+                Stage::AnalyzeKey,
                 Stage::PadStems,
                 Stage::Export,
             ]

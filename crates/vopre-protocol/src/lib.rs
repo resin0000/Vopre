@@ -389,6 +389,7 @@ impl ModelCatalog {
             .filter(|&id| match id {
                 "audio-separator:lists" => true,
                 "dettato" => run_backing,
+                "beat_this" => mode == JobMode::Separate, // the tempo is written without MIDI too
                 _ => any_midi,
             });
         let mut ids: Vec<&str> = Vec::new();
@@ -862,8 +863,6 @@ pub struct JobRunParams {
     pub reuse_stem_cache: bool,
     /// For a YouTube source: also keep its video, muted and aligned with the stems.
     pub keep_video: bool,
-    /// For a YouTube source: name a new song by its song title, not the whole video title.
-    pub simplify_title: bool,
     pub midi: MidiSettings,
 }
 
@@ -1042,7 +1041,6 @@ mod tests {
             lyric: None,
             reuse_stem_cache: true,
             keep_video: false,
-            simplify_title: true,
             midi: MidiSettings::default(),
         };
         let v = serde_json::to_value(&p).unwrap();
@@ -1382,7 +1380,7 @@ mod tests {
                 None,
                 midi(false, false)
             ),
-            vec!["v.ckpt", "k.ckpt", "audio-separator:lists"]
+            vec!["v.ckpt", "k.ckpt", "audio-separator:lists", "beat_this"]
         );
         assert_eq!(
             catalog.required_for(

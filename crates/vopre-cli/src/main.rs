@@ -115,9 +115,6 @@ enum Cmd {
         /// Keep the YouTube video too, muted and aligned with the stems. Ignored with --file.
         #[arg(long)]
         keep_video: bool,
-        /// Name a YouTube song by the whole video title instead of just the song title.
-        #[arg(long)]
-        full_title: bool,
         /// The song's official instrumental: aligned, kept as the instrumental stem and used to
         /// clean the vocal split. Ignored with --song.
         #[arg(long, value_name = "PATH", conflicts_with = "inst_url")]
@@ -488,7 +485,6 @@ fn run(cli: Cli) -> Result<()> {
             formats,
             no_cache,
             keep_video,
-            full_title,
             inst_file,
             inst_url,
             quantize,
@@ -535,7 +531,6 @@ fn run(cli: Cli) -> Result<()> {
                 lyric: None,
                 reuse_stem_cache: !no_cache,
                 keep_video,
-                simplify_title: !full_title,
                 mode: JobMode::Separate,
                 run_main_midi: true,
                 run_backing_midi: true,

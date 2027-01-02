@@ -40,6 +40,7 @@ from .beat_grid import (
 )
 from .config import (
     DEFAULT_DEREVERB,
+    PROJECT_FORMATS,
     compute_device_context,
     gpu_throttle,
     resolve_compute_device,
@@ -49,7 +50,7 @@ from .file_locks import retry_locked, wait_unlocked
 from .i18n import in_each_language, tr
 from .midi_transcribe import transcribe_backing_vocal, transcribe_main_vocal
 from .mmo_export import mix_mmo_audio
-from .music_key import estimate_key, estimate_key_segments
+from .music_key import estimate_key, estimate_key_segments, parse_key
 from .pack_export import resolve_midi_tempo, write_exports_and_info
 from .preview import mmo_tracks, parse_midi, save_original, stem_tracks
 from .progress import StepProgress, report_stage
@@ -58,6 +59,7 @@ from .song_cache import (
     bring_up_to_date,
     claim_output_dir,
     corrected_bpm,
+    load_marker,
     load_meta,
     marked_lead_in,
     marked_midi_lead_in,
@@ -238,6 +240,15 @@ def _write_stems(paths, source_id, pad_sec):
     update_marker(paths, source_id, lead_in_sec=pad_sec)
 
 
+def _detect_tempo(paths, meta, use_gpu):
+    """偵測速度與第一個強拍，記在 meta（由呼叫端存檔）。"""
+    grid = detect_tempo_grid([paths.raw_inst, paths.raw_main, paths.raw_backing], use_gpu=use_gpu)
+    meta["bpm_detected"] = grid.bpm
+    meta["first_downbeat_sec"] = grid.first_downbeat_sec
+    meta["tempo_confidence"] = grid.confidence
+    meta["tempo_analysis_version"] = TEMPO_ANALYSIS_VERSION
+
+
 def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems, cancel_event, badge=None,
                      dereverb=DEFAULT_DEREVERB, run_main_midi=True, run_backing_midi=True, keep_video=False):
     """
@@ -249,27 +260,49 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
     corrected = corrected_bpm(paths, source_id)
     any_midi = bool(run_main_midi or run_backing_midi)
     if not any_midi:
+        # 速度和調性照樣寫出來。只有工程檔需要格線，其他情況分軌維持原樣、不補空白
+        if meta.get("tempo_analysis_version") != TEMPO_ANALYSIS_VERSION:
+            report_stage(progress, "beat_grid")
+            _detect_tempo(paths, meta, use_gpu)
+        if meta.get("inst_chroma") is None or meta.get("inst_chroma_blocks") is None:
+            report_stage(progress, "analyze_key")
+            meta["inst_chroma"], meta["inst_chroma_blocks"] = analyze_harmonic_chroma_with_blocks(paths.raw_inst)
+        bpm, bpm_source = resolve_midi_tempo(meta["bpm_detected"], settings.manual_bpm, corrected)
+        pad_sec = 0.0
+        if PROJECT_FORMATS.intersection(settings.export_formats or ()):
+            pad_sec = meta["bar_padding_sec"] = compute_bar_padding(meta["first_downbeat_sec"], bpm)
+        # 歌曲已經記下調性（做 MIDI 時加上主唱音符判斷的）就沿用
+        marked_key = (load_marker(paths) or {}).get("key")
+        key_info = parse_key(marked_key) or parse_key(meta.get("key")) or estimate_key(meta["inst_chroma"])
+        mod_segs = estimate_key_segments(meta.get("inst_chroma_blocks"), key_info, pad_sec=pad_sec)
+        meta["key"] = key_info.label
+        save_meta(paths, meta)
+        if key_info.known:
+            update_marker(paths, source_id, key=key_info.code)
+        _checkpoint(cancel_event, "analyze_key")
+
         report_stage(progress, "pad_stems")
-        _write_stems(paths, source_id, 0.0)
+        _write_stems(paths, source_id, pad_sec)
         _checkpoint(cancel_event, "pad_stems")
         video, video_failed = _make_video(
-            paths, paths.video, paths.out_inst, 0.0, keep_video, use_gpu, temp_dir, progress, cancel_event,
+            paths, paths.video, paths.out_inst, pad_sec, keep_video, use_gpu, temp_dir, progress, cancel_event,
         )
         report_stage(progress, "export")
         summary_md, _ = write_exports_and_info(
             paths,
             paths.song_name,
-            bpm=None,
-            bpm_source="bpm.source.default",
-            key_info=None,
-            pad_sec=0.0,
+            bpm=bpm,
+            bpm_source=bpm_source,
+            key_info=key_info,
+            pad_sec=pad_sec,
+            tempo_confidence=meta.get("tempo_confidence", 1.0),
+            key_segments=mod_segs,
             badge=badge or ("badge.reused_stems" if reused_stems else "badge.stems_only"),
             export_formats=settings.export_formats,
             backing_voices_used=None,
             main_midi=False,
             backing_midi=False,
             lyric_options=settings.lyric_options,
-            project_bpm=resolve_midi_tempo(meta.get("bpm_detected"), settings.manual_bpm, corrected)[0],
             video=video,
             video_failed=video_failed,
         )
@@ -281,13 +314,13 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
             "mode": "separate",
             "reused_stems": reused_stems,
             "summary_md": summary_md,
-            "bpm": "",
-            "key": {},
-            "pad_sec": 0.0,
+            "bpm": fmt_bpm(bpm),
+            "key": in_each_language(lambda: key_info.label),
+            "pad_sec": pad_sec,
             "backing_voices": 0,
             "stems": {"instrumental": paths.out_inst, "main_vocal": paths.out_main, "backing_vocal": paths.out_backing},
             "midi": {},
-            "preview": stem_tracks(paths),
+            "preview": stem_tracks(paths, pad_sec),
         }
 
     effective_dereverb = dereverb if run_main_midi else None
@@ -303,11 +336,7 @@ def _produce_outputs(paths, settings, use_gpu, temp_dir, progress, reused_stems,
             _checkpoint(cancel_event, "dereverb")
         if meta.get("tempo_analysis_version") != TEMPO_ANALYSIS_VERSION:
             report_stage(progress, "beat_grid")
-            grid = detect_tempo_grid([paths.raw_inst, paths.raw_main, paths.raw_backing], use_gpu=use_gpu)
-            meta["bpm_detected"] = grid.bpm
-            meta["first_downbeat_sec"] = grid.first_downbeat_sec
-            meta["tempo_confidence"] = grid.confidence
-            meta["tempo_analysis_version"] = TEMPO_ANALYSIS_VERSION
+            _detect_tempo(paths, meta, use_gpu)
         if chroma_job is not None:
             report_stage(progress, "analyze_key")
             meta["inst_chroma"], meta["inst_chroma_blocks"] = chroma_job.result()
@@ -459,8 +488,7 @@ def _effective_throttle(use_gpu, gpu_limit_pct):
 
 
 def _prepare_stems(url, source_file, sep_mode, custom_sep, inst_file, reuse_stem_cache, output_dir,
-                   use_gpu, device_label, temp_dir, progress, cancel_event, inst_url=None, on_song=None, check=None,
-                   simplify_title=True):
+                   use_gpu, device_label, temp_dir, progress, cancel_event, inst_url=None, on_song=None, check=None):
     """
     找出（或建立）這首歌的快取，需要時才重新分離三軌。回傳 (SongPaths, 是否沿用了快取的分軌)。
     快取在資料夾裡，所以換輸出資料夾、或改做 MMO，同一來源都會沿用同一份分軌。
@@ -473,7 +501,7 @@ def _prepare_stems(url, source_file, sep_mode, custom_sep, inst_file, reuse_stem
     else:
         inst_source_id = probe_source(None, inst_file)[1] if inst_file else None
     report_stage(progress, "probe_source")
-    title, source_id = probe_source(url, source_file, simplify=simplify_title)
+    title, source_id = probe_source(url, source_file)
     _checkpoint(cancel_event, "probe_source")
     paths = resolve_song_paths(title, source_id, base_dir=output_dir)  # 同名不同來源會自動加流水編號
     if check is not None:
@@ -510,13 +538,12 @@ def _prepare_stems(url, source_file, sep_mode, custom_sep, inst_file, reuse_stem
 def run_full_pipeline(url, source_file, sep_mode, reuse_stem_cache, settings, temp_dir, progress, cancel_event,
                       custom_sep=None, dereverb=DEFAULT_DEREVERB, inst_file=None, inst_url=None, output_dir=None,
                       run_main_midi=True, run_backing_midi=True, use_gpu_pref=True, gpu_limit_pct=100, keep_video=False,
-                      on_song=None, simplify_title=True):
+                      on_song=None):
     """
     sep_mode: "fast" / "quality", or "custom" with custom_sep = {"vocals": model id, "karaoke": model id}.
     dereverb: the de-reverb model id, or None to make MIDI from the stems as separated.
     inst_file / inst_url: optional official instrumental (a local file or a YouTube link) to align and use.
     keep_video: for a YouTube source, also keep its video, muted and aligned with the stems.
-    simplify_title: name a new YouTube song by its song title rather than the whole video title.
     """
     use_gpu, device_label = _effective_gpu_choice(use_gpu_pref)
     with compute_device_context(use_gpu), gpu_throttle(_effective_throttle(use_gpu, gpu_limit_pct)):
@@ -524,7 +551,6 @@ def run_full_pipeline(url, source_file, sep_mode, reuse_stem_cache, settings, te
             url, source_file, sep_mode, custom_sep, inst_file, reuse_stem_cache, output_dir,
             use_gpu, device_label, temp_dir, progress, cancel_event, inst_url=inst_url, on_song=on_song,
             check=lambda paths: _check_tempo(paths, settings, run_main_midi, run_backing_midi),
-            simplify_title=simplify_title,
         )
         return _produce_outputs(
             paths, settings, use_gpu, temp_dir, progress, reused_stems=stems_ready, cancel_event=cancel_event,
@@ -565,7 +591,7 @@ def run_midi_only_pipeline(song_name, settings, temp_dir, progress, cancel_event
 def run_mmo_pipeline(url, source_file, song_name, sep_mode, temp_dir, progress, cancel_event,
                      custom_sep=None, inst_file=None, inst_url=None, output_dir=None, backing_gain_db=0.0,
                      mmo_format="wav", use_gpu_pref=True, gpu_limit_pct=100, reuse_stem_cache=True, keep_video=False,
-                     song_dir=None, on_song=None, simplify_title=True):
+                     song_dir=None, on_song=None):
     """
     Music Minus One：只混出 Inst + Backing 單一音檔，輸出資料夾不放 Main_Vocal 與 MIDI。
     分軌和「分離＋MIDI」共用資料夾裡的同一份快取：做過的歌不必再分離一次。
@@ -581,7 +607,6 @@ def run_mmo_pipeline(url, source_file, song_name, sep_mode, temp_dir, progress, 
             paths, reused = _prepare_stems(
                 url, source_file, sep_mode, custom_sep, inst_file, reuse_stem_cache, output_dir,
                 use_gpu, device_label, temp_dir, progress, cancel_event, inst_url=inst_url, on_song=on_song,
-                simplify_title=simplify_title,
             )
         title = paths.song_name
         out_dir = paths.song_dir

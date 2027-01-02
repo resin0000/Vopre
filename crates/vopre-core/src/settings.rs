@@ -231,9 +231,6 @@ pub struct JobOptions {
     /// Keep the video of a YouTube source, muted and aligned with the stems.
     #[serde(default)]
     pub keep_video: bool,
-    /// Name a new YouTube song by its song title, not the whole video title.
-    #[serde(default = "on")]
-    pub simplify_title: bool,
     /// The tier hasn't been picked for this computer yet (a fresh install): setup starts on
     /// Fast where there is no GPU. Settings files from before this have already picked.
     #[serde(default)]
@@ -253,10 +250,6 @@ pub struct JobOptions {
     pub custom: Option<LegacyCustom>,
     #[serde(skip_serializing)]
     pub game: Option<GameChoice>,
-}
-
-fn on() -> bool {
-    true
 }
 
 impl Default for JobOptions {
@@ -289,7 +282,6 @@ impl Default for JobOptions {
             sound: true,
             preview_volume: 80,
             keep_video: false,
-            simplify_title: true,
             tier_pending: true,
             sep: None,
             sep_vocals: None,

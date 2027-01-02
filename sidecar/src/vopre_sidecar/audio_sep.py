@@ -97,7 +97,7 @@ def _youtube_options(work_dir=None):
     return opts
 
 
-def probe_source(url, uploaded_audio, simplify=False):
+def probe_source(url, uploaded_audio):
     """
     不下載、不轉檔，只取得 (歌名, 來源識別碼)。
     來源識別碼：上傳檔 = "file:<內容雜湊>"，YouTube = "youtube:<影片 ID>"。
@@ -114,7 +114,7 @@ def probe_source(url, uploaded_audio, simplify=False):
             raise UserError("error.playlist_link")
         raw_name = sanitize_filename(info.get("title", "Unknown_Song"))
         source_id = f"youtube:{info.get('id') or url.strip()}"
-        return pick_name(info, raw_name, source_id, simplify, sanitize_filename), source_id
+        return pick_name(info, raw_name, source_id, sanitize_filename), source_id
 
     raise UserError("error.no_source")
 
