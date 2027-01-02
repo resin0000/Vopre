@@ -18,10 +18,40 @@ BLEED_CQT_HOP = 512
 BLEED_CQT_FMIN_MIDI = 24
 BLEED_CQT_N_NOTES = 72
 BLEED_CQT_BINS_PER_SEMITONE = 3
-BLEED_RATIO_HARD_UNISON = 0.12
-BLEED_RATIO_PHRASE_UNISON = 0.20
+# 以下比例是「和聲軌的振幅 ÷ 主唱軌的振幅」（同一個音高），規則見 _remove_main_vocal_bleed
+BLEED_RATIO_HARD_UNISON = 0.12     # 同音高，低於此值一定是漏音
+BLEED_RATIO_PHRASE_UNISON = 0.20   # 同音高，低於此值看前後的音決定
 BLEED_PHRASE_WINDOW_SEC = 2.0
-BLEED_RATIO_SEMITONE = 0.14
+BLEED_RATIO_SEMITONE = 0.14        # 差 1 半音
+BLEED_UNISON_MIN_OVERLAP = 0.65    # 和主唱重疊達音長的這個比例才算「同時」
+BLEED_SEMITONE_MIN_OVERLAP = 0.70
+BLEED_SEMITONE_MAX_SEC = 0.40      # 差 1 半音的只查比這短的音（滑音、抖音的殘影都很短）
+
+# 泛音假音：Basic Pitch 把泛音當成另一顆音。比較的是力度
+GHOST_UPPER_MAX_VELOCITY = 0.55    # 高 12 或 19 半音的音，力度不到低音的這個比例就刪
+GHOST_UPPER_MIN_OVERLAP = 0.5
+GHOST_LOWER_MAX_VELOCITY = 0.45    # 低 12 半音的音，力度不到高音的這個比例就刪
+GHOST_LOWER_MIN_OVERLAP = 0.6
+
+# 抖音殘影：緊貼主音、差 1 半音的弱音
+CLASH_MIN_OVERLAP = 0.5
+CLASH_MAX_VELOCITY = 0.72          # 力度不到主音的這個比例就刪
+CLASH_SHORT_SEC = 0.18             # 比這短的音放寬到下面這個比例
+CLASH_SHORT_MAX_VELOCITY = 0.85
+
+# 調外雜音：門檻是「絕對力度」和「中位數力度 × 比例」取大的；越弱的音可以刪到越長
+OFF_SCALE_WEAK_VELOCITY = 52.0
+OFF_SCALE_WEAK_RATIO = 0.60
+OFF_SCALE_WEAK_MAX_SEC = 0.25
+OFF_SCALE_FAINT_VELOCITY = 46.0
+OFF_SCALE_FAINT_RATIO = 0.48
+OFF_SCALE_FAINT_MAX_SEC = 0.45
+
+# 和聲是否左右分開錄：Side/Mid 能量比，要比主唱寬（殘響會讓兩軌一起變寬）
+VOCAL_BAND_HZ = [150.0, 4000.0]
+WIDE_MIN_WIDTH_ALONE = 0.35        # 沒有主唱可比時的門檻
+WIDE_MIN_WIDTH = 0.30
+WIDE_MIN_OVER_MAIN = 0.15          # 至少比主唱寬這麼多
 
 _POLY_HARMONICS = (12, 19, 24, 28, 31, 36)  # 估聲部數時排除的上方泛音半音差
 _POLY_HARM_VEL_RATIO = 0.60                  # 泛音力度低於基音此比例才不計入獨立聲部
@@ -51,9 +81,13 @@ def _filter_harmonic_ghosts(notes):
                 if diff not in (12, 19):
                     continue
                 overlap = min(high.end, low.end) - max(high.start, low.start)
-                if overlap >= 0.5 * (high.end - high.start) and high.velocity < 0.55 * low.velocity:
+                if overlap >= GHOST_UPPER_MIN_OVERLAP * (high.end - high.start) and high.velocity < GHOST_UPPER_MAX_VELOCITY * low.velocity:
                     ghosts.add(high_idx)
-                elif diff == 12 and overlap >= 0.6 * (low.end - low.start) and low.velocity < 0.45 * high.velocity:
+                elif (
+                    diff == 12
+                    and overlap >= GHOST_LOWER_MIN_OVERLAP * (low.end - low.start)
+                    and low.velocity < GHOST_LOWER_MAX_VELOCITY * high.velocity
+                ):
                     ghosts.add(low_idx)
     return [n for idx, n in enumerate(notes) if idx not in ghosts]
 
@@ -86,9 +120,9 @@ def _filter_semitone_clashes(notes):
             else:
                 weak_idx, weak, strong = j, b, a
             weak_dur = max(weak.end - weak.start, 1e-6)
-            if overlap >= 0.5 * weak_dur and (
-                weak.velocity < 0.72 * strong.velocity
-                or (weak_dur < 0.18 and weak.velocity < 0.85 * strong.velocity)
+            if overlap >= CLASH_MIN_OVERLAP * weak_dur and (
+                weak.velocity < CLASH_MAX_VELOCITY * strong.velocity
+                or (weak_dur < CLASH_SHORT_SEC and weak.velocity < CLASH_SHORT_MAX_VELOCITY * strong.velocity)
             ):
                 dropped.add(weak_idx)
                 if weak_idx == i:
@@ -104,15 +138,15 @@ def _filter_out_of_scale_weak_notes(notes, scale_pitch_classes, scale_segments=N
     if not notes or (not scale_pitch_classes and not scale_segments):
         return notes
     median_vel = float(np.median([n.velocity for n in notes]))
-    weak_vel = max(52.0, 0.60 * median_vel)
-    very_weak_vel = max(46.0, 0.48 * median_vel)
+    weak_vel = max(OFF_SCALE_WEAK_VELOCITY, OFF_SCALE_WEAK_RATIO * median_vel)
+    very_weak_vel = max(OFF_SCALE_FAINT_VELOCITY, OFF_SCALE_FAINT_RATIO * median_vel)
     kept = []
     for n in notes:
         dur = n.end - n.start
         scale_set = scale_at_time(0.5 * (n.start + n.end), scale_pitch_classes, scale_segments)
         if scale_set and (n.pitch % 12) not in scale_set and (
-            (n.velocity < weak_vel and dur < 0.25)
-            or (n.velocity < very_weak_vel and dur < 0.45)
+            (n.velocity < weak_vel and dur < OFF_SCALE_WEAK_MAX_SEC)
+            or (n.velocity < very_weak_vel and dur < OFF_SCALE_FAINT_MAX_SEC)
         ):
             continue
         kept.append(n)
@@ -183,12 +217,12 @@ def _remove_main_vocal_bleed(notes, main_notes, backing_wav, main_wav, cqt_pair=
                 continue
             overlap = min(n.end, m.end) - max(n.start, m.start)
             s, e = max(n.start, m.start), min(n.end, m.end)
-            if pitch_diff == 0 and overlap >= 0.65 * dur:
+            if pitch_diff == 0 and overlap >= BLEED_UNISON_MIN_OVERLAP * dur:
                 em = _cqt_pitch_amp(cqt_m, m.pitch, s, e)
                 if em > 1e-5:
                     unison_ratios[idx] = _cqt_pitch_amp(cqt_b, n.pitch, s, e) / em
                     break
-            elif pitch_diff == 1 and dur < 0.40 and overlap >= 0.70 * dur:
+            elif pitch_diff == 1 and dur < BLEED_SEMITONE_MAX_SEC and overlap >= BLEED_SEMITONE_MIN_OVERLAP * dur:
                 em = _cqt_pitch_amp(cqt_m, m.pitch, s, e)
                 if em > 1e-5 and (_cqt_pitch_amp(cqt_b, n.pitch, s, e) / em) < BLEED_RATIO_SEMITONE:
                     semitone_bleed.add(idx)
@@ -221,7 +255,7 @@ def _bandpass_stereo_lr(wav_path):
     y, sr = sf.read(wav_path, dtype="float32", always_2d=True)
     if y.shape[1] < 2 or len(y) < 32:
         return None
-    sos = butter(4, [150.0, 4000.0], btype="bandpass", fs=sr, output="sos")
+    sos = butter(4, VOCAL_BAND_HZ, btype="bandpass", fs=sr, output="sos")
     return sr, sosfiltfilt(sos, y[:, 0]), sosfiltfilt(sos, y[:, 1])
 
 
@@ -262,8 +296,8 @@ def _backing_is_wider_than_main(backing_wav, backing_notes, main_wav, main_notes
         return False
     main_width = _stereo_width(main_wav, [(n.start, n.end) for n in (main_notes or [])])
     if main_width is None:
-        return backing_width >= 0.35
-    return backing_width >= max(0.30, main_width + 0.15)
+        return backing_width >= WIDE_MIN_WIDTH_ALONE
+    return backing_width >= max(WIDE_MIN_WIDTH, main_width + WIDE_MIN_OVER_MAIN)
 
 
 def _merge_into_sections(intervals, max_gap_sec=1.0):

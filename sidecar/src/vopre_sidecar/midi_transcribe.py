@@ -45,6 +45,22 @@ from .voice_assign import (
 )
 
 ANALYSIS_SR = 16000
+
+# 前處理：以這個百分位的音量為準（不用最大值，一聲爆音不會把整首壓小），拉到目標值
+LEVEL_PERCENTILE = 99.5
+LEVEL_TARGET = 0.78
+
+# 有沒有和聲：音量門檻取三者最大，但不超過「大聲處 × ACTIVE_MAX_OF_PEAK」
+ACTIVE_OVER_NOISE = 2.5        # 底噪（第 12 百分位）的幾倍
+ACTIVE_OF_PEAK = 0.06          # 大聲處（第 98 百分位）的比例
+ACTIVE_MIN_RMS = 0.0045
+ACTIVE_MAX_OF_PEAK = 0.35
+ACTIVE_MERGE_GAP_SEC = 0.16    # 兩段有聲區間隔不到這麼久就接起來
+
+# 力度：音量相對大聲處的比例，經過曲線對應到 MIN ~ MAX；次方小於 1 會把小聲的音拉高
+VELOCITY_MIN = 48
+VELOCITY_MAX = 124
+VELOCITY_CURVE = 0.65
 logger = logging.getLogger(__name__)
 
 
@@ -79,12 +95,12 @@ def preprocess_vocal_for_midi(wav_path, clean_wav_path, hpf_hz=70.0):
         sos = butter(4, hpf_hz, btype="highpass", fs=sr, output="sos")
         y = sosfiltfilt(sos, y).astype(np.float32)
 
-    ref_level = float(np.percentile(np.abs(y), 99.5)) or float(np.max(np.abs(y)))
+    ref_level = float(np.percentile(np.abs(y), LEVEL_PERCENTILE)) or float(np.max(np.abs(y)))
     if ref_level < 1e-6:
         sf.write(clean_wav_path, np.zeros_like(y, dtype=np.float32), sr)
         return False
 
-    y = _soft_limit(y * (0.78 / ref_level))
+    y = _soft_limit(y * (LEVEL_TARGET / ref_level))
     sf.write(clean_wav_path, y.astype(np.float32), sr, subtype="FLOAT")
     return True
 
@@ -122,7 +138,9 @@ def get_active_backing_intervals(backing_wav_path, pad_sec=0.08):
     if peak_rms < 1e-6:
         return []
     noise_floor = float(np.percentile(rms, 12))
-    threshold = min(max(noise_floor * 2.5, peak_rms * 0.06, 0.0045), peak_rms * 0.35)
+    threshold = min(
+        max(noise_floor * ACTIVE_OVER_NOISE, peak_rms * ACTIVE_OF_PEAK, ACTIVE_MIN_RMS), peak_rms * ACTIVE_MAX_OF_PEAK
+    )
 
     dt = hop_len / sr
     intervals = []
@@ -133,7 +151,7 @@ def get_active_backing_intervals(backing_wav_path, pad_sec=0.08):
             seg_start = max(0.0, t - pad_sec)
         elif not is_active and seg_start is not None:
             seg_end = min(t, len(y) / sr) + pad_sec
-            if intervals and (seg_start - intervals[-1][1]) < 0.16:
+            if intervals and (seg_start - intervals[-1][1]) < ACTIVE_MERGE_GAP_SEC:
                 intervals[-1] = (intervals[-1][0], seg_end)
             else:
                 intervals.append((seg_start, seg_end))
@@ -194,7 +212,7 @@ def _notes_with_velocity(cleaned_wav, notes):
         if level < loud_ref * SILENT_NOTE_RATIO:  # 轉譜模型偶爾在靜音處生出假音
             continue
         rel = float(np.clip(level / loud_ref, 0.0, 1.0))
-        vel = int(np.clip(round(48.0 + (rel ** 0.65) * 76.0), 48, 124))
+        vel = int(np.clip(round(VELOCITY_MIN + (rel ** VELOCITY_CURVE) * (VELOCITY_MAX - VELOCITY_MIN)), VELOCITY_MIN, VELOCITY_MAX))
         out.append(VocalNote(start=start_t, end=end_t, pitch=int(np.clip(round(pitch), 21, 108)), velocity=vel))
     return out
 

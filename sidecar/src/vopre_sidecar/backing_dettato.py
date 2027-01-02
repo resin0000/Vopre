@@ -30,6 +30,11 @@ MAX_MIDI_PITCH = 89
 FILL_MIN_SUPPORT = 0.45      # 音檔中該音高相對當下最強音高的能量比
 FILL_MIN_DURATION_SEC = 0.12
 FILL_MAX_STEP = 7            # 補進的音和同聲部前後鄰音（1 秒內）的最大音程（半音）
+FILL_NEIGHBOUR_SEC = 1.0     # 同聲部裡隔這麼久以內的音才算「鄰音」
+FILL_COVERED_OVERLAP = 0.5   # 骨架裡已有差 1 半音以內的音、重疊超過較短那顆的這個比例：不必補
+FILL_GHOST_MARGIN_SEC = 0.5  # 查泛音鬼音時，前後多看這麼久的骨架音
+FILL_LONE_COST = 6.0         # 沒有鄰音的聲部，當作要跳幾個半音來和其他聲部比
+FILL_VELOCITY = 85
 _LEGATO_SEC = 0.12           # 與 voice_assign 相同：前一音尾巴重疊不到這麼久視為連音換字
 _MIN_NOTE_SEC = 0.07
 
@@ -281,10 +286,10 @@ def fill_in_voices(
             stats["weak"] += 1
             continue
         sounding = [m for lane in voices for m in lane if m.start < cand.end and m.end > cand.start]
-        if any(abs(m.pitch - cand.pitch) <= 1 and _overlap(m, cand) > 0.5 * min(m.end - m.start, duration) for m in sounding):
+        if any(abs(m.pitch - cand.pitch) <= 1 and _overlap(m, cand) > FILL_COVERED_OVERLAP * min(m.end - m.start, duration) for m in sounding):
             stats["covered"] += 1
             continue
-        nearby = [m for lane in voices for m in lane if m.start < cand.end + 0.5 and m.end > cand.start - 0.5]
+        nearby = [m for lane in voices for m in lane if m.start < cand.end + FILL_GHOST_MARGIN_SEC and m.end > cand.start - FILL_GHOST_MARGIN_SEC]
         if is_ghost(cand, nearby):
             stats["ghost"] += 1
             continue
@@ -304,19 +309,19 @@ def fill_in_voices(
             before = [m for m in lane if m.end <= cand.start + _LEGATO_SEC]
             after = [m for m in lane if m.start >= cand.end - _LEGATO_SEC]
             steps = []
-            if before and cand.start - before[-1].end <= 1.0:
+            if before and cand.start - before[-1].end <= FILL_NEIGHBOUR_SEC:
                 steps.append(abs(before[-1].pitch - cand.pitch))
-            if after and after[0].start - cand.end <= 1.0:
+            if after and after[0].start - cand.end <= FILL_NEIGHBOUR_SEC:
                 steps.append(abs(after[0].pitch - cand.pitch))
             if steps and max(steps) > max_step:
                 continue
-            cost = sum(steps) if steps else 6.0
+            cost = sum(steps) if steps else FILL_LONE_COST
             if best is None or cost < best[0]:
                 best = (cost, v)
         if best is None:
             stats["no_lane"] += 1
             continue
-        voices[best[1]].append(pretty_midi.Note(85, cand.pitch, cand.start, cand.end))
+        voices[best[1]].append(pretty_midi.Note(FILL_VELOCITY, cand.pitch, cand.start, cand.end))
         voices[best[1]].sort(key=lambda m: m.start)
         stats["added"] += 1
     return voices, stats

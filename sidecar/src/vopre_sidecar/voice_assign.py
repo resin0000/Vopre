@@ -7,6 +7,25 @@ import pretty_midi
 
 from .backing_filter import _bandpass_stereo_lr, _clean_polyphony_grid
 
+# --- 估聲部數 ---------------------------------------------------------------
+# 三個一組的值依序對應 2、3、4 部：「至少這麼多部同時在唱」的時間要占發聲時間的這個比例，累計也要這麼多秒。
+# 部數越多門檻越低，因為越多部同時唱，模型越難每部都抓到
+POLYPHONY_DT = 0.02                       # 每格幾秒
+SONG_MIN_RATIOS = (0.10, 0.025, 0.008)    # 看整首
+SONG_MIN_SECS = (0.60, 0.40, 0.25)
+WINDOW_SEC = 12.0                         # 再用滑動視窗看局部：只有副歌才有的多部和聲不會被整首稀釋
+WINDOW_STEP_SEC = 2.0
+WINDOW_MIN_ACTIVE_SEC = 3.0               # 視窗裡發聲不到這麼久就不看
+WINDOW_MIN_RATIOS = (0.20, 0.12, 0.05)
+WINDOW_MIN_SECS = (1.20, 0.80, 0.40)
+WIDE_DUO_MIN_RATIO = 0.05                 # 判成 1 部、但和聲左右分開錄：雙音到這個比例與秒數就升為 2 部
+WIDE_DUO_MIN_SEC = 0.5
+SECTION_CHUNK_SEC = 4.0                   # 逐段估計時，長段落切成約這麼長一塊
+SECTION_MIN_RATIOS = {2: 0.10, 3: 0.04, 4: 0.015}
+SECTION_MIN_SECS = {2: 0.25, 3: 0.16, 4: 0.08}
+
+# --- 把音分給各聲部 ---------------------------------------------------------
+# 成本的單位大約是「跳幾個半音」：某個分法的成本比別的低，就選它
 ONSET_GROUP_SEC = 0.055     # 起音相差這麼近的音視為同時開始
 LEGATO_OVERLAP_SEC = 0.12   # 前一顆音的尾巴與新音重疊不到這麼久，視為連音換字（修剪尾巴即可）
 CROSSING_PENALTY = 14.0     # 聲部交錯（上面的聲部唱得比下面低）的額外成本
@@ -15,8 +34,15 @@ STALE_VOICE_PENALTY = 4.5   # 久未發聲軌道的切換懲罰（單聲部優�
 DECAY_TAU_SEC = 1.8         # 音高記憶時間衰減常數（秒）：太久以前的舊音符不再亂吸新段落
 ANCHOR_WEIGHT = 0.45        # 自然音域中心（高／中／低）拉力權重
 PAN_WEIGHT = 5.0            # 左右聲道擺位連續性權重（立體聲分軌和聲時生效）
+PAN_DECAY_SEC = 4.0         # 擺位記憶的時間衰減常數（秒）
+PAN_SMOOTHING = 0.35        # 聲部的擺位往新音的擺位靠近多少（另外 0.65 留給原本的擺位）
+EMPTY_VOICE_ORDER_COST = 0.25  # 同樣是空軌時，優先用上面的聲部
+REGISTER_TOP_PERCENTILE = 82.0     # 最高與最低聲部的音域中心，取全部音高的第幾百分位；中間的聲部平均分配
+REGISTER_BOTTOM_PERCENTILE = 18.0
 
 TRACKLET_GAP_SEC = 0.20     # 相鄰同人數起音組之間，串成無歧義短句（Tracklet）的最大間隔
+TRACKLET_MAX_STEP_SOLO = 3  # 單音短句相鄰兩音最多差幾個半音
+TRACKLET_MAX_STEP_CHORD = 4  # 和弦短句的每個聲部最多差幾個半音
 TRACKLET_LOCK_PENALTY = 10.0  # 拆開無歧義和弦對齊短句的額外懲罰
 DISPLACE_PENALTY = 6.5      # 棄用剛唱完的活躍聲部、轉去喚醒閒置軌的懲罰（避免雙部和聲折返時裂成三軌）
 DISPLACE_ACT_TAU_SEC = 0.25   # 活躍聲部的時間衰減常數（平滑過渡，避免邊界硬切）
@@ -42,7 +68,7 @@ def estimate_backing_voice_count(notes, sections, stereo_wide=False):
     """
     if not notes:
         return 0
-    dt = 0.02
+    dt = POLYPHONY_DT
     poly = _clean_polyphony_grid(notes, dt=dt, tail_trim=0.10)
     all_active = poly[poly > 0]
     if len(all_active) == 0:
@@ -57,21 +83,21 @@ def estimate_backing_voice_count(notes, sections, stereo_wide=False):
                 level = k
         return level
 
-    estimate = level_for(all_active, (0.10, 0.025, 0.008), (0.60, 0.40, 0.25))
+    estimate = level_for(all_active, SONG_MIN_RATIOS, SONG_MIN_SECS)
 
-    win = int(round(12.0 / dt))
-    step = int(round(2.0 / dt))
+    win = int(round(WINDOW_SEC / dt))
+    step = int(round(WINDOW_STEP_SEC / dt))
     for i in range(0, max(1, len(poly) - win + 1), step):
         seg = poly[i:i + win]
         seg_active = seg[seg > 0]
-        if len(seg_active) * dt >= 3.0:
-            estimate = max(estimate, level_for(seg_active, (0.20, 0.12, 0.05), (1.20, 0.80, 0.40)))
+        if len(seg_active) * dt >= WINDOW_MIN_ACTIVE_SEC:
+            estimate = max(estimate, level_for(seg_active, WINDOW_MIN_RATIOS, WINDOW_MIN_SECS))
 
     if (
         estimate == 1
         and stereo_wide
-        and float(np.mean(all_active >= 2)) >= 0.05
-        and int(np.sum(all_active >= 2)) * dt >= 0.5
+        and float(np.mean(all_active >= 2)) >= WIDE_DUO_MIN_RATIO
+        and int(np.sum(all_active >= 2)) * dt >= WIDE_DUO_MIN_SEC
     ):
         estimate = 2
     return estimate
@@ -83,7 +109,7 @@ def estimate_section_voice_counts(notes, sections, max_voices):
     使用乾淨同時發聲數與隨聲部數遞減的門檻（2/3/4 部：10%/4%/1.5%，最短 0.25/0.16/0.08 秒）；
     相鄰同數量的塊合併。
     """
-    dt = 0.02
+    dt = POLYPHONY_DT
     ordered = sorted(notes, key=lambda n: n.start)
     poly_full = _clean_polyphony_grid(ordered, dt=dt, tail_trim=0.06)
     chunks = []
@@ -92,14 +118,14 @@ def estimate_section_voice_counts(notes, sections, max_voices):
         for n in ordered:
             if n.start < s or n.start >= e:
                 continue
-            if n.start - start >= 4.0 and n.start >= reach - 0.1:
+            if n.start - start >= SECTION_CHUNK_SEC and n.start >= reach - 0.1:
                 chunks.append((start, n.start))
                 start = n.start
             reach = max(reach, n.end)
         chunks.append((start, max(e, reach)))
 
-    ratios = {2: 0.10, 3: 0.04, 4: 0.015}
-    min_secs = {2: 0.25, 3: 0.16, 4: 0.08}
+    ratios = SECTION_MIN_RATIOS
+    min_secs = SECTION_MIN_SECS
     counts = []
     for s, e in chunks:
         a = max(0, int(s / dt))
@@ -148,7 +174,7 @@ def _compute_register_anchors(notes, num_voices):
         return [60.0] * num_voices
     if num_voices == 1:
         return [float(np.median(pitches))]
-    quantiles = np.linspace(82.0, 18.0, num_voices)
+    quantiles = np.linspace(REGISTER_TOP_PERCENTILE, REGISTER_BOTTOM_PERCENTILE, num_voices)
     return [float(np.percentile(pitches, q)) for q in quantiles]
 
 
@@ -177,7 +203,7 @@ def _build_chord_safe_locks(notes):
         t2 = g2[0].start
         if not all(0.0 <= t2 - u.end <= TRACKLET_GAP_SEC or (0.0 < u.end - t2 <= LEGATO_OVERLAP_SEC) for u in g1):
             continue
-        max_step = 3 if len(g1) == 1 else 4
+        max_step = TRACKLET_MAX_STEP_SOLO if len(g1) == 1 else TRACKLET_MAX_STEP_CHORD
         if max(abs(v.pitch - u.pitch) for u, v in zip(g1, g2)) <= max_step:
             for u, v in zip(g1, g2):
                 locked_prev[id(v)] = u
@@ -223,9 +249,9 @@ def _assignment_cost(
             if use_pan and note_pans is not None and voice_pan[v] is not None:
                 n_pan = note_pans.get(id(note))
                 if n_pan is not None:
-                    cost += PAN_WEIGHT * math.exp(-gap / 4.0) * abs(voice_pan[v] - n_pan)
+                    cost += PAN_WEIGHT * math.exp(-gap / PAN_DECAY_SEC) * abs(voice_pan[v] - n_pan)
         else:
-            cost += EMPTY_VOICE_PENALTY + ANCHOR_WEIGHT * abs(anchors[v] - note.pitch) + 0.25 * v
+            cost += EMPTY_VOICE_PENALTY + ANCHOR_WEIGHT * abs(anchors[v] - note.pitch) + EMPTY_VOICE_ORDER_COST * v
             woke_idle += 1.0
 
         if locked_prev:
@@ -249,7 +275,10 @@ def _assignment_cost(
 
 def _section_targets_and_home(section_notes, k, num_voices, full_notes):
     pitches = np.array([n.pitch for n in section_notes], dtype=float)
-    targets = [float(np.percentile(pitches, q)) for q in (np.linspace(82.0, 18.0, k) if k > 1 else [50.0])]
+    targets = [
+        float(np.percentile(pitches, q))
+        for q in (np.linspace(REGISTER_TOP_PERCENTILE, REGISTER_BOTTOM_PERCENTILE, k) if k > 1 else [50.0])
+    ]
     full_home = None
     if full_notes:
         now = float(np.mean([n.start for n in section_notes]))
@@ -363,7 +392,7 @@ def _search_voices(notes, num_voices, note_pans, use_pan, section_counts, full_n
                     new_path = (v, note, new_path)
                     n_pan = None if note_pans is None else note_pans.get(id(note))
                     if n_pan is not None:
-                        new_pan[v] = n_pan if new_pan[v] is None else (0.35 * n_pan + 0.65 * new_pan[v])
+                        new_pan[v] = n_pan if new_pan[v] is None else (PAN_SMOOTHING * n_pan + (1.0 - PAN_SMOOTHING) * new_pan[v])
                 key = (tuple(id(x[0]) if x else 0 for x in new_tails), tuple(lanes))
                 if key not in candidates or total < candidates[key][0]:
                     candidates[key] = (total, new_tails, new_pan, lanes, new_path)
