@@ -53,3 +53,36 @@ def test_chunks_are_reported_as_progress():
     with progress.separator_progress(seen.append):
         model.separate(torch.rand(2, 44100 * 20), 44100)
     assert seen[-1] == 1.0 and len(seen) > 2
+
+
+def test_reloading_another_model_restores_original_separate(tmp_path, monkeypatch):
+    calls = []
+
+    class FakeSeparator:
+        model_file_dir = str(tmp_path)
+        output_dir = str(tmp_path)
+
+        def download_file_if_not_exists(self, url, path):
+            pass
+
+        def load_model(self, model_filename):
+            calls.append(("load", model_filename))
+
+        def separate(self, path):
+            calls.append(("separate_orig", path))
+            return ["orig.wav"]
+
+    sep = FakeSeparator()
+    stem_fission.use_stem_fission(sep)
+    monkeypatch.setattr(stem_fission.StemSeparator, "from_pretrained", classmethod(lambda cls, *a, **kw: "sf_model"))
+    monkeypatch.setattr(stem_fission, "_separate", lambda model, path, out: calls.append(("separate_sf", model, path)) or ["sf.wav"])
+
+    sep.load_model(STEM_FISSION_MODEL)
+    assert sep.separate("a.wav") == ["sf.wav"]
+    sep.load_model("Kim_Vocal_2.onnx")
+    assert sep.separate("b.wav") == ["orig.wav"]
+    assert calls == [
+        ("separate_sf", "sf_model", "a.wav"),
+        ("load", "Kim_Vocal_2.onnx"),
+        ("separate_orig", "b.wav"),
+    ]

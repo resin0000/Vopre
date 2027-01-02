@@ -23,18 +23,27 @@ def _dtype():
 
 def use_stem_fission(separator) -> None:
     load_listed = separator.load_model
+    separate_listed = separator.separate
+    loaded = None
 
     def load_model(model_filename):
+        nonlocal loaded
         if model_filename != STEM_FISSION_MODEL:
+            loaded = None
             return load_listed(model_filename=model_filename)
         for file in LOCAL_SEPARATORS[STEM_FISSION_MODEL].files:
             separator.download_file_if_not_exists(file.url, os.path.join(separator.model_file_dir, file.name))
-        model = StemSeparator.from_pretrained(
+        loaded = StemSeparator.from_pretrained(
             "v1-Small", stems=["vocals"], dtype=_dtype(), weights_dir=separator.model_file_dir,
         )
-        separator.separate = lambda path: _separate(model, path, separator.output_dir)
+
+    def separate(path, *args, **kwargs):
+        if loaded is not None:
+            return _separate(loaded, path, separator.output_dir)
+        return separate_listed(path, *args, **kwargs)
 
     separator.load_model = load_model
+    separator.separate = separate
 
 
 def _separate(model, path, output_dir):
