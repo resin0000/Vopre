@@ -11,7 +11,7 @@ import time
 from contextlib import contextmanager
 
 from . import runtime_env  # noqa: F401  # 必須最先載入：設定 CPU 執行緒上限
-from .local_models import LEAP_XE_VOCAL_MODEL
+from .model_choices import DEREVERB, SEPARATION
 from .runtime_env import CPU_THREADS
 
 SITE_PACKAGES = sysconfig.get_paths()["purelib"]
@@ -76,58 +76,31 @@ os.makedirs(MODEL_DIR, exist_ok=True)
 # ---------------------------------------------------------------------------
 # 分離模型
 # ---------------------------------------------------------------------------
-# 品質版（RoFormer）：第一階段全人聲／伴奏 + 第二階段主唱／和聲
-# 2026-12-29 由 BS-RoFormer 1297 + anvuew 改成 Leap Xe + Gabox：Leap Xe 較小較快；Gabox 實聽時
-# 主唱比較不會漏進和聲。
-QUALITY_VOCAL_MODEL = LEAP_XE_VOCAL_MODEL
-QUALITY_KARAOKE_MODEL = "mel_band_roformer_karaoke_gabox.ckpt"
-
-# 第二階段：主唱 / 和聲（輸出 (Vocals) = 主唱、(Instrumental) = 和聲）。
-# 2026-12-17 實聽比較後由 aufr33 改為 anvuew。三個 Karaoke 模型平均融合（aufr33、gabox_v2、becruily）
-# 測過較差；分離前先去混響／去回音也較差（和聲被當成殘響拿掉），所以直接分離原始人聲。
-KARAOKE_MODEL_NAME = "bs_roformer_karaoke_anvuew.ckpt"
-
-# 效能版（MDX 輕量）：體積約 120 MB、速度大幅加快，適合 CPU／筆電／普及使用
-MDX_VOCAL_MODEL = "Kim_Vocal_2.onnx"
-MDX_VOCFT_MODEL = "UVR-MDX-NET-Voc_FT.onnx"
-MDX_KARAOKE_MODEL = "UVR_MDXNET_KARA_2.onnx"
-
+# 各品質用哪些模型寫在 model_choices.yml；這裡只整理成程式用的樣子。
+# 舊快取沒記去混響模型時就是這一個，所以它不跟著 model_choices.yml 改。
 DEREVERB_MODEL_NAME = "UVR-DeEcho-DeReverb.pth"
 
 # Optional step 3: de-reverb the lead vocal copy MIDI is made from (never the backing: it strips harmony; the stems in the pack
 # stay as separated). The app's automatic mode picks the model by tier (fast / balanced / quality,
-# the same names as SEP_MODES) and strength: "balanced" keeps a little room, "heavy" takes out the
-# most. The fast tier uses the small VR models; the others anvuew's Mel-RoFormers (about 870 MB;
-# SDR 18.81 for "less aggressive", 19.17 for the full one on his de-reverb test set).
-_MBR_DEREVERB = {
-    "balanced": "dereverb_mel_band_roformer_less_aggressive_anvuew_sdr_18.8050.ckpt",
-    "heavy": "dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt",
-}
-DEREVERB_TIERS = {
-    "fast": {"balanced": "UVR-De-Reverb-aufr33-jarredou.pth", "heavy": DEREVERB_MODEL_NAME},
-    "balanced": dict(_MBR_DEREVERB),
-    "quality": dict(_MBR_DEREVERB),
-}
+# the same names as SEP_MODES) and strength: "balanced" keeps a little room, "heavy" takes out the most.
+DEREVERB_TIERS = DEREVERB
 # What job.run uses when the request leaves dereverb out (what every job did before it was optional).
 DEFAULT_DEREVERB = DEREVERB_MODEL_NAME
 
-SEP_MODES = {
-    "fast": {
-        "quality_name": "MDX (Kim_Vocal_2 + UVR_MDXNET_KARA_2)",
-        "stage1": MDX_VOCAL_MODEL,
-        "stage2": MDX_KARAOKE_MODEL,
-    },
-    "balanced": {
-        "quality_name": "UVR-MDX-NET-Voc_FT + BS-RoFormer Karaoke (anvuew)",
-        "stage1": MDX_VOCFT_MODEL,
-        "stage2": KARAOKE_MODEL_NAME,
-    },
-    "quality": {
-        "quality_name": "BS-RoFormer Leap Xe + MelBand RoFormer Karaoke (Gabox)",
-        "stage1": QUALITY_VOCAL_MODEL,
-        "stage2": QUALITY_KARAOKE_MODEL,
-    },
+# 這些組合的快取是用這些名字記的，改名會讓已經分離過的歌全部重跑。新的組合不用加
+_CACHE_NAMES = {
+    ("Kim_Vocal_2.onnx", "UVR_MDXNET_KARA_2.onnx"): "MDX (Kim_Vocal_2 + UVR_MDXNET_KARA_2)",
+    ("UVR-MDX-NET-Voc_FT.onnx", "bs_roformer_karaoke_anvuew.ckpt"): "UVR-MDX-NET-Voc_FT + BS-RoFormer Karaoke (anvuew)",
+    ("bs_leap_xe_voc.ckpt", "mel_band_roformer_karaoke_gabox.ckpt"): "BS-RoFormer Leap Xe + MelBand RoFormer Karaoke (Gabox)",
 }
+
+
+def _sep_info(stage1, stage2):
+    name = _CACHE_NAMES.get((stage1, stage2), f"Custom ({stage1} + {stage2})")
+    return {"quality_name": name, "stage1": stage1, "stage2": stage2}
+
+
+SEP_MODES = {tier: _sep_info(m["vocals"], m["karaoke"]) for tier, m in SEPARATION.items()}
 DEFAULT_SEP_MODE = "fast"
 
 
@@ -153,7 +126,7 @@ def resolve_sep_mode(sep_mode, custom_sep=None):
     for info in SEP_MODES.values():
         if (info["stage1"], info["stage2"]) == (stage1, stage2):
             return info
-    return {"quality_name": f"Custom ({stage1} + {stage2})", "stage1": stage1, "stage2": stage2}
+    return _sep_info(stage1, stage2)
 
 
 # 拍點偵測模型（beat_this），由前端下載到 models 資料夾（見 models.py）。

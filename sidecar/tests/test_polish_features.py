@@ -227,12 +227,11 @@ class PolishFeaturesTest(unittest.TestCase):
         from vopre_sidecar import models
 
         self.assertEqual(list(cfg.SEP_MODES.keys()), ["fast", "balanced", "quality"])
-        self.assertEqual(cfg.SEP_MODES["balanced"]["stage1"], "UVR-MDX-NET-Voc_FT.onnx")
-        self.assertEqual(cfg.SEP_MODES["balanced"]["stage2"], "bs_roformer_karaoke_anvuew.ckpt")
 
         cat = models.catalog(allow_network=False)
-        self.assertEqual(cat["sep_modes"]["balanced"], ["UVR-MDX-NET-Voc_FT.onnx", "bs_roformer_karaoke_anvuew.ckpt"])
-        self.assertIn("UVR-MDX-NET-Voc_FT.onnx", cat["models"])
+        balanced = cfg.SEP_MODES["balanced"]
+        self.assertEqual(cat["sep_modes"]["balanced"], [balanced["stage1"], balanced["stage2"]])
+        self.assertIn(balanced["stage1"], cat["models"])
 
 if __name__ == "__main__":
     unittest.main()

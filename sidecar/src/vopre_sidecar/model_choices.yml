@@ -1,0 +1,48 @@
+# Vopre 用哪些分離模型。換模型、藏模型都只改這一份，改完跑一次 pytest 會檢查有沒有打錯。
+#
+# 模型名稱 = audio-separator 的檔名（介面「模型」頁看得到）。
+# 它的清單裡沒有的模型，先到 local_models.py 加一筆，再把檔名寫在這裡。
+# 介面上的模型說明在 crates/vopre-app/notes/model_notes.toml。
+
+# 各品質的分離模型。vocals：歌 → 人聲＋伴奏；karaoke：人聲 → 主唱＋和聲
+separation:
+  fast:  # MDX 輕量，約 120 MB，適合 CPU／筆電
+    vocals: Kim_Vocal_2.onnx
+    karaoke: UVR_MDXNET_KARA_2.onnx
+  balanced:
+    vocals: UVR-MDX-NET-Voc_FT.onnx
+    karaoke: bs_roformer_karaoke_anvuew.ckpt
+  quality:  # Gabox 實聽時主唱比較不會漏進和聲
+    vocals: bs_leap_xe_voc.ckpt
+    karaoke: mel_band_roformer_karaoke_gabox.ckpt
+
+# 轉 MIDI 前的主唱去混響。balanced：留一點空間感；heavy：去得最乾淨
+dereverb:
+  fast:
+    balanced: UVR-De-Reverb-aufr33-jarredou.pth
+    heavy: UVR-DeEcho-DeReverb.pth
+  balanced:
+    balanced: dereverb_mel_band_roformer_less_aggressive_anvuew_sdr_18.8050.ckpt
+    heavy: dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt
+  quality:
+    balanced: dereverb_mel_band_roformer_less_aggressive_anvuew_sdr_18.8050.ckpt
+    heavy: dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt
+
+# 不給使用者選的模型，例如：
+#   hidden:
+#     - some_model.ckpt
+# 已經下載的人還是看得到，才能繼續用或刪掉。
+hidden: []
+
+# 下載前顯示的大約大小（MB）。上面用到的模型都要有；local_models.py 的模型不用寫，會自己算
+sizes_mb:
+  Kim_Vocal_2.onnx: 67
+  UVR-MDX-NET-Voc_FT.onnx: 67
+  UVR_MDXNET_KARA_2.onnx: 53
+  model_bs_roformer_ep_317_sdr_12.9755.ckpt: 610
+  mel_band_roformer_karaoke_gabox.ckpt: 871
+  bs_roformer_karaoke_anvuew.ckpt: 204
+  UVR-DeEcho-DeReverb.pth: 213
+  UVR-De-Reverb-aufr33-jarredou.pth: 59
+  dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt: 871
+  dereverb_mel_band_roformer_less_aggressive_anvuew_sdr_18.8050.ckpt: 871

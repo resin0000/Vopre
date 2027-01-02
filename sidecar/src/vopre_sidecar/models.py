@@ -24,6 +24,7 @@ fits (the two separation steps, or the optional de-reverb); it is a name heurist
 from __future__ import annotations
 
 import logging
+import math
 import os
 import posixpath
 import re
@@ -34,25 +35,16 @@ import threading
 from . import backing_dettato
 from .config import BACKING_ENGINE, BEAT_THIS_CHECKPOINT, DEREVERB_TIERS, MODEL_DIR, SEP_MODES
 from .game_engine import GAME_MODEL_VARIANTS, game_zip_name, is_game_model_installed
-from .local_models import LEAP_XE_VOCAL_MODEL, LOCAL_SEPARATORS
+from .local_models import LOCAL_SEPARATORS
+from .model_choices import HIDDEN, SIZES_MB
 
 STEP_VOCALS = "vocals"  # step 1: song → vocals + instrumental
 STEP_KARAOKE = "karaoke"  # step 2: vocals → lead + backing
 STEP_DEREVERB = "dereverb"  # step 3 (optional): lead → dry copy for MIDI
 
-# Approximate download sizes (MB), only for "about 1.2 GB" hints before a download
+# Approximate download sizes (MB), only for "about 1.2 GB" hints before a download. Those of the
+# separation models are in model_choices.yml.
 _SIZE_MB = {
-    "Kim_Vocal_2.onnx": 67,
-    "UVR-MDX-NET-Voc_FT.onnx": 67,
-    "UVR_MDXNET_KARA_2.onnx": 53,
-    "model_bs_roformer_ep_317_sdr_12.9755.ckpt": 610,
-    LEAP_XE_VOCAL_MODEL: 256,
-    "mel_band_roformer_karaoke_gabox.ckpt": 871,
-    "bs_roformer_karaoke_anvuew.ckpt": 204,
-    "UVR-DeEcho-DeReverb.pth": 213,
-    "UVR-De-Reverb-aufr33-jarredou.pth": 59,
-    "dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt": 871,
-    "dereverb_mel_band_roformer_less_aggressive_anvuew_sdr_18.8050.ckpt": 871,
     "beat_this": 77,
     backing_dettato.DETTATO_MODEL_ID: 82,
     "game:small": 44,
@@ -326,17 +318,29 @@ def _separator_info(arch: str, friendly_name: str, info: dict) -> dict:
     }
 
 
+def _separator_size_mb(model_id: str) -> int:
+    """0 when unknown. Our own models list their exact sizes."""
+    local = LOCAL_SEPARATORS.get(model_id)
+    if local is not None:
+        return math.ceil(sum(f.size for f in local.files) / 1024**2)
+    return SIZES_MB.get(model_id, 0)
+
+
 def _build_catalog(allow_network: bool) -> dict:
     separators, sep_files, list_files = _separator_files(allow_network)
     for model_id, local in LOCAL_SEPARATORS.items():
         info = {"filename": model_id, "stems": local.stems}
         separators[model_id] = _separator_info("MDXC", local.name, info)
         sep_files[model_id] = [_file(f.url, f.name, f.size, f.sha256) for f in local.files]
+    for model_id in HIDDEN & set(sep_files):
+        # Someone who already has it can still use or delete it
+        if not os.path.isfile(_local(sep_files[model_id][0]["path"])):
+            del separators[model_id], sep_files[model_id]
     missing_presets = set(separator_models()) - set(sep_files)
     if missing_presets:
         raise ValueError(f"the installed audio-separator doesn't list {sorted(missing_presets)}")
     models = {
-        model_id: {"name": separators[model_id]["name"], "size_mb": _SIZE_MB.get(model_id, 0), "files": files}
+        model_id: {"name": separators[model_id]["name"], "size_mb": _separator_size_mb(model_id), "files": files}
         for model_id, files in sep_files.items()
     }
     models[SEPARATOR_LISTS] = {"name": "audio-separator model lists", "size_mb": 1, "files": list_files}

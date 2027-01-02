@@ -1,0 +1,35 @@
+"""讀 model_choices.yml：各品質用哪些分離模型、藏哪些模型。要換模型請改那份檔案，不是這裡。"""
+
+from importlib import resources
+
+import yaml
+
+TIERS = ("fast", "balanced", "quality")
+
+
+def _tiers(data, section, keys):
+    """{品質: {欄位: 模型}}；少寫、多寫或空白時說清楚是哪裡。"""
+    tiers = data.get(section) or {}
+    if set(tiers) != set(TIERS):
+        raise ValueError(f"model_choices.yml: {section} needs exactly {', '.join(TIERS)}")
+    for tier in TIERS:
+        models = tiers[tier]
+        if set(models or {}) != set(keys) or not all(isinstance(m, str) and m for m in models.values()):
+            raise ValueError(f"model_choices.yml: {section}.{tier} needs exactly {', '.join(keys)}")
+    return {tier: dict(tiers[tier]) for tier in TIERS}
+
+
+def parse(text):
+    data = yaml.safe_load(text)
+    separation = _tiers(data, "separation", ("vocals", "karaoke"))
+    dereverb = _tiers(data, "dereverb", ("balanced", "heavy"))
+    hidden = frozenset(data.get("hidden") or ())
+    used = {m for tiers in (separation, dereverb) for models in tiers.values() for m in models.values()}
+    if hidden & used:
+        raise ValueError(f"model_choices.yml: hidden models are still used: {', '.join(sorted(hidden & used))}")
+    return separation, dereverb, hidden, dict(data.get("sizes_mb") or {})
+
+
+SEPARATION, DEREVERB, HIDDEN, SIZES_MB = parse(
+    resources.files(__package__).joinpath("model_choices.yml").read_text(encoding="utf-8")
+)

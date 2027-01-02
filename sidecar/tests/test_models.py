@@ -13,6 +13,7 @@ import pytest
 import requests
 
 from vopre_sidecar import config, models
+from vopre_sidecar.local_models import LEAP_XE_VOCAL_MODEL
 
 DATA = Path(__file__).parent / "data"
 REAL_MODELS = Path(__file__).resolve().parents[2] / ".data" / "models"
@@ -50,7 +51,7 @@ def test_catalog_shape(models_dir):
     referenced |= dereverb
     referenced |= {m for ids in cat["lyric_models"].values() for m in ids}
     assert referenced | set(cat["separators"]) == set(cat["models"])
-    assert {"Kim_Vocal_2.onnx", "game:small", "beat_this", config.DEREVERB_MODEL_NAME} <= referenced
+    assert {config.SEP_MODES["fast"]["stage1"], "game:small", "beat_this"} <= referenced
     # De-reverb is optional: its models are presets, never "shared"
     assert not dereverb & set(cat["shared"])
     for model_id in dereverb:
@@ -116,7 +117,7 @@ def test_separators_in_catalog(models_dir):
     assert seps["model_bs_roformer_ep_317_sdr_12.9755.ckpt"]["arch"] == "MDXC"
     for info in seps.values():
         assert set(info) == {"name", "arch", "stems", "sdr", "steps"}
-        assert info["arch"] in {"VR", "MDX", "MDXC", "Demucs"}
+        assert info["arch"] in {"VR", "MDX", "MDXC", "Demucs", "Stem Fission"}
         assert info["name"] and ":" not in info["name"]
         assert all(s == s.lower() for s in info["stems"])
         assert all(isinstance(v, float) for v in info["sdr"].values())
@@ -360,7 +361,7 @@ def test_local_separator_loads_only_installed_files(models_dir, tmp_path):
     """A model audio-separator doesn't list: its files come from our own registry, and are never fetched."""
     from vopre_sidecar import audio_sep
 
-    model = config.QUALITY_VOCAL_MODEL
+    model = LEAP_XE_VOCAL_MODEL
     sep = audio_sep._separator(output_dir=str(tmp_path))
     with pytest.raises(audio_sep.ModelFileMissing):
         sep.load_model(model_filename=model)
