@@ -4,6 +4,7 @@ import tempfile
 import unittest
 
 import numpy as np
+import pytest
 
 try:
     import pretty_midi
@@ -220,6 +221,7 @@ class PolishFeaturesTest(unittest.TestCase):
         kept = mt._filter_out_of_scale_weak_notes(notes, global_key.scale_pitch_classes, scale_segments=scale_segs)
         self.assertEqual([(n.pitch, n.start) for n in kept], [(61, 60.0), (60, 10.0)])
 
+    @pytest.mark.usefixtures("models_dir")
     def test_three_tier_sep_modes_in_the_catalog(self):
         from vopre_sidecar import config as cfg
         from vopre_sidecar import models

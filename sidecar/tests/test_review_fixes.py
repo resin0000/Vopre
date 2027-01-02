@@ -39,6 +39,7 @@ def test_numbers_and_defaults():
     assert _number({"mmo_backing_gain_db": -3}, "mmo_backing_gain_db", 0.0, float) == -3.0
 
 
+@pytest.mark.usefixtures("models_dir")
 def test_lyric_catalog_pins_checksums():
     from vopre_sidecar import models
 

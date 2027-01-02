@@ -30,17 +30,6 @@ def _no_network(monkeypatch):
     monkeypatch.setattr(torch.hub, "load_state_dict_from_url", refuse)
 
 
-@pytest.fixture
-def models_dir():
-    """An empty models folder with UVR's list in it; the catalog cache is reset around each test."""
-    shutil.rmtree(config.MODEL_DIR, ignore_errors=True)
-    os.makedirs(config.MODEL_DIR)
-    shutil.copy(DATA / "download_checks.json", config.MODEL_DIR)
-    models._cached = None
-    yield Path(config.MODEL_DIR)
-    models._cached = None
-
-
 def _install(catalog, model_ids, root):
     for model_id in model_ids:
         for f in catalog["models"][model_id]["files"]:

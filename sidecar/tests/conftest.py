@@ -4,6 +4,7 @@ import atexit
 import os
 import shutil
 import tempfile
+from pathlib import Path
 
 import pytest
 
@@ -21,3 +22,16 @@ def _forget_song_folders():
         os.remove(os.path.join(_DATA, "song_folders.json"))
     except FileNotFoundError:
         pass
+
+
+@pytest.fixture
+def models_dir():
+    """An empty models folder with UVR's list in it; the catalog cache is reset around each test."""
+    from vopre_sidecar import config, models  # only after the environment above is set
+
+    shutil.rmtree(config.MODEL_DIR, ignore_errors=True)
+    os.makedirs(config.MODEL_DIR)
+    shutil.copy(Path(__file__).parent / "data" / "download_checks.json", config.MODEL_DIR)
+    models._cached = None
+    yield Path(config.MODEL_DIR)
+    models._cached = None
