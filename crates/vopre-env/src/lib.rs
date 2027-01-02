@@ -240,9 +240,43 @@ pub fn ensure_ffmpeg(
             });
     };
     let version = pins.ffmpeg_version;
-    data.install_tool(&format!("ffmpeg-{version}"), |scratch| {
-        progress(Progress::Step(format!("Downloading FFmpeg {version}")));
-        tools::install_pins(scratch, "FFmpeg", pins.ffmpeg, cancel, progress)
+    let mut install = || {
+        data.install_tool(&format!("ffmpeg-{version}"), |scratch| {
+            progress(Progress::Step(format!("Downloading FFmpeg {version}")));
+            tools::install_pins(scratch, "FFmpeg", pins.ffmpeg, cancel, progress)
+        })
+    };
+    let dir = install()?;
+    if ffmpeg_runs(&dir) {
+        return Ok(dir);
+    }
+    // The folder is there but the programs are gone or broken (cloud sync, antivirus, ...).
+    log::warn!(
+        "FFmpeg in {} does not run, installing it again",
+        dir.display()
+    );
+    fs::remove_dir_all(&dir)?;
+    let dir = install()?;
+    if ffmpeg_runs(&dir) {
+        return Ok(dir);
+    }
+    Err(Error::Unsupported(format!(
+        "FFmpeg in {} cannot run. If the data folder is in iCloud Drive or another synced \
+         folder, move it to a local one.",
+        dir.display()
+    )))
+}
+
+/// Whether both `ffmpeg` and `ffprobe` in `dir` start.
+fn ffmpeg_runs(dir: &Path) -> bool {
+    ["ffmpeg", "ffprobe"].iter().all(|name| {
+        let mut cmd = Command::new(dir.join(format!("{name}{EXE}")));
+        cmd.arg("-version")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        hide_window(&mut cmd);
+        cmd.status().is_ok_and(|status| status.success())
     })
 }
 
@@ -792,6 +826,19 @@ mod tests {
     use std::time::Instant;
 
     use super::*;
+
+    #[test]
+    fn ffmpeg_does_not_run_when_its_files_are_gone_or_broken() {
+        let dir = env::temp_dir().join(format!("vopre-ffmpeg-check-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        assert!(!ffmpeg_runs(&dir));
+        for name in ["ffmpeg", "ffprobe"] {
+            fs::write(dir.join(format!("{name}{EXE}")), "").unwrap();
+        }
+        assert!(!ffmpeg_runs(&dir));
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn stale_envs_and_sources_are_moved_out_and_deleted() {
