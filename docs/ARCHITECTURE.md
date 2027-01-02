@@ -1,7 +1,7 @@
 # Architecture
 
 A native app (Rust) manages one data folder and drives a headless Python **sidecar** that does
-the AI work. The app owns everything the user sees (UI, text in three languages, audio preview,
+the AI work. The app owns everything the user sees (UI, text in five languages, audio preview,
 setup); the sidecar only computes.
 
 ```text
@@ -67,6 +67,9 @@ beat_this checkpoints. The app downloads them (`vopre-env::download_models`: `.p
 HTTP Range resume, size/SHA-256 check, cancellable). The sidecar never downloads anything;
 `job.run` fails with `MODELS_MISSING` if a file is absent.
 
+Which models the quality tiers use, which are hidden from the list and their shown sizes are all in
+`sidecar/src/vopre_sidecar/model_choices.yml`.
+
 ## Data folder
 
 The user picks one folder; nothing else on the system is touched. There are no registry entries
@@ -120,5 +123,5 @@ and only does what is missing. A second run takes about 50 ms.
 | UI | nsh (`vopre-app`): data folder → setup → job screen |
 | Model downloads | In Rust (`vopre-env`), list from the sidecar's `models.catalog` |
 | FFmpeg on macOS/Linux | Pinned 9.1 builds; Linux needs glibc ≥ 2.35. Untested on those OSes |
-| Model mirrors | One URL per file (audio-separator's first choice); no fallback mirror yet |
-| macOS GPU (MPS) | Not wired in the pipeline yet (only CUDA or CPU) |
+| Model mirrors | audio-separator's first choice, then its other URLs for the same file when that one fails |
+| macOS GPU (MPS) | Used for PyTorch models, except Stem Fission. ONNX models run on the CPU unless `VOPRE_ONNX_COREML=1` |

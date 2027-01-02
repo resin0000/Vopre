@@ -245,7 +245,7 @@ def resolve_compute_device(device_choice="auto"):
 def compute_device_context(use_gpu):
     """
     若強制使用 CPU，暫時隱藏 CUDA 與 Apple GPU（MPS）。分離套件與 Dettato 會自己挑裝置，
-    所以要從 torch 的偵測函式擋。（同一時間只會有一條處理流程，見 app.py）
+    所以要從 torch 的偵測函式擋。（同一時間只會有一條處理流程，見 rpc.py）
     """
     if use_gpu:
         yield

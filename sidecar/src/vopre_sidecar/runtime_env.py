@@ -2,7 +2,7 @@
 執行環境變數設定（必須在 numpy / torch 等套件載入「之前」匯入）。
 
 數學函式庫（OpenBLAS、MKL、OpenMP）只會在第一次載入時讀取執行緒上限，
-所以 app.py 與 launcher.py 的第一個 import 就是本檔，避免純 CPU 推論佔滿整台電腦。
+所以 __main__.py 與 config.py 都最先匯入本檔，避免純 CPU 推論佔滿整台電腦。
 CPU 使用上限固定為 60%：執行緒數照此設定；Windows 另外限制可用核心，ONNX Runtime 也一併受限。
 """
 import os
