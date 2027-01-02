@@ -12,6 +12,7 @@ import sys
 import tempfile
 import threading
 import zipfile
+from dataclasses import replace
 
 import librosa
 import numpy as np
@@ -260,11 +261,20 @@ def _asr_tokens(result):
     return result.get("text", "").split() if tokens is None else tokens
 
 
+# ASR 會輸出、但 KATA_TO_ROMAJI 沒有或對應到罕用寫法的拍
+_EXTRA_KANA = {
+    "hu": "ふ", "wu": "う", "yi": "い", "si": "し", "zi": "じ", "tya": "ちゃ", "dyu": "でゅ",
+    "ye": "いぇ", "bye": "びぇ", "pye": "ぴぇ", "tso": "つぉ",
+}
+
+
 def _romaji_to_kana():
+    """羅馬字一拍 → 平假名。同音的假名用表裡排在前面的：o 是「お」，不是「を」或小寫的「ぉ」。"""
     from .lyric_vendor.ja_lyric_g2p import KATA_TO_ROMAJI, JaG2p
 
-    table = {rom.lower(): JaG2p._katakana_to_hiragana(kat) for kat, rom in KATA_TO_ROMAJI.items()}
-    table.setdefault("n", "ん")
+    table = dict(_EXTRA_KANA)
+    for kata, romaji in KATA_TO_ROMAJI.items():
+        table.setdefault(romaji.lower(), JaG2p._katakana_to_hiragana(kata))
     return table
 
 
@@ -374,9 +384,15 @@ def _align_chunks(y16, chunks, lang, options, model_dir, tmp_dir, use_gpu):
             warnings.append(("lyrics.warn.phrase_unaligned", {"n": idx + 1}))
             continue
         words = shown.get(stem, [])
-        if lang == "ja" and tifa_display.get(stem) and not reference:
-            words = [kana or rom if out_mode == "kana" else rom for rom, kana in tifa_display[stem]]
+        from_asr = lang == "ja" and tifa_display.get(stem) and not reference
+        if from_asr:
+            words = [romaji for romaji, _ in tifa_display[stem]]
         units = build_lyric_units(aligned[stem][2], words, language=lang, offset=start)
+        if from_asr and out_mode == "kana":  # 沒有參考歌詞時對齊器只認得羅馬字，對齊完才換成假名
+            units = [
+                replace(u, lyric=romaji_to_kana.get(u.lyric, u.lyric), head_lyric=romaji_to_kana.get(u.head_lyric, u.head_lyric))
+                for u in units
+            ]
         mapped.extend(map_lyrics_to_notes(chunk_notes, units, stats=stats))
 
     if stats.dropped:

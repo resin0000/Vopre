@@ -64,3 +64,9 @@ def test_missing_lyric_models_warning_is_localized(tmp_path):
         assert "缺少歌詞模型" in render_warning(warnings[0])
     finally:
         set_language("zhtw")
+
+
+def test_recognized_romaji_becomes_the_usual_kana():
+    kana = lyric_pipeline._romaji_to_kana()
+    spoken = ["a", "i", "u", "e", "o", "ya", "ji", "zu", "de", "n", "kya", "hu"]
+    assert [kana[m] for m in spoken] == ["あ", "い", "う", "え", "お", "や", "じ", "ず", "で", "ん", "きゃ", "ふ"]
