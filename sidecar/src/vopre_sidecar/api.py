@@ -119,193 +119,171 @@ def register(server: Server) -> None:
         from .song_library import working
 
         with working():
-            return run_job(req)
-
-    def run_job(req: Request):
-        from . import config, game_engine, models, pipeline
-
-        source = _source(req.params.get("source"))
-        mode = str(req.params.get("mode", "separate")).strip().lower()
-        if mode not in ("separate", "mmo"):
-            raise InvalidParams(f"mode must be 'separate' or 'mmo', got {mode!r}")
-        run_main_midi = bool(req.params.get("run_main_midi", True)) if mode == "separate" else False
-        run_backing_midi = bool(req.params.get("run_backing_midi", True)) if mode == "separate" else False
-        mmo_backing_gain_db = _number(req.params, "mmo_backing_gain_db", 0.0, float)
-        mmo_format = str(req.params.get("mmo_format", "wav")).strip().lower()
-        if mmo_format not in ("wav", "flac", "mp3"):
-            raise InvalidParams(f"mmo_format must be 'wav', 'flac', or 'mp3', got {mmo_format!r}")
-        use_gpu_pref = bool(req.params.get("use_gpu", True))
-        gpu_limit_pct = max(25, min(100, _number(req.params, "gpu_limit_pct", 100, int)))
-
-        settings = _midi_settings(pipeline.MidiSettings, req.params.get("midi") or {})
-        sep_mode = req.params.get("sep_mode", "fast")
-        sep_modes = [*config.SEP_MODES, "custom"]
-        if sep_mode not in sep_modes:
-            raise InvalidParams(f"sep_mode must be one of {sorted(sep_modes)}")
-        if settings.game_model_size not in game_engine.GAME_MODEL_VARIANTS:
-            raise InvalidParams(f"midi.game_model_size must be one of {sorted(game_engine.GAME_MODEL_VARIANTS)}")
-        custom_sep = req.params.get("custom_sep")
-        if "song" in source:
-            sep_mode = custom_sep = None  # MIDI/MMO only, from the stems cached before
-        elif sep_mode == "custom":
-            custom_sep = _custom_sep(models, custom_sep)
-        else:
-            custom_sep = None
-        # Missing: the default model (as before de-reverb was optional); null: off
-        dereverb = req.params.get("dereverb", config.DEFAULT_DEREVERB)
-        if mode == "mmo" or not run_main_midi:
-            dereverb = None
-        elif dereverb is not None:
-            dereverb = _dereverb(models, dereverb)
-        lyric_raw = req.params.get("lyric")
-        needed = models.required(
-            sep_mode,
-            settings.game_model_size,
-            custom_sep,
-            dereverb,
-            mode=mode,
-            run_main_midi=run_main_midi,
-            run_backing_midi=run_backing_midi,
-        )
-        # Lyrics work without MIDI too: then only 08_Lyrics.txt is written (alignment needs the main MIDI).
-        if mode == "separate" and isinstance(lyric_raw, dict) and lyric_raw.get("enabled"):
-            from .lyric_mapping import LyricOptions
-
-            lang = str(lyric_raw.get("language") or "ja").strip().lower()
-            if lang not in ("zh", "ja"):
-                raise InvalidParams(f"lyric.language must be 'zh' or 'ja', got {lang!r}")
-            inc_rom = bool(lyric_raw.get("include_romanization", False))
-            out_mode = ("pinyin" if lang == "zh" else "romaji") if inc_rom else ("hanzi" if lang == "zh" else "kana")
-            settings.lyric_options = LyricOptions(
-                enabled=True,
-                language=lang,
-                output_mode=out_mode,
-                reference_lyrics=str(lyric_raw.get("reference_lyrics") or ""),
-            )
-            if run_main_midi:
-                needed.extend(models.lyric_required(lang))
-            elif inc_rom and lang == "ja" and settings.lyric_options.reference_lyrics.strip():
-                needed.append("lyric:kashi_g2p")  # Japanese romaji readings for the text file
-        lacking = models.missing(list(dict.fromkeys(needed)))
-        if lacking:
-            raise RpcError(MODELS_MISSING, f"models not installed: {', '.join(lacking)}", {"missing": lacking})
-
-        about = {}  # which song this is, from the moment it is known
-
-        def on_song(name, song_dir):
-            about.update(song=name, song_dir=song_dir)
-
-        def progress(fraction, stage, step_fraction=None):
-            req.notify(
-                "job.progress",
-                {"request": req.id, "fraction": fraction, "stage": stage, "step_fraction": step_fraction, **about},
-            )
-
-        output_dir = req.params.get("output_dir")
-        if output_dir is not None:
-            if not isinstance(output_dir, str) or not output_dir.strip():
-                raise InvalidParams("output_dir must be a non-empty path string")
-            output_dir = output_dir.strip()
-
-        reuse_stem_cache = bool(req.params.get("reuse_stem_cache", True))
-        keep_video = bool(req.params.get("keep_video", False))
-        temp_dir = tempfile.mkdtemp(prefix="vopre_job_")
-        try:
-            require_free_space(temp_dir, output_dir or _default_output_dir(source))
-            source_file = source.get("file")
-            if source_file is not None and not os.path.isfile(source_file):
-                raise InvalidParams(f"file not found: {source_file}")
-            inst_file = req.params.get("inst_file")
-            if inst_file is not None:
-                if not isinstance(inst_file, str) or not os.path.isfile(inst_file):
-                    raise InvalidParams(f"inst_file not found: {inst_file}")
-            inst_url = req.params.get("inst_url")
-            if inst_url is not None:
-                if not isinstance(inst_url, str) or not inst_url.strip().lower().startswith(("http://", "https://")):
-                    raise InvalidParams(f"inst_url must be an http(s) link: {inst_url}")
-                if inst_file is not None:
-                    raise InvalidParams("give inst_file or inst_url, not both")
-                inst_url = inst_url.strip()
-            if mode == "mmo":
-                return pipeline.run_mmo_pipeline(
-                    source.get("url"),
-                    source_file,
-                    source.get("song"),
-                    sep_mode,
-                    temp_dir,
-                    progress,
-                    req.cancel,
-                    custom_sep=custom_sep,
-                    inst_file=inst_file,
-                    inst_url=inst_url,
-                    output_dir=output_dir,
-                    backing_gain_db=mmo_backing_gain_db,
-                    mmo_format=mmo_format,
-                    use_gpu_pref=use_gpu_pref,
-                    gpu_limit_pct=gpu_limit_pct,
-                    reuse_stem_cache=reuse_stem_cache,
-                    keep_video=keep_video,
-                    song_dir=source.get("dir"),
-                    on_song=on_song,
-                )
-            if "song" in source:
-                return pipeline.run_midi_only_pipeline(
-                    source["song"],
-                    settings,
-                    temp_dir,
-                    progress,
-                    req.cancel,
-                    dereverb=dereverb,
-                    output_dir=output_dir,
-                    run_main_midi=run_main_midi,
-                    run_backing_midi=run_backing_midi,
-                    use_gpu_pref=use_gpu_pref,
-                    gpu_limit_pct=gpu_limit_pct,
-                    song_dir=source.get("dir"),
-                    on_song=on_song,
-                )
-            return pipeline.run_full_pipeline(
-                source.get("url"),
-                source_file,
-                sep_mode,
-                reuse_stem_cache,
-                settings,
-                temp_dir,
-                progress,
-                req.cancel,
-                custom_sep=custom_sep,
-                dereverb=dereverb,
-                inst_file=inst_file,
-                inst_url=inst_url,
-                output_dir=output_dir,
-                run_main_midi=run_main_midi,
-                run_backing_midi=run_backing_midi,
-                use_gpu_pref=use_gpu_pref,
-                gpu_limit_pct=gpu_limit_pct,
-                keep_video=keep_video,
-                on_song=on_song,
-            )
-        except pipeline.PipelineCancelled as exc:
-            raise RpcError(REQUEST_CANCELLED, "cancelled", {"after_stage": exc.stage}) from None
-        except Exception as exc:
-            error = as_user_error(exc)
-            if error is None:
-                raise
-            detail = traceback.format_exc()
-            print(f"[sidecar] job.run failed:\n{detail}", file=sys.stderr, flush=True)
-            data = {
-                "type": type(exc).__name__,
-                "traceback": detail,
-                "messages": in_each_language(lambda: str(error)),
-            }
-            raise RpcError(INTERNAL_ERROR, str(error), data) from exc
-        finally:
-            shutil.rmtree(temp_dir, ignore_errors=True)
+            return _run_job(req)
 
     @server.method("shutdown", requires_init=False)
     def shutdown(_req: Request):
         server.stop()
         return None
+
+
+def _run_job(req: Request):
+    """job.run: check everything asked for, then hand it to the pipeline as JobOptions."""
+    from . import models, pipeline
+
+    source = _source(req.params.get("source"))
+    mode = str(req.params.get("mode", "separate")).strip().lower()
+    if mode not in ("separate", "mmo"):
+        raise InvalidParams(f"mode must be 'separate' or 'mmo', got {mode!r}")
+    options = _job_options(req.params, source, mode)
+    needed = models.required(
+        options.sep_mode,
+        options.midi.game_model_size,
+        options.custom_sep,
+        options.dereverb,
+        mode=mode,
+        run_main_midi=options.run_main_midi,
+        run_backing_midi=options.run_backing_midi,
+    )
+    lyric = req.params.get("lyric")
+    if mode == "separate" and isinstance(lyric, dict) and lyric.get("enabled"):
+        options.midi.lyric_options = _lyric_options(lyric)
+        needed.extend(_lyric_models(options))
+    lacking = models.missing(list(dict.fromkeys(needed)))
+    if lacking:
+        raise RpcError(MODELS_MISSING, f"models not installed: {', '.join(lacking)}", {"missing": lacking})
+    options.output_dir = _output_dir(req.params.get("output_dir"))
+
+    about = {}  # which song this is, from the moment it is known
+
+    def on_song(name, song_dir):
+        about.update(song=name, song_dir=song_dir)
+
+    def progress(fraction, stage, step_fraction=None):
+        req.notify(
+            "job.progress",
+            {"request": req.id, "fraction": fraction, "stage": stage, "step_fraction": step_fraction, **about},
+        )
+
+    temp_dir = tempfile.mkdtemp(prefix="vopre_job_")
+    try:
+        require_free_space(temp_dir, options.output_dir or _default_output_dir(source))
+        _check_inputs(options)
+        run = pipeline.JobRun(temp_dir, progress, req.cancel, on_song)
+        if mode == "mmo":
+            return pipeline.run_mmo_pipeline(options, run)
+        if options.song_name is not None:
+            return pipeline.run_midi_only_pipeline(options, run)
+        return pipeline.run_full_pipeline(options, run)
+    except pipeline.PipelineCancelled as exc:
+        raise RpcError(REQUEST_CANCELLED, "cancelled", {"after_stage": exc.stage}) from None
+    except Exception as exc:
+        error = as_user_error(exc)
+        if error is None:
+            raise
+        detail = traceback.format_exc()
+        print(f"[sidecar] job.run failed:\n{detail}", file=sys.stderr, flush=True)
+        data = {
+            "type": type(exc).__name__,
+            "traceback": detail,
+            "messages": in_each_language(lambda: str(error)),
+        }
+        raise RpcError(INTERNAL_ERROR, str(error), data) from exc
+    finally:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+def _job_options(params, source, mode):
+    """The params of job.run as JobOptions. Files and the output folder are checked later (_check_inputs)."""
+    from . import config, game_engine, models
+    from .pipeline import JobOptions, MidiSettings
+
+    separate = mode == "separate"
+    options = JobOptions(
+        url=source.get("url"),
+        source_file=source.get("file"),
+        song_name=source.get("song"),
+        song_dir=source.get("dir"),
+        reuse_stem_cache=bool(params.get("reuse_stem_cache", True)),
+        inst_file=params.get("inst_file"),
+        inst_url=params.get("inst_url"),
+        run_main_midi=separate and bool(params.get("run_main_midi", True)),
+        run_backing_midi=separate and bool(params.get("run_backing_midi", True)),
+        mmo_backing_gain_db=_number(params, "mmo_backing_gain_db", 0.0, float),
+        mmo_format=str(params.get("mmo_format", "wav")).strip().lower(),
+        keep_video=bool(params.get("keep_video", False)),
+        use_gpu=bool(params.get("use_gpu", True)),
+        gpu_limit_pct=max(25, min(100, _number(params, "gpu_limit_pct", 100, int))),
+        midi=_midi_settings(MidiSettings, params.get("midi") or {}),
+    )
+    if options.mmo_format not in ("wav", "flac", "mp3"):
+        raise InvalidParams(f"mmo_format must be 'wav', 'flac', or 'mp3', got {options.mmo_format!r}")
+    sep_mode = params.get("sep_mode", "fast")
+    sep_modes = [*config.SEP_MODES, "custom"]
+    if sep_mode not in sep_modes:
+        raise InvalidParams(f"sep_mode must be one of {sorted(sep_modes)}")
+    if options.midi.game_model_size not in game_engine.GAME_MODEL_VARIANTS:
+        raise InvalidParams(f"midi.game_model_size must be one of {sorted(game_engine.GAME_MODEL_VARIANTS)}")
+    options.sep_mode = None if options.song_name is not None else sep_mode  # a saved song has its stems already
+    if options.sep_mode == "custom":
+        options.custom_sep = _custom_sep(models, params.get("custom_sep"))
+    # Missing: the default model (as before de-reverb was optional); null: off
+    dereverb = params.get("dereverb", config.DEFAULT_DEREVERB)
+    if not options.run_main_midi:
+        dereverb = None
+    options.dereverb = None if dereverb is None else _dereverb(models, dereverb)
+    return options
+
+
+def _lyric_options(raw):
+    from .lyric_mapping import LyricOptions
+
+    lang = str(raw.get("language") or "ja").strip().lower()
+    if lang not in ("zh", "ja"):
+        raise InvalidParams(f"lyric.language must be 'zh' or 'ja', got {lang!r}")
+    romanized = bool(raw.get("include_romanization", False))
+    written = {"zh": ("hanzi", "pinyin"), "ja": ("kana", "romaji")}
+    return LyricOptions(
+        enabled=True,
+        language=lang,
+        output_mode=written[lang][romanized],
+        reference_lyrics=str(raw.get("reference_lyrics") or ""),
+    )
+
+
+def _lyric_models(options) -> list:
+    """Lyrics work without MIDI too: then only 08_Lyrics.txt is written (alignment needs the main MIDI)."""
+    from . import models
+
+    lyric = options.midi.lyric_options
+    if options.run_main_midi:
+        return models.lyric_required(lyric.language)
+    if lyric.output_mode == "romaji" and lyric.reference_lyrics.strip():
+        return ["lyric:kashi_g2p"]  # Japanese romaji readings for the text file
+    return []
+
+
+def _output_dir(raw):
+    if raw is None:
+        return None
+    if not isinstance(raw, str) or not raw.strip():
+        raise InvalidParams("output_dir must be a non-empty path string")
+    return raw.strip()
+
+
+def _check_inputs(options) -> None:
+    """The files and the link the job starts from."""
+    if options.source_file is not None and not os.path.isfile(options.source_file):
+        raise InvalidParams(f"file not found: {options.source_file}")
+    inst_file, inst_url = options.inst_file, options.inst_url
+    if inst_file is not None and (not isinstance(inst_file, str) or not os.path.isfile(inst_file)):
+        raise InvalidParams(f"inst_file not found: {inst_file}")
+    if inst_url is not None:
+        if not isinstance(inst_url, str) or not inst_url.strip().lower().startswith(("http://", "https://")):
+            raise InvalidParams(f"inst_url must be an http(s) link: {inst_url}")
+        if inst_file is not None:
+            raise InvalidParams("give inst_file or inst_url, not both")
+        options.inst_url = inst_url.strip()
 
 
 def _apply_language(code):

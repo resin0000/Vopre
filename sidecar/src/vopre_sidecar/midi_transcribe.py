@@ -36,7 +36,7 @@ from .backing_filter import (
 from .config import BACKING_ENGINE, BP_MODEL_PATH, MODEL_DIR, clear_memory
 from .device_utils import resolve_onnx_providers
 from .game_engine import DEFAULT_GAME_MODEL_SIZE, GameExtractor, normalize_game_size, release_game_sessions
-from .vocal_postproc import VocalNote, apply_quantization, note_in_intervals, refine_main_vocal_notes, release_f0_models
+from .vocal_postproc import NO_QUANTIZE, VocalNote, note_in_intervals, refine_main_vocal_notes, release_f0_models
 from .voice_assign import (
     _compute_note_pans,
     assign_notes_to_voices,
@@ -184,6 +184,21 @@ def _get_game_extractor(model_size=DEFAULT_GAME_MODEL_SIZE, use_gpu=True):
 SILENT_NOTE_RATIO = 0.01  # 比整首大聲處小 40 dB 以上視為沒在唱
 
 
+def _notes_with_velocity(cleaned_wav, notes):
+    """[(起, 訖, 音高)] → VocalNote：力度依每顆音的實際音量對應到 48~124，靜音處的假音丟掉。"""
+    y, sr = librosa.load(cleaned_wav, sr=ANALYSIS_SR, mono=True)
+    levels = [_segment_rms(y, sr, s, e) for s, e, _ in notes]
+    loud_ref = max(float(np.percentile(levels, 98)), 1e-4)
+    out = []
+    for (start_t, end_t, pitch), level in zip(notes, levels):
+        if level < loud_ref * SILENT_NOTE_RATIO:  # 轉譜模型偶爾在靜音處生出假音
+            continue
+        rel = float(np.clip(level / loud_ref, 0.0, 1.0))
+        vel = int(np.clip(round(48.0 + (rel ** 0.65) * 76.0), 48, 124))
+        out.append(VocalNote(start=start_t, end=end_t, pitch=int(np.clip(round(pitch), 21, 108)), velocity=vel))
+    return out
+
+
 def transcribe_main_vocal(
     audio_path,
     out_mid_path,
@@ -192,105 +207,66 @@ def transcribe_main_vocal(
     use_gpu=True,
     scale_pitch_classes=None,
     scale_segments=None,
-    quantize_strength=0.0,
-    quantize_mode="smart",
-    quantize_grid_div=4,
+    quantize=NO_QUANTIZE,
     game_model_size=DEFAULT_GAME_MODEL_SIZE,
-    return_f0_curve=False,
     lyric_options=None,
     step=None,
 ):
     """
     主唱轉譜：前處理 -> GAME -> vocal_postproc 精煉 ->（選配歌詞對齊與切分）-> 輸出 MIDI。
-    回傳「疑似混入和聲」的時間區段清單；return_f0_curve=True 時回傳 (清單, f0 曲線)。
+    回傳警告清單：「疑似混入和聲」的時間區段，以及歌詞對齊的訊息。
     step：progress.StepProgress 或 None。前處理後到 5%，載入 GAME 模型後到 20%，
     逐段推論佔 20%~90%，精煉與輸出之後補滿。
     """
     game_step = step.sub(0.20, 0.90) if step is not None else None
+    use_lyrics = bool(lyric_options and lyric_options.enabled)
     work_dir = tempfile.mkdtemp()
-    overlap_warnings = []
-    f0_curve = None
+    warnings = []
+    notes = []
     try:
         cleaned_wav = os.path.join(work_dir, "main_clean.wav")
-        notes = []
         if preprocess_vocal_for_midi(audio_path, cleaned_wav):
             if step is not None:
                 step(0.05)
-            size_key = normalize_game_size(game_model_size)
-            extractor = _get_game_extractor(model_size=size_key, use_gpu=use_gpu)
+            extractor = _get_game_extractor(model_size=normalize_game_size(game_model_size), use_gpu=use_gpu)
             if game_step is not None:
                 game_step(0.0)
-            notes = extractor.extract(cleaned_wav, on_progress=game_step)
+            raw_notes = extractor.extract(cleaned_wav, on_progress=game_step)
             backing_intervals = None
             if backing_audio_path and os.path.exists(backing_audio_path):
                 backing_intervals = get_active_backing_intervals(backing_audio_path, pad_sec=0.06)
             # 若啟用歌詞對齊，先以未量化音符對齊音節並切分同音連唱，再統一進行節奏量化
-            use_lyrics = bool(lyric_options and getattr(lyric_options, "enabled", False))
-            notes, overlap_warnings, f0_curve = refine_main_vocal_notes(
-                notes,
+            refined, warnings = refine_main_vocal_notes(
+                raw_notes,
                 cleaned_wav,
                 backing_active_intervals=backing_intervals,
                 use_gpu=use_gpu,
                 scale_pitch_classes=scale_pitch_classes,
                 scale_segments=scale_segments,
                 bpm=midi_tempo,
-                quantize_strength=0.0 if use_lyrics else quantize_strength,
-                quantize_mode=quantize_mode,
-                quantize_grid_div=quantize_grid_div,
-                return_f0_curve=True,
+                quantize=NO_QUANTIZE if use_lyrics else quantize,
             )
-
-        vocal_inst = pretty_midi.Instrument(program=0, name="Main_Vocal")
-        midi_lyrics = []
-        if notes:
-            # 力度：依每顆音的實際音量，對應到 48~124
-            y, sr = librosa.load(cleaned_wav, sr=ANALYSIS_SR, mono=True)
-            levels = [_segment_rms(y, sr, s, e) for s, e, _ in notes]
-            loud_ref = max(float(np.percentile(levels, 98)), 1e-4)
-            v_notes = []
-            for (start_t, end_t, pitch), level in zip(notes, levels):
-                if level < loud_ref * SILENT_NOTE_RATIO:  # 轉譜模型偶爾在靜音處生出假音
-                    continue
-                rel = float(np.clip(level / loud_ref, 0.0, 1.0))
-                vel = int(np.clip(round(48.0 + (rel ** 0.65) * 76.0), 48, 124))
-                v_notes.append(VocalNote(start=start_t, end=end_t, pitch=int(np.clip(round(pitch), 21, 108)), velocity=vel))
-
-            if v_notes and lyric_options and getattr(lyric_options, "enabled", False):
+            if refined:
+                notes = _notes_with_velocity(cleaned_wav, refined)
+            if notes and use_lyrics:
                 from .lyric_pipeline import align_and_map_lyrics
 
-                v_notes, lyric_warnings = align_and_map_lyrics(
-                    cleaned_wav, v_notes, lyric_options, MODEL_DIR, use_gpu=use_gpu,
+                notes, lyric_warnings = align_and_map_lyrics(
+                    cleaned_wav, notes, lyric_options, MODEL_DIR, use_gpu=use_gpu,
                 )
-                overlap_warnings.extend(lyric_warnings)
-                if quantize_strength and quantize_strength > 0 and midi_tempo and v_notes:
-                    q_tuples = apply_quantization(
-                        [(vn.start, vn.end, vn.pitch) for vn in v_notes],
-                        bpm=midi_tempo,
-                        quantize_strength=float(quantize_strength),
-                        quantize_mode=quantize_mode,
-                        grid_div=quantize_grid_div,
-                    )
-                    v_notes = [
-                        VocalNote(start=qs, end=qe, pitch=int(qp), velocity=vn.velocity, lyric=vn.lyric)
-                        for vn, (qs, qe, qp) in zip(v_notes, q_tuples)
-                    ]
+                warnings.extend(lyric_warnings)
+                aligned = quantize.apply([(n.start, n.end, n.pitch) for n in notes], midi_tempo)
+                notes = [
+                    VocalNote(start=s, end=e, pitch=int(p), velocity=n.velocity, lyric=n.lyric)
+                    for n, (s, e, p) in zip(notes, aligned)
+                ]
 
-            for vn in v_notes:
-                vocal_inst.notes.append(pretty_midi.Note(
-                    velocity=vn.velocity,
-                    pitch=vn.pitch,
-                    start=vn.start,
-                    end=vn.end,
-                ))
-                if vn.lyric:
-                    midi_lyrics.append((vn.start, vn.lyric))
-
-        _write_midi([vocal_inst], out_mid_path, midi_tempo, lyrics=midi_lyrics)
+        vocal_inst = pretty_midi.Instrument(program=0, name="Main_Vocal")
+        vocal_inst.notes = [pretty_midi.Note(n.velocity, n.pitch, n.start, n.end) for n in notes]
+        _write_midi([vocal_inst], out_mid_path, midi_tempo, lyrics=[(n.start, n.lyric) for n in notes if n.lyric])
         if step is not None:
             step(1.0)
-        if return_f0_curve:
-            return overlap_warnings, f0_curve
-        return overlap_warnings
+        return warnings
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
         backing_dettato.release_models()
@@ -388,6 +364,74 @@ def _is_ghost_candidate(cand, nearby):
     return not any(n is probe for n in _filter_harmonic_ghosts([*around, probe]))
 
 
+def _split_channels(audio_path, work_dir):
+    """左右聲道各存成一個前處理過的單聲道檔；幾乎無聲的那邊不算。"""
+    y, sr = sf.read(audio_path, dtype="float32", always_2d=True)
+    wavs = []
+    for ch in (0, 1):
+        raw = os.path.join(work_dir, f"backing_ch{ch}.wav")
+        clean = os.path.join(work_dir, f"backing_ch{ch}_clean.wav")
+        sf.write(raw, y[:, ch], sr, subtype="FLOAT")
+        if preprocess_vocal_for_midi(raw, clean):
+            wavs.append(clean)
+    return wavs
+
+
+def _detect_backing_notes(cleaned_wav, channel_wavs, active_intervals, midi_tempo, min_duration_sec, use_gpu):
+    """
+    多音辨識，回傳 (音符, 補音候選, 各候選的能量佐證)。候選只有用 Dettato 時才有。
+    channel_wavs：左右分開辨識時的兩個檔；None = 整軌一起辨識。
+    """
+    def detect_all(detect):
+        if channel_wavs is None:
+            return detect(cleaned_wav)
+        return _merge_duplicate_notes([n for wav in channel_wavs for n in detect(wav)])
+
+    def basic_pitch(wav):
+        return _run_basic_pitch_notes(wav, active_intervals, midi_tempo, min_duration_sec, use_gpu=use_gpu)
+
+    def dettato(wav):
+        return backing_dettato.detect_notes(
+            wav, active_intervals, MODEL_DIR, use_gpu=use_gpu, min_duration_sec=min_duration_sec
+        )
+
+    if BACKING_ENGINE != "dettato":
+        return detect_all(basic_pitch), [], []
+    if not backing_dettato.is_installed(MODEL_DIR):
+        raise RuntimeError("Dettato 權重未安裝（models 資料夾缺 dettato/）；請先下載模型，或設 VOPRE_BACKING_ENGINE=basic_pitch")
+    notes = detect_all(dettato)
+    # Dettato 跑完立刻釋放 PyTorch VRAM，避免與 Basic Pitch ONNX CUDA 同時搶顯存
+    backing_dettato.release_models()
+    clear_memory()
+    candidates = _filter_semitone_clashes(_filter_harmonic_ghosts(detect_all(basic_pitch)))
+    cqt_rel = backing_dettato._semitone_rel_cqt(cleaned_wav)
+    support = backing_dettato.note_support(cleaned_wav, candidates, cqt_rel=cqt_rel)
+    # Dettato 沒有力度：換成可信度排名並對齊 Basic Pitch 的分布，之後依力度判斷的濾波器才有作用
+    backing_dettato.assign_velocities(
+        notes, cleaned_wav, backing_dettato.reference_velocities(candidates, support), cqt_rel=cqt_rel
+    )
+    return notes, candidates, support
+
+
+def _read_notes(mid_path):
+    """MIDI 裡所有軌的音符，依開始時間排序；沒有這個檔時是空的。"""
+    if not mid_path or not os.path.exists(mid_path):
+        return []
+    return sorted((n for inst in pretty_midi.PrettyMIDI(mid_path).instruments for n in inst.notes), key=lambda n: n.start)
+
+
+def _voice_track(name, notes, quantize, midi_tempo):
+    """一個聲部的 MIDI 軌，節奏對齊過。"""
+    ordered = sorted(notes, key=lambda n: n.start)
+    aligned = quantize.apply([(n.start, n.end, n.pitch) for n in ordered], midi_tempo)
+    track = pretty_midi.Instrument(program=0, name=name)
+    track.notes = [
+        pretty_midi.Note(velocity=n.velocity, pitch=int(p), start=s, end=e)
+        for n, (s, e, p) in zip(ordered, aligned)
+    ]
+    return track
+
+
 def transcribe_backing_vocal(
     audio_path,
     out_mid_path,
@@ -399,9 +443,7 @@ def transcribe_backing_vocal(
     min_duration_sec=0.07,
     scale_pitch_classes=None,
     scale_segments=None,
-    quantize_strength=0.0,
-    quantize_mode="smart",
-    quantize_grid_div=4,
+    quantize=NO_QUANTIZE,
     use_gpu=True,
 ):
     """和聲多聲部轉譜，回傳實際輸出的聲部數（0 = 關閉或無和聲）。"""
@@ -411,7 +453,8 @@ def transcribe_backing_vocal(
         if not auto_voices and int(backing_voices) == 0:
             _write_midi([pretty_midi.Instrument(program=0, name="Backing_Muted")], out_mid_path, midi_tempo)
             return 0
-        if main_audio_path and os.path.exists(main_audio_path) and backing_is_residue(audio_path, main_audio_path):
+        has_main_audio = bool(main_audio_path and os.path.exists(main_audio_path))
+        if has_main_audio and backing_is_residue(audio_path, main_audio_path):
             logger.info("backing stem holds only residue of the lead; no harmony MIDI")
             _write_midi([], out_mid_path, midi_tempo)
             return 0
@@ -426,58 +469,15 @@ def transcribe_backing_vocal(
         backing_lr = _bandpass_stereo_lr(audio_path)
         stereo_width = _stereo_width(audio_path, active_intervals, filtered_lr=backing_lr)
         use_stereo = stereo_width is not None and stereo_width >= STEREO_SPLIT_MIN_WIDTH
-        input_wavs = [cleaned_wav]
-        if use_stereo:
-            y_st, sr_st = sf.read(audio_path, dtype="float32", always_2d=True)
-            input_wavs = []
-            for ch in (0, 1):
-                ch_raw = os.path.join(work_dir, f"backing_ch{ch}.wav")
-                ch_clean = os.path.join(work_dir, f"backing_ch{ch}_clean.wav")
-                sf.write(ch_raw, y_st[:, ch], sr_st, subtype="FLOAT")
-                if preprocess_vocal_for_midi(ch_raw, ch_clean):
-                    input_wavs.append(ch_clean)
-
-        def detect_all(detect):
-            notes = [n for wav in input_wavs for n in detect(wav)]
-            return _merge_duplicate_notes(notes) if use_stereo else notes
-
-        def basic_pitch(wav):
-            return _run_basic_pitch_notes(wav, active_intervals, midi_tempo, min_duration_sec, use_gpu=use_gpu)
-
-        use_dettato = BACKING_ENGINE == "dettato"
-        bp_candidates = []
-        if use_dettato:
-            if not backing_dettato.is_installed(MODEL_DIR):
-                raise RuntimeError("Dettato 權重未安裝（models 資料夾缺 dettato/）；請先下載模型，或設 VOPRE_BACKING_ENGINE=basic_pitch")
-            notes = detect_all(
-                lambda wav: backing_dettato.detect_notes(
-                    wav, active_intervals, MODEL_DIR, use_gpu=use_gpu, min_duration_sec=min_duration_sec
-                )
-            )
-            # Dettato 跑完立刻釋放 PyTorch VRAM，避免與 Basic Pitch ONNX CUDA 同時搶顯存
-            backing_dettato.release_models()
-            clear_memory()
-            bp_candidates = _filter_semitone_clashes(_filter_harmonic_ghosts(detect_all(basic_pitch)))
-            cqt_rel = backing_dettato._semitone_rel_cqt(cleaned_wav)
-            bp_support = backing_dettato.note_support(cleaned_wav, bp_candidates, cqt_rel=cqt_rel)
-            # Dettato 沒有力度：換成可信度排名並對齊 Basic Pitch 的分布，下面三個依力度判斷的濾波器才有作用
-            backing_dettato.assign_velocities(
-                notes, cleaned_wav, backing_dettato.reference_velocities(bp_candidates, bp_support), cqt_rel=cqt_rel
-            )
-        else:
-            notes = detect_all(basic_pitch)
+        notes, bp_candidates, bp_support = _detect_backing_notes(
+            cleaned_wav, _split_channels(audio_path, work_dir) if use_stereo else None,
+            active_intervals, midi_tempo, min_duration_sec, use_gpu,
+        )
 
         # 2. 過濾：泛音／次諧波假音、±1 半音抖音殘影、主唱漏音、調外極弱雜音
-        notes = _filter_harmonic_ghosts(notes)
-        notes = _filter_semitone_clashes(notes)
-
-        main_notes = []
-        if main_mid_path and os.path.exists(main_mid_path):
-            main_notes = sorted(
-                (n for inst in pretty_midi.PrettyMIDI(main_mid_path).instruments for n in inst.notes),
-                key=lambda n: n.start,
-            )
-        if main_audio_path and main_notes and REMOVE_MAIN_BLEED and os.path.exists(main_audio_path) and (notes or bp_candidates):
+        notes = _filter_semitone_clashes(_filter_harmonic_ghosts(notes))
+        main_notes = _read_notes(main_mid_path)
+        if REMOVE_MAIN_BLEED and has_main_audio and main_notes and (notes or bp_candidates):
             bleed_cqt = _bleed_cqt_pair(audio_path, main_audio_path)
             notes = _remove_main_vocal_bleed(notes, main_notes, audio_path, main_audio_path, cqt_pair=bleed_cqt)
             if bp_candidates:
@@ -515,30 +515,13 @@ def transcribe_backing_vocal(
         voices = assign_notes_to_voices(
             notes, num_voices, note_pans=note_pans, use_pan=bool(stereo_wide or use_stereo), section_counts=section_counts
         )
-        if use_dettato and bp_candidates:
+        if bp_candidates:
             # 骨架分好聲部後，Basic Pitch 獨有、音檔確有能量、放得進聲部的音才補進去（骨架的音不動）
             voices, fill_stats = backing_dettato.fill_in_voices(
                 voices, bp_candidates, bp_support, _is_ghost_candidate
             )
             logger.info("backing fill-in: %s", fill_stats)
-        tracks = []
-        for idx, voice_notes in enumerate(voices):
-            ordered_voice = sorted(voice_notes, key=lambda n: n.start)
-            if quantize_strength and quantize_strength > 0 and midi_tempo and ordered_voice:
-                q_tuples = apply_quantization(
-                    [(n.start, n.end, n.pitch) for n in ordered_voice],
-                    bpm=midi_tempo,
-                    quantize_strength=float(quantize_strength),
-                    quantize_mode=quantize_mode,
-                    grid_div=quantize_grid_div,
-                )
-                ordered_voice = [
-                    pretty_midi.Note(velocity=n.velocity, pitch=int(p), start=s, end=e)
-                    for n, (s, e, p) in zip(ordered_voice, q_tuples)
-                ]
-            track = pretty_midi.Instrument(program=0, name=f"Backing_Voice_{idx + 1}")
-            track.notes = ordered_voice
-            tracks.append(track)
+        tracks = [_voice_track(f"Backing_Voice_{i}", v, quantize, midi_tempo) for i, v in enumerate(voices, start=1)]
         _write_midi(tracks, out_mid_path, midi_tempo)
         return num_voices
     finally:

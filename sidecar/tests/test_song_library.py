@@ -95,7 +95,7 @@ def app(tmp_path, monkeypatch):
 
     def main_midi(_audio, mid, midi_tempo, **_kwargs):
         _write_midi([pretty_midi.Instrument(0, name="Main_Vocal")], mid, midi_tempo)
-        return [], None
+        return []
 
     def backing_midi(_audio, mid, midi_tempo, **_kwargs):
         _write_midi([pretty_midi.Instrument(0, name="Backing")], mid, midi_tempo)

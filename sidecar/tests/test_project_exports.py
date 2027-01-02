@@ -10,6 +10,7 @@ import soundfile as sf
 
 from vopre_sidecar import music_key as mk
 from vopre_sidecar import pack_export, reaper_export, song_cache
+from vopre_sidecar.pack_export import SongReport
 
 
 class ProjectExportTests(unittest.TestCase):
@@ -61,9 +62,9 @@ class ProjectExportTests(unittest.TestCase):
                 pm.write(p)
 
             summary, daw_path = pack_export.write_exports_and_info(
-                paths, "Demo", bpm=150.0, bpm_source="bpm.source.detected",
-                key_info=mk.KeyInfo(0, True), pad_sec=0.0,
-                export_formats=["dawproject", "rpp"], backing_voices_used=2,
+                paths, "Demo",
+                SongReport(150.0, "bpm.source.detected", mk.KeyInfo(0, True), 0.0, backing_voices_used=2),
+                export_formats=["dawproject", "rpp"],
             )
             # One summary per language, so the app can follow a language switch.
             self.assertEqual(set(summary), {"zhtw", "zhcn", "en", "ja", "ko"})
@@ -92,9 +93,8 @@ class ProjectExportTests(unittest.TestCase):
             pm.write(paths.main_mid)
 
             _, daw_path = pack_export.write_exports_and_info(
-                paths, "NoMidi", bpm=None, bpm_source="bpm.source.default",
-                key_info=None, pad_sec=0.0,
-                export_formats=["dawproject", "rpp", "musicxml"], backing_voices_used=None,
+                paths, "NoMidi", SongReport(None, "bpm.source.default", None, 0.0),
+                export_formats=["dawproject", "rpp", "musicxml"],
                 main_midi=False, backing_midi=False, project_bpm=98.0,
             )
             self.assertTrue(daw_path and os.path.exists(daw_path))
@@ -122,12 +122,13 @@ class ProjectExportTests(unittest.TestCase):
                 pm.instruments.append(inst)
                 pm.write(p)
             seg = (30.0, 60.0, mk.KeyInfo(3, False))
+            report = SongReport(
+                120.0, "bpm.source.detected", mk.KeyInfo(0, True), 0.0, backing_voices_used=1, key_segments=[seg],
+                overlap_warnings=["0:10–0:20", ("lyrics.warn.phrase_unaligned", {"n": 2})],
+            )
             summary, _ = pack_export.write_exports_and_info(
-                paths, "Half", bpm=120.0, bpm_source="bpm.source.detected",
-                key_info=mk.KeyInfo(0, True), pad_sec=0.0,
-                export_formats=["rpp", "musicxml"], backing_voices_used=1,
-                key_segments=[seg], overlap_warnings=["0:10–0:20", ("lyrics.warn.phrase_unaligned", {"n": 2})],
-                main_midi=False, backing_midi=True,
+                paths, "Half", report,
+                export_formats=["rpp", "musicxml"], main_midi=False, backing_midi=True,
             )
             with open(os.path.join(paths.song_dir, "Half.rpp"), encoding="utf-8") as f:
                 rpp = f.read()

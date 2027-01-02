@@ -10,7 +10,6 @@ from vopre_sidecar.vocal_postproc import (
     QuantizeConfig,
     normalize_quantize_mode,
     strength_to_simplicity,
-    validate_quantize_config,
 )
 
 
@@ -105,10 +104,10 @@ class SmartQuantizeTests(unittest.TestCase):
         self.assertAlmostEqual(strength_to_simplicity(0.0), 0.5, places=5)
         self.assertAlmostEqual(strength_to_simplicity(0.8), 4.0, places=5)
 
-        cfg_off = validate_quantize_config("smart", 0.0)
+        cfg_off = QuantizeConfig("smart", 0.0)
         self.assertEqual(cfg_off.quantize_mode, "off")
-        cfg_smart = validate_quantize_config("smart", 0.4)
-        self.assertEqual(cfg_smart, QuantizeConfig("smart", 0.4, 4))
+        cfg_smart = QuantizeConfig("smart", 0.4)
+        self.assertEqual((cfg_smart.quantize_mode, cfg_smart.quantize_strength), ("smart", 0.4))
 
     def test_key_snap_preserves_well_sung_accidentals(self):
         from vopre_sidecar.vocal_postproc import _snap_pitch_to_scale

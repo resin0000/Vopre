@@ -78,7 +78,7 @@ def song(tmp_path, monkeypatch):
 
     def main_midi(audio, mid, midi_tempo, **_kwargs):
         write_midi("Main_Vocal", audio, mid, midi_tempo)
-        return [], None
+        return []
 
     def backing_midi(audio, mid, midi_tempo, **_kwargs):
         write_midi("Backing", audio, mid, midi_tempo)
@@ -105,29 +105,23 @@ def song(tmp_path, monkeypatch):
         if stage == state.cancel_at:
             state.cancel.set()
 
-    def start(cancel_at, midi):
+    def job(run_pipeline, cancel_at=None, midi=None, on_song=None, **options):
         state.cancel.clear()
         state.cancel_at = cancel_at
-        return pipeline.MidiSettings(export_formats=["rpp"], **(midi or {}))
-
-    def redo(cancel_at=None, midi=None, **params):
-        settings = start(cancel_at, midi)
-        return pipeline.run_midi_only_pipeline(
-            "Song", settings, str(temp), progress, state.cancel, dereverb=None, use_gpu_pref=False, **params
+        settings = pipeline.MidiSettings(**{"export_formats": ["rpp"], **(midi or {})})
+        return run_pipeline(
+            pipeline.JobOptions(midi=settings, dereverb=None, use_gpu=False, **options),
+            pipeline.JobRun(str(temp), progress, state.cancel, on_song),
         )
 
-    def process(cancel_at=None, midi=None, sep_mode="fast", **params):
-        settings = start(cancel_at, midi)
-        return pipeline.run_full_pipeline(
-            None, "song.wav", sep_mode, True, settings, str(temp), progress, state.cancel,
-            dereverb=None, use_gpu_pref=False, **params,
-        )
+    def redo(cancel_at=None, midi=None, **options):
+        return job(pipeline.run_midi_only_pipeline, cancel_at, midi, song_name="Song", **options)
 
-    def mmo(**params):
-        start(None, None)
-        return pipeline.run_mmo_pipeline(
-            None, None, "Song", None, str(temp), progress, state.cancel, use_gpu_pref=False, **params
-        )
+    def process(cancel_at=None, midi=None, **options):
+        return job(pipeline.run_full_pipeline, cancel_at, midi, source_file="song.wav", **options)
+
+    def mmo(**options):
+        return job(pipeline.run_mmo_pipeline, song_name="Song", **options)
 
     state.redo, state.process, state.mmo = redo, process, mmo
     process()
@@ -162,9 +156,9 @@ def test_a_stems_only_run_writes_its_project_at_the_corrected_tempo(song, monkey
     seen = []
     real = pipeline.write_exports_and_info
 
-    def spy(*args, **kwargs):
-        seen.append(kwargs.get("bpm"))
-        return real(*args, **kwargs)
+    def spy(paths, title, report, **kwargs):
+        seen.append(report.bpm)
+        return real(paths, title, report, **kwargs)
 
     monkeypatch.setattr(pipeline, "write_exports_and_info", spy)
     song.redo(**STEMS_ONLY)
@@ -180,11 +174,8 @@ def test_a_stems_only_run_with_a_project_file_lines_up_bar_one(song):
     assert "BPM" in result["summary_md"]["en"]
 
 
-def test_a_stems_only_run_without_a_project_file_reports_tempo_and_key_unpadded(song, tmp_path):
-    result = pipeline.run_midi_only_pipeline(
-        "Song", pipeline.MidiSettings(export_formats=[]), str(tmp_path / "temp"), lambda *_args: None,
-        song.cancel, dereverb=None, use_gpu_pref=False, **STEMS_ONLY,
-    )
+def test_a_stems_only_run_without_a_project_file_reports_tempo_and_key_unpadded(song):
+    result = song.redo(midi={"export_formats": []}, **STEMS_ONLY)
     assert (result["bpm"], result["pad_sec"]) == ("70", 0.0)
     assert result["key"]["en"]
     assert "**BPM**: 70" in result["summary_md"]["en"]

@@ -25,8 +25,7 @@ def env(tmp_path, monkeypatch):
         open(path, "wb").close()
         return path
 
-    def separate(paths, source_id, url, source_file, use_gpu, device_label, temp_dir, progress, mode_info,
-                 cancel_event, inst_file=None, inst_source_id=None):
+    def separate(paths, source_id, options, run, mode_info, inst_file=None, inst_source_id=None):
         separations.append((inst_file, inst_source_id))
         os.makedirs(paths.raw_stems_dir, exist_ok=True)
         for target in (paths.raw_inst_target, paths.raw_main_target, paths.raw_backing_target):
@@ -44,8 +43,8 @@ def env(tmp_path, monkeypatch):
 
 def prepare(temp, inst_url):
     return pipeline._prepare_stems(
-        "https://youtu.be/song", None, "fast", None, None, True, None,
-        False, "", temp, None, threading.Event(), inst_url=inst_url,
+        pipeline.JobOptions(url="https://youtu.be/song", inst_url=inst_url),
+        pipeline.JobRun(temp, None, threading.Event()),
     )
 
 
