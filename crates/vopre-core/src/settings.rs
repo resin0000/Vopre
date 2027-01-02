@@ -48,11 +48,11 @@ impl Tier {
     pub const ALL: [Self; 3] = [Self::Fast, Self::Balanced, Self::Quality];
 
     /// The transcription size that goes with the tier.
-    pub fn game(self) -> GameChoice {
+    pub fn game(self) -> GameSize {
         match self {
-            Self::Fast => GameChoice::Small,
-            Self::Balanced => GameChoice::Medium,
-            Self::Quality => GameChoice::Large,
+            Self::Fast => GameSize::Small,
+            Self::Balanced => GameSize::Medium,
+            Self::Quality => GameSize::Large,
         }
     }
 }
@@ -102,7 +102,7 @@ pub struct ManualSep {
     pub dereverb: bool,
     /// Step 3's model; kept while the step is off.
     pub dereverb_model: Option<String>,
-    pub game: GameChoice,
+    pub game: GameSize,
 }
 
 impl Default for ManualSep {
@@ -144,47 +144,47 @@ pub struct SepPreset {
     pub sep: ManualSep,
 }
 
-/// Lead-vocal transcription size as stored in the settings file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum GameChoice {
-    #[default]
-    Small,
-    Medium,
-    Large,
-}
-
-impl GameChoice {
-    pub const ALL: [Self; 3] = [Self::Small, Self::Medium, Self::Large];
-}
-
-impl From<GameChoice> for GameSize {
-    fn from(c: GameChoice) -> Self {
-        match c {
-            GameChoice::Small => GameSize::Small,
-            GameChoice::Medium => GameSize::Medium,
-            GameChoice::Large => GameSize::Large,
-        }
-    }
-}
-
 /// A separation step's choice in files from before the automatic mode (read, never written).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum LegacyChoice {
+enum LegacyChoice {
     Fast,
     Quality,
     Custom,
 }
 
 /// The per-step models of [`LegacyChoice::Custom`] in old files.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
 #[serde(default)]
-pub struct LegacyCustom {
-    pub vocals: Option<String>,
-    pub karaoke: Option<String>,
-    pub dereverb: Option<String>,
+struct LegacyCustom {
+    vocals: Option<String>,
+    karaoke: Option<String>,
+    dereverb: Option<String>,
 }
+
+/// Fields of older files (v1.0.2 and earlier), extracted during [`Settings::from_table`]
+/// and migrated onto [`JobOptions`] so they never live on the runtime struct.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+struct LegacyJobFields {
+    sep: Option<LegacyChoice>,
+    sep_vocals: Option<LegacyChoice>,
+    sep_karaoke: Option<LegacyChoice>,
+    dereverb: Option<bool>,
+    sep_dereverb: Option<LegacyChoice>,
+    custom: Option<LegacyCustom>,
+    game: Option<GameSize>,
+}
+
+const LEGACY_JOB_KEYS: [&str; 7] = [
+    "sep",
+    "sep_vocals",
+    "sep_karaoke",
+    "dereverb",
+    "sep_dereverb",
+    "custom",
+    "game",
+];
 
 /// The job options the user picked last time, plus the saved presets.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -235,21 +235,6 @@ pub struct JobOptions {
     /// Fast where there is no GPU. Settings files from before this have already picked.
     #[serde(default)]
     pub tier_pending: bool,
-    // Fields of older files, moved onto the ones above by [`Self::sanitized`]; never written.
-    #[serde(skip_serializing)]
-    pub sep: Option<LegacyChoice>,
-    #[serde(skip_serializing)]
-    pub sep_vocals: Option<LegacyChoice>,
-    #[serde(skip_serializing)]
-    pub sep_karaoke: Option<LegacyChoice>,
-    #[serde(skip_serializing)]
-    pub dereverb: Option<bool>,
-    #[serde(skip_serializing)]
-    pub sep_dereverb: Option<LegacyChoice>,
-    #[serde(skip_serializing)]
-    pub custom: Option<LegacyCustom>,
-    #[serde(skip_serializing)]
-    pub game: Option<GameChoice>,
 }
 
 impl Default for JobOptions {
@@ -283,13 +268,6 @@ impl Default for JobOptions {
             preview_volume: 80,
             keep_video: false,
             tier_pending: true,
-            sep: None,
-            sep_vocals: None,
-            sep_karaoke: None,
-            dereverb: None,
-            sep_dereverb: None,
-            custom: None,
-            game: None,
         }
     }
 }
@@ -317,10 +295,8 @@ fn default_100() -> u32 {
 }
 
 impl JobOptions {
-    /// Clamp values a hand-edited file could put out of range, and move the choices of older
-    /// files onto the automatic / manual mode.
+    /// Clamp values a hand-edited file could put out of range.
     pub fn sanitized(mut self) -> Self {
-        self.migrate_legacy();
         self.harmony_voices = self.harmony_voices.min(MAX_HARMONY_VOICES);
         self.mmo_backing_gain_db = if self.mmo_backing_gain_db.is_finite() {
             self.mmo_backing_gain_db
@@ -349,14 +325,13 @@ impl JobOptions {
     /// Old files had Fast / Quality / Custom per step. The same preset on both steps becomes
     /// that tier; anything else becomes the manual mode with the custom models kept (a preset
     /// step falls back to the tier's model, as an unset manual step does).
-    fn migrate_legacy(&mut self) {
-        let single = self.sep.take();
-        let vocals = self.sep_vocals.take().or(single);
-        let karaoke = self.sep_karaoke.take().or(single);
-        let dereverb_on = self.dereverb.take();
-        let dereverb_choice = self.sep_dereverb.take();
-        let custom = self.custom.take().unwrap_or_default();
-        let game = self.game.take();
+    fn apply_legacy(&mut self, legacy: LegacyJobFields) {
+        let vocals = legacy.sep_vocals.or(legacy.sep);
+        let karaoke = legacy.sep_karaoke.or(legacy.sep);
+        let dereverb_on = legacy.dereverb;
+        let dereverb_choice = legacy.sep_dereverb;
+        let custom = legacy.custom.unwrap_or_default();
+        let game = legacy.game;
         if vocals.is_none() && karaoke.is_none() && dereverb_on.is_none() && game.is_none() {
             return;
         }
@@ -493,7 +468,7 @@ impl JobOptions {
     }
 
     /// The transcription size: the tier's in auto mode, the chosen one in manual mode.
-    pub fn game(&self) -> GameChoice {
+    pub fn game(&self) -> GameSize {
         if self.is_manual() {
             self.manual.game
         } else {
@@ -626,7 +601,20 @@ impl Settings {
     /// missing: one bad value, say of a newer Vopre, doesn't cost the others.
     pub fn from_table(mut table: Table) -> (Self, bool) {
         let mut is_complete = true;
+        let mut legacy = LegacyJobFields::default();
         if let Some(Value::Table(job)) = table.get_mut("job") {
+            let mut legacy_table = Table::new();
+            for key in LEGACY_JOB_KEYS {
+                if let Some(value) = job.remove(key) {
+                    legacy_table.insert(key.to_owned(), value);
+                }
+            }
+            if !legacy_table.is_empty() {
+                is_complete &= keep_readable::<LegacyJobFields>(&mut legacy_table);
+                legacy = Value::Table(legacy_table)
+                    .try_into::<LegacyJobFields>()
+                    .unwrap_or_default();
+            }
             if let Some(Value::Table(manual)) = job.get_mut("manual") {
                 is_complete &= keep_readable::<ManualSep>(manual);
             }
@@ -639,7 +627,10 @@ impl Settings {
         }
         is_complete &= keep_readable::<Self>(&mut table);
         match table.try_into::<Self>() {
-            Ok(settings) => (settings.sanitized(), is_complete),
+            Ok(mut settings) => {
+                settings.job.apply_legacy(legacy);
+                (settings.sanitized(), is_complete)
+            }
             Err(err) => {
                 log::warn!("ignoring all settings: {err}");
                 (Self::default(), false)
@@ -724,7 +715,7 @@ mod tests {
                 karaoke: Some("UVR_MDXNET_KARA_2.onnx".into()),
                 dereverb: false,
                 dereverb_model: Some("MDX23C-De-Reverb-aufr33-jarredou.ckpt".into()),
-                game: GameChoice::Large,
+                game: GameSize::Large,
             },
             auto_harmony: false,
             harmony_voices: 3,
@@ -837,10 +828,11 @@ mod tests {
         );
         assert_eq!(s.job.method, SepMethod::Auto);
         assert_eq!(s.job.tier, Tier::Quality);
-        assert_eq!(s.job.game(), GameChoice::Large);
+        assert_eq!(s.job.game(), GameSize::Large);
         assert_eq!(s.job.dereverb_level, DereverbLevel::Heavy);
-        // `reuse_stems` (a removed option) is ignored: cached stems are always reused.
-        assert_eq!(s.job.sep_vocals, None);
+        // `reuse_stems` (a removed option) and legacy fields are never written back.
+        let text = toml::to_string_pretty(&s).unwrap();
+        assert!(!text.contains("sep_vocals"), "{text}");
     }
 
     #[test]
@@ -854,7 +846,7 @@ mod tests {
         assert_eq!(s.job.manual.vocals, None);
         assert!(!s.job.manual.dereverb);
         assert_eq!(s.job.dereverb_level, DereverbLevel::Off);
-        assert_eq!(s.job.manual.game, GameChoice::Medium);
+        assert_eq!(s.job.manual.game, GameSize::Medium);
         let (loaded, text) = round_trip(&s);
         assert!(!text.contains("sep ="), "{text}");
         assert!(!text.contains("[job.custom]"), "{text}");
@@ -905,11 +897,11 @@ mod tests {
             job.dereverb_request(&catalog),
             Some(Some("mbr.ckpt".into()))
         );
-        assert_eq!(job.game(), GameChoice::Medium);
+        assert_eq!(job.game(), GameSize::Medium);
         job.tier = Tier::Fast;
         job.dereverb_level = DereverbLevel::Heavy;
         assert_eq!(job.dereverb_request(&catalog), Some(Some("vr.pth".into())));
-        assert_eq!(job.game(), GameChoice::Small);
+        assert_eq!(job.game(), GameSize::Small);
         job.dereverb_level = DereverbLevel::Off;
         assert_eq!(job.dereverb_request(&catalog), Some(None));
         // Manual picks are kept but unused in auto mode.
@@ -946,8 +938,8 @@ mod tests {
         assert_eq!(job.dereverb_request(&catalog), Some(Some("d.ckpt".into())));
         job.manual.dereverb = false;
         assert_eq!(job.dereverb_request(&catalog), Some(None));
-        job.manual.game = GameChoice::Small;
-        assert_eq!(job.game(), GameChoice::Small);
+        job.manual.game = GameSize::Small;
+        assert_eq!(job.game(), GameSize::Small);
     }
 
     #[test]

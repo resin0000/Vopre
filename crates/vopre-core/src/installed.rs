@@ -62,10 +62,9 @@ fn describe(catalog: &ModelCatalog, id: &str) -> (String, Option<ModelRole>, Opt
             .into_iter()
             .rev()
             .find(|tier| {
-                let size = vopre_protocol::GameSize::from(tier.game());
                 catalog
                     .game_sizes
-                    .get(size.as_str())
+                    .get(tier.game().as_str())
                     .is_some_and(|ids| ids.iter().any(|x| x == id))
             })
             .map(SepMode::from)

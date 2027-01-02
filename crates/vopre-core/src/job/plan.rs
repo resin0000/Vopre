@@ -82,7 +82,7 @@ impl JobModel {
             output_dir: None,
             lyric,
             midi: MidiSettings {
-                game_model_size: o.game().into(),
+                game_model_size: o.game(),
                 auto_backing_voices: o.auto_harmony,
                 backing_voices: o.harmony_voices,
                 manual_bpm: o.bpm,

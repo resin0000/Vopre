@@ -813,7 +813,7 @@ pub struct CustomSep {
     pub karaoke: String,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GameSize {
     #[default]
@@ -823,6 +823,8 @@ pub enum GameSize {
 }
 
 impl GameSize {
+    pub const ALL: [Self; 3] = [Self::Small, Self::Medium, Self::Large];
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Small => "small",

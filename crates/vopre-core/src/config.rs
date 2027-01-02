@@ -106,8 +106,10 @@ impl Config {
 mod tests {
     use std::fs;
 
+    use vopre_protocol::GameSize;
+
     use super::*;
-    use crate::settings::{GameChoice, ThemeChoice, Tier};
+    use crate::settings::{ThemeChoice, Tier};
 
     struct Computer {
         dir: tempfile::TempDir,
@@ -243,7 +245,7 @@ mod tests {
         assert_eq!(settings.job.bpm, 0.0);
         assert!(settings.job.keep_video);
         assert_eq!(settings.job.manual.vocals.as_deref(), Some("a.ckpt"));
-        assert_eq!(settings.job.manual.game, GameChoice::Medium);
+        assert_eq!(settings.job.manual.game, GameSize::Medium);
         let presets: Vec<_> = settings.job.presets.iter().map(|p| &p.name).collect();
         assert_eq!(presets, ["One"]);
         // Not the values of a new install.

@@ -3,7 +3,6 @@
 
 use nsh_core::prelude::*;
 use vopre_core::job::StartPage;
-use vopre_core::settings::GameChoice;
 use vopre_protocol::{GameSize, JobMode, SepStep};
 
 use super::Create;
@@ -97,14 +96,14 @@ impl Create {
     pub(super) fn transcription_row(self) -> View {
         let state = move || {
             let engine = self.job.engine();
-            let size: GameSize = self.job.option(|o| o.game()).into();
+            let size = self.job.option(|o| o.game());
             let ids = engine.catalog.game_sizes.get(size.as_str());
             self.job.models_state(ids.into_iter().flatten())
         };
         let sizes = segments(
             || t!("job.game.title"),
             move || self.job.option(|o| o.manual.game),
-            GameChoice::ALL.map(|size| {
+            GameSize::ALL.map(|size| {
                 Choice::new(size, move || game_label(size)).tooltip(move || game_hint(size))
             }),
             false,
@@ -161,18 +160,18 @@ impl Create {
     }
 }
 
-fn game_label(size: GameChoice) -> String {
+fn game_label(size: GameSize) -> String {
     match size {
-        GameChoice::Small => t!("job.game.small"),
-        GameChoice::Medium => t!("job.game.medium"),
-        GameChoice::Large => t!("job.game.large"),
+        GameSize::Small => t!("job.game.small"),
+        GameSize::Medium => t!("job.game.medium"),
+        GameSize::Large => t!("job.game.large"),
     }
 }
 
-fn game_hint(size: GameChoice) -> String {
+fn game_hint(size: GameSize) -> String {
     match size {
-        GameChoice::Small => t!("job.game.small_hint"),
-        GameChoice::Medium => t!("job.game.medium_hint"),
-        GameChoice::Large => t!("job.game.large_hint"),
+        GameSize::Small => t!("job.game.small_hint"),
+        GameSize::Medium => t!("job.game.medium_hint"),
+        GameSize::Large => t!("job.game.large_hint"),
     }
 }
