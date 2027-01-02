@@ -3,7 +3,7 @@
 import pytest
 import yaml
 
-from vopre_sidecar import config, model_choices, models
+from vopre_sidecar import config, duet, model_choices, models
 
 MODEL = "model_bs_roformer_ep_317_sdr_12.9755.ckpt"
 
@@ -12,6 +12,7 @@ def _text(**changes):
     data = {
         "separation": {tier: {"vocals": "v", "karaoke": "k"} for tier in model_choices.TIERS},
         "dereverb": {tier: {"balanced": "b", "heavy": "h"} for tier in model_choices.TIERS},
+        "duet": {"male_female": "mf", "singers": "s"},
     }
     return yaml.safe_dump({**data, **changes})
 
@@ -22,6 +23,14 @@ def test_every_chosen_model_exists_fits_its_step_and_has_a_size(models_dir):
     chosen += [(m, "dereverb") for tier in model_choices.DEREVERB.values() for m in tier.values()]
     for model, step in chosen:
         assert step in catalog["separators"][model]["steps"], f"{model} does not fit {step}"
+        assert catalog["models"][model]["size_mb"] > 0, f"add {model} to sizes_mb in model_choices.yml"
+
+
+def test_duet_models_give_the_two_singers_and_have_a_size(models_dir):
+    catalog = models.catalog(allow_network=False)
+    for mode, model in model_choices.DUET.items():
+        stems = catalog["separators"][model]["stems"]  # 清單沒寫聲部的模型是空的，只能實際跑才知道
+        assert not stems or tuple(stems) == duet._SINGER_TAGS[mode], f"{model} gives {stems}"
         assert catalog["models"][model]["size_mb"] > 0, f"add {model} to sizes_mb in model_choices.yml"
 
 
@@ -40,7 +49,9 @@ def test_mistakes_are_reported():
     for text, message in (
         (_text(separation={"fast": {"vocals": "v", "karaoke": "k"}}), "separation needs exactly"),
         (_text(dereverb={tier: {"heavy": "h"} for tier in model_choices.TIERS}), "dereverb.fast needs exactly"),
+        (_text(duet={"singers": "s"}), "duet needs exactly"),
         (_text(hidden=["v"]), "still used: v"),
+        (_text(hidden=["mf"]), "still used: mf"),
     ):
         with pytest.raises(ValueError, match=message):
             model_choices.parse(text)

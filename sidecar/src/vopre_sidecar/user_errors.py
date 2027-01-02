@@ -8,8 +8,9 @@ import shutil
 
 from .i18n import tr
 
-# 開始工作前要求的最少可用空間；一首歌的分軌、快取、工程檔加影片大約幾百 MB
-MIN_FREE_BYTES = 1024**3
+# 開始工作前要求的最少可用空間（GB）；一首歌的分軌、快取、工程檔加影片大約幾百 MB
+MIN_FREE_GB = 1
+DUET_MIN_FREE_GB = 2  # 對唱分離多出兩位歌手的中間檔和四軌，六分鐘的歌光暫存檔就要 1.3 GB
 
 
 class UserError(ValueError):
@@ -67,7 +68,7 @@ def _existing_parent(path):
     return path
 
 
-def require_free_space(*folders):
+def require_free_space(*folders, need_gb=MIN_FREE_GB):
     """任何一個要寫入的位置空間不夠就在開始前擋下，免得處理到一半才失敗。"""
     for folder in folders:
         if not folder:
@@ -76,6 +77,6 @@ def require_free_space(*folders):
             free = shutil.disk_usage(_existing_parent(folder)).free
         except OSError:
             continue  # 查不到就讓工作照常進行
-        if free < MIN_FREE_BYTES:
+        if free < need_gb * 1024**3:
             raise UserError("error.disk_low", drive=os.path.splitdrive(os.path.abspath(folder))[0] or folder,
-                            free=f"{free / 1024**3:.1f}")
+                            free=f"{free / 1024**3:.1f}", need=need_gb)

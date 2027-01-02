@@ -1,9 +1,14 @@
 """對唱分離：快取、輸出檔的時間軸、各自轉 MIDI，和模型清單。模型本身不在這裡跑。"""
 
+import os
+import threading
+from pathlib import Path
+
 import numpy as np
+import pretty_midi
 import soundfile as sf
 
-from vopre_sidecar import config, duet, local_models, models, preview, reaper_export, song_cache
+from vopre_sidecar import config, duet, local_models, models, pipeline, preview, reaper_export, song_cache
 from vopre_sidecar.progress import StepProgress
 
 RATE = 44100
@@ -35,22 +40,60 @@ def test_outputs_get_the_lead_in_of_the_other_stems(tmp_path, monkeypatch):
 def test_a_redo_rewrites_the_files_already_in_the_folder(tmp_path, monkeypatch):
     paths = _cached_duet(tmp_path, monkeypatch)
     duet.write_duet_outputs(paths, "id", 0.0, "male_female")
-    duet.write_duet_outputs(paths, "id", 1.0, None)
-    assert sf.info(paths.duet_outputs("male_female")[0]).duration == 2.0
+    monkeypatch.setattr(pipeline, "_open_saved_song", lambda options, run, check: paths)
+    monkeypatch.setattr(
+        pipeline, "_produce_outputs",
+        lambda paths, options, run, **_: duet.write_duet_outputs(paths, "id", 1.0, options.duet),
+    )
+    run = pipeline.JobRun(str(tmp_path), None, threading.Event())
+    written = pipeline.run_midi_only_pipeline(pipeline.JobOptions(song_name="song", use_gpu=False), run)
+    assert [sf.info(out).duration for out in written] == [2.0] * 4
 
 
-def test_nothing_is_written_when_not_asked_for(tmp_path, monkeypatch):
+def test_off_leaves_the_folder_as_it_is(tmp_path, monkeypatch):
     paths = _cached_duet(tmp_path, monkeypatch)
-    duet.write_duet_outputs(paths, "id", 0.0, None)
-    assert not any((tmp_path / "out" / "song").glob("09_*"))
+    assert duet.write_duet_outputs(paths, "id", 0.0, None) == []
+    assert not os.path.exists(paths.song_dir)
+
+    duet.write_duet_outputs(paths, "id", 0.5, "male_female")
+    marker = song_cache.load_marker(paths)
+    assert duet.write_duet_outputs(paths, "id", 1.0, None) == []
+    assert sf.info(paths.duet_outputs("male_female")[0]).duration == 1.5
+    assert song_cache.load_marker(paths) == marker
 
 
-def test_new_separation_forgets_the_old_duet_in_the_marker(tmp_path, monkeypatch):
+def test_files_whose_stems_are_gone_are_left_alone(tmp_path, monkeypatch):
     paths = _cached_duet(tmp_path, monkeypatch)
     duet.write_duet_outputs(paths, "id", 0.0, "male_female")
     song_cache.save_meta(paths, {"source_id": "id"})  # 重新分離時 meta 會重寫
-    duet.write_duet_outputs(paths, "id", 0.0, None)
-    assert "duet" not in song_cache.load_marker(paths)
+    assert duet.write_duet_outputs(paths, "id", 1.0, duet.duet_in_folder(paths)) == []
+    assert sf.info(paths.duet_outputs("male_female")[0]).duration == 1.0
+
+
+def test_switching_mode_removes_the_files_of_the_other_one(tmp_path, monkeypatch):
+    paths = _cached_duet(tmp_path, monkeypatch)
+    duet.write_duet_outputs(paths, "id", 0.0, "male_female")
+    mine = os.path.join(paths.song_dir, "09_my_recording.wav")
+    for path in (*paths.duet_midis("male_female"), mine):
+        Path(path).write_bytes(b"x")
+
+    song_cache.save_meta(paths, {"source_id": "id", "duet": "singers"})
+    written = duet.write_duet_outputs(paths, "id", 0.0, "singers")
+    left = {os.path.join(paths.song_dir, name) for name in os.listdir(paths.song_dir)}
+    assert left == {*written, mine, paths.marker_path}
+
+
+def test_stems_of_another_model_are_not_reused(tmp_path, monkeypatch):
+    paths = _cached_duet(tmp_path, monkeypatch)
+    made = []
+    monkeypatch.setattr(duet, "_split_singers", lambda paths, mode, *_: made.append(duet.DUET_MODELS[mode]))
+    monkeypatch.setattr(duet, "_split_each", lambda *_: None)
+    monkeypatch.setattr(duet, "DUET_MODELS", {"male_female": "a.ckpt"})
+    for model in ("a.ckpt", "a.ckpt", "b.ckpt"):
+        duet.DUET_MODELS["male_female"] = model
+        duet.separate_duet(paths, "male_female", "karaoke.ckpt", str(tmp_path / "temp"), False, None)
+    assert made == ["a.ckpt", "b.ckpt"]
+    assert not any((tmp_path / "temp").iterdir())  # 中間檔不留到工作結束
 
 
 def test_total_vocals_is_main_plus_backing(tmp_path, monkeypatch):
@@ -127,6 +170,31 @@ def test_each_singer_gets_lead_and_harmony_midi(tmp_path, monkeypatch):
         ("harmony", outputs[3], leads[1], harmonies[1]),
     ]
     assert set(paths.duet_midis("male_female")) <= set(paths.output_files())
+
+
+def test_a_singer_who_never_sings_gets_empty_midi(tmp_path, monkeypatch):
+    paths = _cached_duet(tmp_path, monkeypatch)
+    for raw in paths.raw_duet[2:]:
+        _wav(Path(raw), 1.0, 0.001)  # 只有漏過來的聲音
+    outputs = duet.write_duet_outputs(paths, "id", 0.0, "male_female")
+    heard = []
+    monkeypatch.setattr(duet, "transcribe_main_vocal", lambda source, *_, **__: heard.append(source))
+    monkeypatch.setattr(duet, "transcribe_backing_vocal", lambda source, *_, **__: heard.append(source))
+    step = StepProgress(None, "main_midi")
+    leads = duet.write_duet_lead_midi(
+        paths, outputs, 0.0, str(tmp_path), None, False, step, lambda: None, midi_tempo=120,
+    )
+    harmonies = duet.write_duet_harmony_midi(outputs, leads, False, lambda: None, midi_tempo=120)
+    assert heard == outputs[:2]
+    assert [pretty_midi.PrettyMIDI(path).instruments for path in (leads[1], harmonies[1])] == [[], []]
+
+
+def test_a_singer_with_one_short_line_is_still_heard(tmp_path):
+    line = np.full((RATE * 10, 2), 0.0005, dtype="float32")
+    line[:RATE // 20] = 0.1  # 整首的 0.5%
+    sf.write(str(tmp_path / "line.wav"), line, RATE)
+    _wav(tmp_path / "lead.wav", 10, 0.3)
+    assert not duet._only_bleed(str(tmp_path / "line.wav"), str(tmp_path / "lead.wav"))
 
 
 def test_dereverbed_singer_leads_get_the_same_lead_in(tmp_path, monkeypatch):

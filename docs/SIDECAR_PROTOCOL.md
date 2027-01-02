@@ -143,10 +143,12 @@ harmony with the karaoke model of `sep_mode`. It adds four files to the song fol
 `09_Male_Lead.wav`, `10_Male_Harmony.wav`, `11_Female_Lead.wav`, `12_Female_Harmony.wav`
 (`09_Singer1_Lead.wav` … `12_Singer2_Harmony.wav` for `singers`), padded like the other stems; when
 main or backing MIDI is enabled, each singer also gets matching `.mid` files (`09_Male_Lead.mid` …
-`12_Female_Harmony.mid`). The three stems and whole-song MIDI are unchanged. DAW projects get the
-four audio stems as muted tracks and any duet MIDI files as tracks. A later job for the same song
-rewrites them with its lead-in. Ignored for `{"song": …}` and in `mmo` mode; any other value is
-`INVALID_PARAMS`.
+`12_Female_Harmony.mid`), empty for a singer who never sings. The three stems and whole-song MIDI are
+unchanged. DAW projects get the four audio stems as muted tracks and any duet MIDI files as tracks.
+Making the other mode's files deletes the ones already in the folder. A later job with `null` leaves
+them as they are (`preview` lists them only while their lead-in matches). Ignored for `{"song": …}`,
+which rewrites the duet files in the folder with its own lead-in, and in `mmo` mode; any other value
+is `INVALID_PARAMS`.
 
 `inst_file` / `inst_url` are optional (mutually exclusive): a local path or http(s) YouTube link to
 the official instrumental of the same song. It is time-aligned to the source and kept as the

@@ -77,11 +77,11 @@ error.download.other:
   ja: "ダウンロードに失敗しました。YouTube の仕様が変わった可能性があります。Vopre を更新して再試行してください。詳細は下を参照。"
   ko: "다운로드에 실패했습니다. YouTube가 변경되었을 수 있으니 Vopre를 업데이트한 뒤 다시 시도하세요. 자세한 내용은 아래를 참조하세요."
 error.disk_low:
-  zh-TW: "{drive} 磁碟空間不足（剩 {free} GB），請至少清出 1 GB 再開始。"
-  zh-CN: "{drive} 磁盘空间不足（剩 {free} GB），请至少清出 1 GB 再开始。"
-  en: "Not enough space on {drive} ({free} GB free). Free at least 1 GB and start again."
-  ja: "{drive} の空き容量が不足しています（残り {free} GB）。1 GB 以上空けてから開始してください。"
-  ko: "{drive} 저장 공간이 부족합니다(남은 공간 {free} GB). 1 GB 이상 확보한 뒤 시작하세요."
+  zh-TW: "{drive} 磁碟空間不足（剩 {free} GB），請至少清出 {need} GB 再開始。"
+  zh-CN: "{drive} 磁盘空间不足（剩 {free} GB），请至少清出 {need} GB 再开始。"
+  en: "Not enough space on {drive} ({free} GB free). Free at least {need} GB and start again."
+  ja: "{drive} の空き容量が不足しています（残り {free} GB）。{need} GB 以上空けてから開始してください。"
+  ko: "{drive} 저장 공간이 부족합니다(남은 공간 {free} GB). {need} GB 이상 확보한 뒤 시작하세요."
 error.disk_full:
   zh-TW: "磁碟空間用完了，清出空間後再試一次。"
   zh-CN: "磁盘空间用完了，清出空间后重试。"

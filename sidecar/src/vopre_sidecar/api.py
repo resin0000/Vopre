@@ -20,7 +20,7 @@ from dataclasses import fields
 
 from .i18n import LANGUAGES, in_each_language, set_language, tr
 from .rpc import INTERNAL_ERROR, MODELS_MISSING, REQUEST_CANCELLED, InvalidParams, Request, RpcError, Server
-from .user_errors import as_user_error, require_free_space
+from .user_errors import DUET_MIN_FREE_GB, MIN_FREE_GB, as_user_error, require_free_space
 
 PROTOCOL_VERSION = 5
 
@@ -168,7 +168,8 @@ def _run_job(req: Request):
 
     temp_dir = tempfile.mkdtemp(prefix="vopre_job_")
     try:
-        require_free_space(temp_dir, options.output_dir or _default_output_dir(source))
+        need_gb = MIN_FREE_GB if options.duet is None else DUET_MIN_FREE_GB
+        require_free_space(temp_dir, options.output_dir or _default_output_dir(source), need_gb=need_gb)
         _check_inputs(options)
         run = pipeline.JobRun(temp_dir, progress, req.cancel, on_song)
         if mode == "mmo":

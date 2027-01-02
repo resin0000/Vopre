@@ -56,9 +56,9 @@ def test_other_errors():
 
 
 def test_text_follows_the_language():
-    texts = in_each_language(lambda: str(UserError("error.disk_low", drive="C:", free="0.5")))
+    texts = in_each_language(lambda: str(UserError("error.disk_low", drive="C:", free="0.5", need=2)))
     assert len(set(texts.values())) == len(LANGUAGES)
-    assert all("C:" in text and "0.5" in text for text in texts.values())
+    assert all("C:" in text and "0.5" in text and "2 GB" in text for text in texts.values())
 
 
 def test_low_disk_space_stops_before_the_job(monkeypatch, tmp_path):
@@ -67,3 +67,8 @@ def test_low_disk_space_stops_before_the_job(monkeypatch, tmp_path):
 
     with pytest.raises(UserError):
         require_free_space(str(tmp_path / "not" / "there"))
+
+    usage.free = int(1.5 * 1024**3)
+    require_free_space(str(tmp_path))
+    with pytest.raises(UserError):
+        require_free_space(str(tmp_path), need_gb=user_errors.DUET_MIN_FREE_GB)

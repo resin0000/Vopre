@@ -52,7 +52,13 @@ from .config import (
     resolve_compute_device,
     resolve_sep_mode,
 )
-from .duet import separate_duet, write_duet_harmony_midi, write_duet_lead_midi, write_duet_outputs
+from .duet import (
+    duet_in_folder,
+    separate_duet,
+    write_duet_harmony_midi,
+    write_duet_lead_midi,
+    write_duet_outputs,
+)
 from .file_locks import retry_locked, wait_unlocked
 from .i18n import in_each_language, tr
 from .midi_transcribe import transcribe_backing_vocal, transcribe_main_vocal
@@ -616,6 +622,7 @@ def run_midi_only_pipeline(options, run):
     """處理過的歌（options.song_name）：用快取的分軌重做。"""
     options = replace(options, keep_video=False)  # 影片只跟著新來源的工作或 MMO 做
     paths = _open_saved_song(options, run, check=lambda paths: _check_tempo(paths, options))
+    options = replace(options, duet=duet_in_folder(paths))
     with _on_device(options, run):
         return _produce_outputs(paths, options, run, reused_stems=True, badge="badge.midi_only")
 

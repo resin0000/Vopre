@@ -67,8 +67,8 @@ beat_this checkpoints. The app downloads them (`vopre-env::download_models`: `.p
 HTTP Range resume, size/SHA-256 check, cancellable). The sidecar never downloads anything;
 `job.run` fails with `MODELS_MISSING` if a file is absent.
 
-Which models the quality tiers use, which are hidden from the list and their shown sizes are all in
-`sidecar/src/vopre_sidecar/model_choices.yml`.
+Which models the quality tiers and duet separation use, which are hidden from the list and their shown
+sizes are all in `sidecar/src/vopre_sidecar/model_choices.yml`.
 
 ## Data folder
 

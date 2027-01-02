@@ -28,6 +28,13 @@ dereverb:
     balanced: dereverb_mel_band_roformer_less_aggressive_anvuew_sdr_18.8050.ckpt
     heavy: dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt
 
+# 對唱分離（選用）。換的模型要能把人聲分成兩位歌手，而且輸出的兩個聲部名稱要一樣：
+# male_female（男女）是 male／female，singers（不分性別）是 singer_1／singer_2。
+# 目前兩個的作者都沒有寫授權，介面、README 和 THIRD_PARTY_NOTICES.md 都有提醒，換模型時要一起改
+duet:
+  male_female: bs_roformer_male_female_by_aufr33_sdr_7.2889.ckpt
+  singers: model_mel_band_roformer_ep_0_sdr_7.9319_fixed.ckpt
+
 # 不給使用者選的模型，例如：
 #   hidden:
 #     - some_model.ckpt
