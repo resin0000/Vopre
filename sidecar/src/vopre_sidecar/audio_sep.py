@@ -124,18 +124,7 @@ def prepare_source_wav(url, uploaded_audio, work_dir):
     """把來源轉成 44.1 kHz 立體聲 WAV，回傳檔案路徑。"""
     if uploaded_audio is not None:
         dest_wav = os.path.join(work_dir, "source.wav")
-        try:
-            y, sr = sf.read(uploaded_audio, dtype="float32", always_2d=True)
-            y = y.T
-        except Exception:
-            y, sr = librosa.load(uploaded_audio, sr=None, mono=False)
-            y = np.atleast_2d(y)
-        if y.shape[0] == 1:
-            y = np.vstack([y, y])
-        y = y[:2]
-        if sr != 44100:
-            y = librosa.resample(y, orig_sr=sr, target_sr=44100, res_type="soxr_hq")
-        sf.write(dest_wav, y.T, 44100, subtype="PCM_24")
+        sf.write(dest_wav, _load_stereo_44k(uploaded_audio).T, 44100, subtype="PCM_24")
         return dest_wav
 
     with yt_dlp.YoutubeDL(_youtube_options(work_dir)) as ydl:
