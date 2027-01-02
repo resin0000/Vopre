@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import re
+import sys
 import threading
 import unicodedata
 from dataclasses import dataclass
@@ -157,7 +158,8 @@ def _align_kashi_readings(norm_text: str, words: list[list[str]], kashi_model_di
         return None
     try:
         edges = runtime.predict(norm_text).get("edges") or []
-    except Exception:
+    except Exception as exc:
+        print(f"[sidecar] kashi-g2p failed, using Janome's readings: {exc}", file=sys.stderr, flush=True)
         return None
     if "".join(e["surface"] for e in edges) != norm_text:
         return None

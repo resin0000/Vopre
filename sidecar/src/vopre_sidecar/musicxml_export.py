@@ -5,6 +5,8 @@ MusicXML 樂譜 (.musicxml) 匯出：主唱旋律單聲部譜（MuseScore / Dori
 - 跨小節的音自動拆開並加連結線、自動補休止符（交給 music21 處理記譜細節）
 - 加上調號，並依調號決定寫升記號或降記號；若 MIDI 含 UTF-8 歌詞事件亦一併寫入樂譜
 """
+import sys
+
 import mido
 import pretty_midi
 from music21 import key, metadata, meter, note, stream, tempo
@@ -16,7 +18,8 @@ GRID_PER_QUARTER = 4  # 1/16 音符
 def _read_utf8_lyrics(mid_path):
     try:
         mid = mido.MidiFile(mid_path, charset="utf8")
-    except Exception:
+    except Exception as exc:
+        print(f"[sidecar] score written without lyrics, could not read {mid_path}: {exc}", file=sys.stderr, flush=True)
         return []
     out = []
     t_sec = 0.0

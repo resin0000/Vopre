@@ -10,6 +10,7 @@ import hashlib
 import os
 import re
 import shutil
+import sys
 from contextlib import contextmanager
 
 import librosa
@@ -381,8 +382,8 @@ def dereverb_stems_for_midi(wav_paths, temp_dir, model=DEFAULT_DEREVERB, step=No
                 y_chk, _ = librosa.load(p, sr=16000, mono=True)
                 if len(y_chk) > 0 and float(np.max(np.abs(y_chk))) >= 1e-5:
                     active_indices.append(idx)
-            except Exception:
-                pass
+            except Exception as exc:
+                print(f"[sidecar] de-reverb skipped, could not read {p}: {exc}", file=sys.stderr, flush=True)
 
     if not active_indices:
         return results
@@ -430,7 +431,8 @@ def analyze_harmonic_chroma_with_blocks(inst_wav, block_sec=CHROMA_BLOCK_SEC):
 
     try:
         tuning = float(librosa.estimate_tuning(y=y_harm, sr=sr))
-    except Exception:
+    except Exception as exc:
+        print(f"[sidecar] could not estimate the tuning, using A440: {exc}", file=sys.stderr, flush=True)
         tuning = 0.0
 
     hop = 512
