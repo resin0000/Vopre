@@ -11,6 +11,7 @@ from vopre_sidecar.lyric_mapping import (
     LyricOptions,
     LyricUnit,
     MappingStats,
+    build_lyric_units,
     map_lyrics_to_notes,
 )
 from vopre_sidecar.lyric_pipeline import align_and_map_lyrics
@@ -112,6 +113,90 @@ class LyricMappingTests(unittest.TestCase):
             tree = ET.parse(xml_p)
             lyric_texts = [el.text for el in tree.findall(".//lyric/text")]
             self.assertEqual(lyric_texts, ["君", "-"])
+
+    def test_japanese_sokuon_does_not_shift_kana_lyrics(self):
+        from vopre_sidecar.lyric_vendor.HubertFA.tools.align_word import Phoneme, Word
+
+        def _word(start, end, text, phones):
+            w = Word(start, end, text)
+            dur = (end - start) / len(phones)
+            for idx, p in enumerate(phones):
+                w.append_phoneme(Phoneme(start + idx * dur, start + (idx + 1) * dur, p))
+            return w
+
+        # With cl present as an unvoiced word from TiFA
+        aligned_with_cl = [
+            _word(0.0, 0.3, "ki", ["k", "i"]),
+            _word(0.3, 0.4, "cl", ["cl"]),
+            _word(0.4, 0.7, "to", ["t", "o"]),
+            _word(0.7, 1.0, "ne", ["n", "e"]),
+        ]
+        # And with cl omitted from the word list altogether
+        aligned_without_cl = [aligned_with_cl[0], aligned_with_cl[2], aligned_with_cl[3]]
+
+        for aligned in (aligned_with_cl, aligned_without_cl):
+            for display in (["き", "っ", "と", "ね"], ["キ", "ッ", "ト", "ネ"]):
+                units = build_lyric_units(aligned, display, language="ja")
+                expected = ["き", "と", "ね"] if display[0] == "き" else ["キ", "ト", "ネ"]
+                self.assertEqual([u.lyric for u in units], expected)
+
+    def test_align_chunks_unmatched_phrase_still_converts_asr_to_kana(self):
+        from unittest.mock import patch
+
+        import numpy as np
+
+        from vopre_sidecar.lyric_pipeline import _align_chunks
+        from vopre_sidecar.lyric_vendor.HubertFA.tools.align_word import Phoneme, Word
+
+        def _word(start, end, text, phones):
+            w = Word(start, end, text)
+            dur = (end - start) / len(phones)
+            for idx, p in enumerate(phones):
+                w.append_phoneme(Phoneme(start + idx * dur, start + (idx + 1) * dur, p))
+            return w
+
+        class _FakeAsr:
+            def transcribe(self, wavs, batch_size=4):
+                # chunk 0 matches reference "きっとね"; chunk 1 does not match reference
+                return [
+                    {"phonemes": ["k", "i", "cl", "t", "o", "n", "e"]},
+                    {"phonemes": ["a", "cl", "s", "o", "b", "u"]},
+                ]
+
+        fake_aligned = {
+            "chunk_0": ("", 1.0, [
+                _word(0.0, 0.3, "ki", ["k", "i"]),
+                _word(0.3, 0.4, "cl", ["cl"]),
+                _word(0.4, 0.7, "to", ["t", "o"]),
+                _word(0.7, 1.0, "ne", ["n", "e"]),
+            ]),
+            "chunk_1": ("", 1.0, [
+                _word(0.0, 0.3, "a", ["a"]),
+                _word(0.3, 0.4, "cl", ["cl"]),
+                _word(0.4, 0.7, "so", ["s", "o"]),
+                _word(0.7, 1.0, "bu", ["b", "u"]),
+            ]),
+        }
+        fake_display = {
+            "chunk_0": [("ki", ""), ("cl", ""), ("to", ""), ("ne", "")],
+            "chunk_1": [("a", ""), ("cl", ""), ("so", ""), ("bu", "")],
+        }
+        chunks = [
+            (0.0, 1.0, [VocalNote(0.15, 0.30, 60), VocalNote(0.55, 0.70, 62), VocalNote(0.85, 1.00, 64)]),
+            (2.0, 3.0, [VocalNote(2.05, 2.30, 65), VocalNote(2.55, 2.70, 67), VocalNote(2.85, 3.00, 69)]),
+        ]
+        opts = LyricOptions(enabled=True, language="ja", output_mode="kana", reference_lyrics="きっとね")
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch("vopre_sidecar.lyric_pipeline._get_asr", return_value=_FakeAsr()),
+            patch("vopre_sidecar.lyric_pipeline._get_tifa_model", return_value=object()),
+            patch("vopre_sidecar.lyric_vendor.TiFA.aligner.run_tifa_fa", return_value=(fake_aligned, fake_display)),
+        ):
+            mapped, warnings = _align_chunks(
+                np.zeros(48000, dtype=np.float32), chunks, "ja", opts, tmp, tmp, use_gpu=False
+            )
+        self.assertEqual([n.lyric for n in mapped], ["き", "と", "ね", "あ", "そ", "ぶ"])
+        self.assertEqual(warnings, [])
 
     def test_tifa_pt_to_onnx_exporter_imports(self):
         from vopre_sidecar.lyric_vendor.TiFA.torch_export import export_tifa_pt_to_onnx

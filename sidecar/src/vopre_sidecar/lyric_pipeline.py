@@ -290,14 +290,14 @@ def _chinese_text(tokens, reference, out_mode):
 
 
 def _japanese_text(tokens, reference, out_mode, romaji_to_kana):
-    """一句日文的 (給 TiFA 對齊的羅馬字, 顯示用的字)。對得上參考歌詞就用參考歌詞的。"""
+    """一句日文的 (給 TiFA 對齊的羅馬字, 顯示用的字, 是否對上參考歌詞)。"""
     from .lyric_reference import match_asr
 
     moras = _phoneme_tokens_to_romaji_moras(tokens)
     match = match_asr(moras, reference) if reference else None
     if match:
-        return list(match.phonetic), list(match.display if out_mode == "kana" else match.phonetic)
-    return moras, [romaji_to_kana.get(m, m) for m in moras] if out_mode == "kana" else list(moras)
+        return list(match.phonetic), list(match.display if out_mode == "kana" else match.phonetic), True
+    return moras, [romaji_to_kana.get(m, m) for m in moras] if out_mode == "kana" else list(moras), False
 
 
 def align_and_map_lyrics(
@@ -356,13 +356,17 @@ def _align_chunks(y16, chunks, lang, options, model_dir, tmp_dir, use_gpu):
     romaji_to_kana = _romaji_to_kana() if lang == "ja" else {}
     asr = _get_asr(model_dir, PINYIN_ASR_DIRNAME if lang == "zh" else ROMAJI_ASR_DIRNAME, use_gpu)
     shown: dict[str, list[str]] = {}
+    matched_ref: set[str] = set()
     for idx, result in enumerate(asr.transcribe(_write_chunk_wavs(y16, chunks, tmp_dir), batch_size=4)):
+        stem = f"chunk_{idx}"
         tokens = _asr_tokens(result)
         if lang == "zh":
-            sung, shown[f"chunk_{idx}"] = _chinese_text(tokens, reference, out_mode)
+            sung, shown[stem] = _chinese_text(tokens, reference, out_mode)
         else:
-            sung, shown[f"chunk_{idx}"] = _japanese_text(tokens, reference, out_mode, romaji_to_kana)
-        with open(os.path.join(tmp_dir, f"chunk_{idx}.txt"), "w", encoding="utf-8") as f:
+            sung, shown[stem], matched = _japanese_text(tokens, reference, out_mode, romaji_to_kana)
+            if matched:
+                matched_ref.add(stem)
+        with open(os.path.join(tmp_dir, f"{stem}.txt"), "w", encoding="utf-8") as f:
             f.write(" ".join(sung))
 
     # 2. TiFA 強制對齊
@@ -384,11 +388,11 @@ def _align_chunks(y16, chunks, lang, options, model_dir, tmp_dir, use_gpu):
             warnings.append(("lyrics.warn.phrase_unaligned", {"n": idx + 1}))
             continue
         words = shown.get(stem, [])
-        from_asr = lang == "ja" and tifa_display.get(stem) and not reference
+        from_asr = lang == "ja" and bool(tifa_display.get(stem)) and stem not in matched_ref
         if from_asr:
             words = [romaji for romaji, _ in tifa_display[stem]]
         units = build_lyric_units(aligned[stem][2], words, language=lang, offset=start)
-        if from_asr and out_mode == "kana":  # 沒有參考歌詞時對齊器只認得羅馬字，對齊完才換成假名
+        if from_asr and out_mode == "kana":  # 沒有對上參考歌詞時對齊器只認得羅馬字，對齊完才換成假名
             units = [
                 replace(u, lyric=romaji_to_kana.get(u.lyric, u.lyric), head_lyric=romaji_to_kana.get(u.head_lyric, u.head_lyric))
                 for u in units

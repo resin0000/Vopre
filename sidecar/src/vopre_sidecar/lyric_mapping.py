@@ -21,7 +21,7 @@ from .vocal_postproc import VocalNote
 SUSTAIN_LYRIC = "-"
 SYLLABLE_LYRIC = "+"
 
-_NON_LYRIC_TOKENS = {"SP", "AP", "EP", "GS", "br", "sil", "pau", "cl"}
+_NON_LYRIC_TOKENS = {"SP", "AP", "EP", "GS", "br", "sil", "pau", "cl", "っ", "ッ"}
 _SINGABLE_JA_PHONEMES = {"a", "i", "u", "e", "o"}
 _SINGABLE_ZH_VOWELS = set("aeiouv")
 
