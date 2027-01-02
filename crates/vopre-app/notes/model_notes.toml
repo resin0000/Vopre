@@ -1,7 +1,8 @@
 # One-line notes on separation models, shown in the model picker and under each manual step.
 # Table name: the model id (audio-separator's file name, quoted). Models not listed get a note
-# built from their architecture (see src/model_notes.rs). `recommended = true` puts a model in
-# the picker's "Recommended" filter. Scores are audio-separator's vocals SDR on its test set.
+# built from their architecture (see src/shared/model_notes.rs). `recommended = true` puts a model
+# in the picker's "Recommended" filter. Tier tags (Fast / Balanced / Quality) are shown dynamically
+# from sidecar/src/vopre_sidecar/model_choices.yml, so describe each model's own traits here.
 
 # ---- Step 1: vocals + instrumental -------------------------------------------------------
 
@@ -37,11 +38,11 @@ ko = "Big Beta 후속 버전: Beta 4와 유사한 성능, 속도 매우 느림"
 
 ["bs_leap_xe_voc.ckpt"]
 recommended = true
-en = "The quality tier's model, by pcunwa (unwa): clean vocals, smaller and faster than Viperx-1297"
-zh-TW = "品質檔使用（pcunwa / unwa 製作）：人聲分離乾淨，比 Viperx-1297 小又快"
-zh-CN = "品质档使用（pcunwa / unwa 制作）：人声分离干净，比 Viperx-1297 更小更快"
-ja = "品質モードで使用（pcunwa / unwa 作）。ボーカルがきれいに分かれ、Viperx-1297 より小さく速い"
-ko = "품질 등급 모델(pcunwa / unwa 제작): 보컬을 깔끔하게 분리, Viperx-1297보다 작고 빠름"
+en = "By pcunwa (unwa): clean vocals, smaller and faster than Viperx-1297"
+zh-TW = "pcunwa（unwa）製作：人聲分離乾淨，比 Viperx-1297 小又快"
+zh-CN = "pcunwa（unwa）制作：人声分离干净，比 Viperx-1297 更小更快"
+ja = "pcunwa（unwa）作。ボーカルがきれいに分かれ、Viperx-1297 より小さく速い"
+ko = "pcunwa(unwa) 제작: 보컬을 깔끔하게 분리, Viperx-1297보다 작고 빠름"
 
 ["model_bs_roformer_ep_317_sdr_12.9755.ckpt"]
 en = "Viperx-1297: clean vocals and instrumental, medium speed"
@@ -95,11 +96,11 @@ ko = "MDX23C 보컬/반주 모델: 안정적인 품질, RoFormer 계열보다 �
 
 ["Kim_Vocal_2.onnx"]
 recommended = true
-en = "The efficient tier's model: fast and small, among the best MDX-Net vocal models"
-zh-TW = "效率檔使用：速度快、檔案小，於 MDX-Net 人聲模型中表現居前"
-zh-CN = "效率档使用：速度快、体积小，在 MDX-Net 人声模型中表现领先"
-ja = "効率モードで使用。高速で小さく、MDX-Net のボーカルモデルでは上位"
-ko = "효율 등급 모델: 빠르고 가벼우며 MDX-Net 보컬 모델 중 최상위권"
+en = "Fast and small, among the best MDX-Net vocal models"
+zh-TW = "速度快、檔案小，於 MDX-Net 人聲模型中表現居前"
+zh-CN = "速度快、体积小，在 MDX-Net 人声模型中表现领先"
+ja = "高速で小さく、MDX-Net のボーカルモデルでは上位"
+ko = "빠르고 가벼우며 MDX-Net 보컬 모델 중 최상위권"
 
 ["Kim_Vocal_1.onnx"]
 en = "The earlier version of Kim Vocal 2; use version 2 instead"
@@ -110,11 +111,11 @@ ko = "Kim Vocal 2의 이전 버전: 버전 2 사용 권장"
 
 ["UVR-MDX-NET-Voc_FT.onnx"]
 recommended = true
-en = "The balanced tier's model: a long-standing, dependable vocals model"
-zh-TW = "平衡檔使用：歷史悠久、表現穩定的人聲模型"
-zh-CN = "平衡档使用：久经考验、表现稳定的人声模型"
-ja = "バランスモードで使用。定番で安定したボーカルモデル"
-ko = "균형 등급 모델: 오랫동안 검증된 안정적인 보컬 모델"
+en = "A long-standing, dependable MDX-Net vocals model"
+zh-TW = "歷史悠久、表現穩定的 MDX-Net 人聲模型"
+zh-CN = "久经考验、表现稳定的 MDX-Net 人声模型"
+ja = "定番で安定した MDX-Net ボーカルモデル"
+ko = "오랫동안 검증된 안정적인 MDX-Net 보컬 모델"
 
 ["UVR_MDXNET_Main.onnx"]
 en = "General MDX-Net model: fast, scores close to Kim Vocal 2"
@@ -148,19 +149,19 @@ ko = "Meta의 Stem Fission 소형판: NVIDIA GPU가 있으면 빠름(VRAM 약 4G
 
 ["bs_roformer_karaoke_anvuew.ckpt"]
 recommended = true
-en = "The balanced tier's model: a clean split of lead and harmony, small download"
-zh-TW = "平衡檔使用：主唱與和聲分離乾淨，檔案小"
-zh-CN = "平衡档使用：主唱与和声分离干净，文件小"
-ja = "バランスモードで使用。メインとハモリがきれいに分かれる。サイズは小さい"
-ko = "균형 등급 모델: 리드와 화음을 깔끔하게 분리, 작은 용량"
+en = "By anvuew: a clean split of lead and harmony, small download"
+zh-TW = "anvuew 製作：主唱與和聲分離乾淨，檔案小"
+zh-CN = "anvuew 制作：主唱与和声分离干净，文件小"
+ja = "anvuew 作。メインとハモリがきれいに分かれる。サイズは小さい"
+ko = "anvuew 제작: 리드와 화음을 깔끔하게 분리, 작은 용량"
 
 ["UVR_MDXNET_KARA_2.onnx"]
 recommended = true
-en = "The efficient tier's model: fast; some harmony may stay in the lead"
-zh-TW = "效率檔使用：速度快，主唱中可能殘留部分和聲"
-zh-CN = "效率档使用：速度快，主唱中可能残留少量和声"
-ja = "効率モードで使用。高速だが、メインに少しハモリが残ることがある"
-ko = "효율 등급 모델: 빠르지만 메인 보컬에 화음이 일부 남을 수 있음"
+en = "Fast MDX-Net karaoke model; some harmony may stay in the lead"
+zh-TW = "速度快，主唱中可能殘留部分和聲"
+zh-CN = "速度快，主唱中可能残留少量和声"
+ja = "高速だが、メインに少しハモリが残ることがある"
+ko = "빠르지만 메인 보컬에 화음이 일부 남을 수 있음"
 
 ["UVR_MDXNET_KARA.onnx"]
 en = "The earlier version of Karaoke 2; use version 2 instead"
@@ -179,11 +180,11 @@ ko = "널리 쓰이는 RoFormer 카라오케 모델: 깔끔한 분리, MDX-Net�
 
 ["mel_band_roformer_karaoke_gabox.ckpt"]
 recommended = true
-en = "The quality tier's model, by Gabox: less of the lead spills into the harmony; large download"
-zh-TW = "品質檔使用（Gabox 製作）：主唱較不會漏進和聲，檔案較大"
-zh-CN = "品质档使用（Gabox 制作）：主唱较不会漏进和声，文件较大"
-ja = "品質モードで使用（Gabox 作）。メインがハモリに混ざりにくい。サイズは大きい"
-ko = "품질 등급 모델(Gabox 제작): 리드가 화음에 덜 새어 들어감, 용량 큼"
+en = "By Gabox: less of the lead spills into the harmony; large download"
+zh-TW = "Gabox 製作：主唱較不會漏進和聲，檔案較大"
+zh-CN = "Gabox 制作：主唱较不会漏进和声，文件较大"
+ja = "Gabox 作。メインがハモリに混ざりにくい。サイズは大きい"
+ko = "Gabox 제작: 리드가 화음에 덜 새어 들어감, 용량 큼"
 
 ["mel_band_roformer_karaoke_gabox_v2.ckpt"]
 en = "Second version of Gabox's karaoke model (no published score yet)"
@@ -217,19 +218,19 @@ ko = "화음 추출 전용 모델: 코러스가 많은 곡에서 시도해 볼 �
 
 ["dereverb_mel_band_roformer_less_aggressive_anvuew_sdr_18.8050.ckpt"]
 recommended = true
-en = "\"Balanced\" in the balanced and quality tiers: keeps a little room and the breaths"
-zh-TW = "平衡檔與品質檔的「平衡」：保留些許空間感，氣音較完整"
-zh-CN = "平衡档与品质档的“少量”：保留少许空间感，气声更完整"
-ja = "バランス・品質モードの「バランス」。少し空気感と息の音を残す"
-ko = "균형·품질 등급의 '약하게': 약간의 공간감과 호흡음을 유지"
+en = "Lighter RoFormer de-reverb by anvuew: keeps a little room and the breaths"
+zh-TW = "anvuew 輕度 RoFormer 去混響：保留些許空間感，氣音較完整"
+zh-CN = "anvuew 轻度 RoFormer 去混响：保留少许空间感，气声更完整"
+ja = "anvuew の軽めな RoFormer リバーブ除去。少し空気感と息の音を残す"
+ko = "anvuew 약한 RoFormer 잔향 제거: 약간의 공간감과 호흡음을 유지"
 
 ["dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt"]
 recommended = true
-en = "\"Heavy\" in the balanced and quality tiers: takes out the most reverb; breaths may go with it"
-zh-TW = "平衡檔與品質檔的「大量」：最大程度去除殘響，偶爾會一併削弱氣音"
-zh-CN = "平衡档与品质档的“强力”：最大程度去除混响，偶尔会一并削弱气声"
-ja = "バランス・品質モードの「強め」。残響を最も取り除くが、息の音も削れることがある"
-ko = "균형·품질 등급의 '강하게': 잔향을 최대한 제거하지만 숨소리도 함께 약해질 수 있음"
+en = "Strong RoFormer de-reverb by anvuew: takes out the most reverb; breaths may go with it"
+zh-TW = "anvuew 強力 RoFormer 去混響：最大程度去除殘響，偶爾會一併削弱氣音"
+zh-CN = "anvuew 强力 RoFormer 去混响：最大程度去除混响，偶尔会一并削弱气声"
+ja = "anvuew の強めな RoFormer リバーブ除去。残響を最も取り除くが、息の音も削れることがある"
+ko = "anvuew 강한 RoFormer 잔향 제거: 잔향을 최대한 제거하지만 숨소리도 함께 약해질 수 있음"
 
 ["dereverb_mel_band_roformer_mono_anvuew.ckpt"]
 en = "anvuew's de-reverb for mono recordings"
@@ -240,19 +241,19 @@ ko = "anvuew 모노 녹음 전용 잔향 제거 모델"
 
 ["UVR-De-Reverb-aufr33-jarredou.pth"]
 recommended = true
-en = "\"Balanced\" in the efficient tier: a small model that removes reverb only"
-zh-TW = "效率檔的「平衡」：僅去除殘響的小型模型"
-zh-CN = "效率档的“少量”：仅去除混响的小型模型"
-ja = "効率モードの「バランス」。残響だけを取り除く小さなモデル"
-ko = "효율 등급의 '약하게': 잔향만 제거하는 소형 모델"
+en = "Small VR model that removes reverb only"
+zh-TW = "僅去除殘響的小型 VR 模型"
+zh-CN = "仅去除混响的小型 VR 模型"
+ja = "残響だけを取り除く小さな VR モデル"
+ko = "잔향만 제거하는 소형 VR 모델"
 
 ["UVR-DeEcho-DeReverb.pth"]
 recommended = true
-en = "\"Heavy\" in the efficient tier: a small model that removes reverb and echo together"
-zh-TW = "效率檔的「大量」：同時去除殘響與回音的小型模型"
-zh-CN = "效率档的“强力”：同时去除混响与回声的小型模型"
-ja = "効率モードの「強め」。残響とエコーをまとめて取り除く小さなモデル"
-ko = "효율 등급의 '강하게': 잔향과 에코를 함께 제거하는 소형 모델"
+en = "Small VR model that removes reverb and echo together"
+zh-TW = "同時去除殘響與回音的小型 VR 模型"
+zh-CN = "同时去除混响与回声的小型 VR 模型"
+ja = "残響とエコーをまとめて取り除く小さな VR モデル"
+ko = "잔향과 에코를 함께 제거하는 소형 VR 모델"
 
 ["MDX23C-De-Reverb-aufr33-jarredou.ckpt"]
 en = "MDX23C de-reverb: between the small VR models and the RoFormers in quality and speed"

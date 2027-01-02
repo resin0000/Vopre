@@ -9,13 +9,14 @@ use nsh_core::element::{KeyOptions, on_key_with};
 use nsh_core::keymap::{OverFocused, When};
 use nsh_core::prelude::*;
 use vopre_core::engine::{Engine, download_bytes};
+use vopre_core::library::presets_using;
 use vopre_core::model_query;
 use vopre_env::CancelToken;
 use vopre_protocol::{SepStep, SeparatorInfo};
 
 use super::controls::search_box;
 use crate::services::work;
-use crate::shared::{ModelState, model_notes, model_status, step_label};
+use crate::shared::{ModelState, model_notes, model_status, preset_label, step_label};
 use crate::t;
 use crate::ui::{
     Choice, Icon, MONO, Tone, accent, button, card_line, card_radius, control_radius,
@@ -511,7 +512,21 @@ impl ModelPicker {
                             )
                             .child(when(current, || {
                                 tag(Tone::Success, || t!("picker.current"))
-                            })),
+                            }))
+                            .child(each(
+                                move || {
+                                    let engine = self.engine.get();
+                                    id.with(|id| {
+                                        id.as_deref()
+                                            .map(|id| presets_using(&engine.catalog, id))
+                                            .unwrap_or_default()
+                                    })
+                                },
+                                |preset| preset.as_str(),
+                                move |preset, _| {
+                                    tag(Tone::Neutral, move || preset_label(preset.get()))
+                                },
+                            )),
                     )
                     .child(secondary(move || {
                         text_of(|id, info| model_notes::note(id, Some(info)))
