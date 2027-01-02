@@ -8,7 +8,7 @@ use vopre_protocol::Stage;
 /// How many rotating lines each stage has in the app's `progress.yml`.
 pub const MESSAGES_PER_STAGE: u32 = 50;
 
-/// Every stage that has text, in processing order.
+/// The stages of a standard separation job, in processing order.
 pub const STAGES: [Stage; 11] = [
     Stage::ProbeSource,
     Stage::PrepareAudio,
@@ -22,6 +22,32 @@ pub const STAGES: [Stage; 11] = [
     Stage::BackingMidi,
     Stage::Export,
 ];
+
+/// Every known processing stage, including MMO and video stages, in processing order.
+pub const ALL_STAGES: [Stage; 13] = [
+    Stage::ProbeSource,
+    Stage::PrepareAudio,
+    Stage::SepVocals,
+    Stage::SepKaraoke,
+    Stage::Dereverb,
+    Stage::BeatGrid,
+    Stage::AnalyzeKey,
+    Stage::PadStems,
+    Stage::MainMidi,
+    Stage::BackingMidi,
+    Stage::MixMmo,
+    Stage::Video,
+    Stage::Export,
+];
+
+/// The key in `progress.yml` whose rotating messages `stage` uses (`None` for [`Stage::Unknown`]).
+pub fn progress_key(stage: Stage) -> Option<&'static str> {
+    match stage {
+        Stage::Unknown => None,
+        Stage::MixMmo | Stage::Video => Some("export"),
+        _ => Some(key(stage)),
+    }
+}
 
 /// The protocol's name for a stage; also the key in the app's locale files.
 pub fn key(stage: Stage) -> &'static str {
@@ -101,6 +127,16 @@ impl MessageRotator {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_known_stage_has_a_unique_key_and_progress_key() {
+        let mut keys = std::collections::BTreeSet::new();
+        for stage in ALL_STAGES {
+            assert!(keys.insert(key(stage)), "duplicate key for {stage:?}");
+            assert!(progress_key(stage).is_some(), "{stage:?}");
+        }
+        assert_eq!(progress_key(Stage::Unknown), None);
+    }
 
     #[test]
     fn rotator_stays_in_range_and_never_repeats() {

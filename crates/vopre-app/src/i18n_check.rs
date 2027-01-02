@@ -135,17 +135,18 @@ fn every_entry_has_all_locales_and_matching_placeholders() {
 #[test]
 fn every_stage_has_a_label_and_its_messages() {
     let entries = entries();
-    for stage in stages::STAGES {
+    for stage in stages::ALL_STAGES {
         let name = stages::key(stage);
         assert!(
             entries.contains_key(&format!("stage.{name}")),
             "stage.{name}"
         );
+        let progress = stages::progress_key(stage).expect("known stage has progress messages");
         for n in 1..=MESSAGES_PER_STAGE {
-            let key = format!("progress.{name}.{n}");
+            let key = format!("progress.{progress}.{n}");
             assert!(entries.contains_key(&key), "{key}");
         }
-        let extra = format!("progress.{name}.{}", MESSAGES_PER_STAGE + 1);
+        let extra = format!("progress.{progress}.{}", MESSAGES_PER_STAGE + 1);
         assert!(!entries.contains_key(&extra), "{extra} is never shown");
     }
     assert!(entries.contains_key("stage.unknown"));
