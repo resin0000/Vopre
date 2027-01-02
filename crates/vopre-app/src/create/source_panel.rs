@@ -151,8 +151,8 @@ impl Create {
     /// The file that takes the link's place. Tracked.
     pub(super) fn file(self, field: Field) -> Option<PathBuf> {
         self.job.read(|model| match field {
-            Field::Song => model.file.clone(),
-            Field::Instrumental => model.inst_file.clone(),
+            Field::Song => model.file().map(PathBuf::from),
+            Field::Instrumental => model.inst_file().map(PathBuf::from),
         })
     }
 

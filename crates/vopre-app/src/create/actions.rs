@@ -227,10 +227,7 @@ impl Create {
     }
 
     pub(super) fn set_output_dir_once(self, dir: Option<PathBuf>) {
-        self.job.change(|model| {
-            model.output_dir_override = dir;
-            model.form_changed();
-            true
-        });
+        self.job
+            .change(|model| model.set_output_dir_override(dir));
     }
 }

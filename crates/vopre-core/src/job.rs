@@ -246,12 +246,12 @@ pub struct JobModel {
     pub use_gpu: bool,
     pub gpu_limit_pct: u32,
     /// The song as a file. Without one it comes from the link in the [`JobForm`].
-    pub file: Option<PathBuf>,
+    file: Option<PathBuf>,
     /// The official instrumental as a file, in place of its link. With neither, a new song is
     /// made without one.
-    pub inst_file: Option<PathBuf>,
+    inst_file: Option<PathBuf>,
     /// One-off output base folder chosen for this job; overrides `options.output_dir`.
-    pub output_dir_override: Option<PathBuf>,
+    output_dir_override: Option<PathBuf>,
     /// Model ids not downloaded yet (checked on start and after each download).
     pub missing: HashSet<String>,
     /// Exact download sizes where known without the network (`vopre_env::known_sizes`).
@@ -321,7 +321,7 @@ impl JobModel {
 
     /// Something in a form that counts for the next job changed: on the pages with a Start button
     /// the last result gives way. The changes made through this model count by themselves; call
-    /// it for a text in [`JobForm`] and after setting a field directly.
+    /// it for a text edit in [`JobForm`].
     pub fn form_changed(&mut self) {
         self.form_revision += 1;
     }
@@ -354,6 +354,28 @@ impl JobModel {
         self.use_gpu = use_gpu;
         self.gpu_limit_pct = clamped;
         change
+    }
+
+    pub fn file(&self) -> Option<&Path> {
+        self.file.as_deref()
+    }
+
+    pub fn inst_file(&self) -> Option<&Path> {
+        self.inst_file.as_deref()
+    }
+
+    pub fn output_dir_override(&self) -> Option<&Path> {
+        self.output_dir_override.as_deref()
+    }
+
+    /// Override the output base folder for this run only; returns whether anything changed.
+    pub fn set_output_dir_override(&mut self, dir: Option<PathBuf>) -> bool {
+        if self.output_dir_override == dir {
+            return false;
+        }
+        self.output_dir_override = dir;
+        self.form_changed();
+        true
     }
 
     pub fn effective_output_dir(&self) -> Option<PathBuf> {
@@ -1146,12 +1168,16 @@ mod tests {
         assert_eq!(params.lyric.unwrap().reference_lyrics, "la la\n");
         assert!(params.reuse_stem_cache);
 
-        job.output_dir_override = Some("once".into());
+        assert!(job.set_output_dir_override(Some("once".into())));
+        assert!(!job.set_output_dir_override(Some("once".into())));
+        assert_eq!(job.output_dir_override(), Some(Path::new("once")));
         let mmo = StartPage::Create(JobMode::Mmo);
         let params = job.page_params(mmo, &catalog(), &form).unwrap();
         assert_eq!(params.output_dir, Some("once".into()));
         assert!(!params.run_main_midi && !params.run_backing_midi);
         assert_eq!((params.dereverb, params.lyric), (None, None));
+        assert!(job.set_output_dir_override(None));
+        assert_eq!(job.output_dir_override(), None);
     }
 
     #[test]

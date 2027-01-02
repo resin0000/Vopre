@@ -82,7 +82,10 @@ impl Create {
 
     /// The default folder, or another one until the app closes.
     pub(super) fn save_to_row(self) -> View {
-        let once = computed(move || self.job.read(|model| model.output_dir_override.is_some()));
+        let once = computed(move || {
+            self.job
+                .read(|model| model.output_dir_override().is_some())
+        });
         let dir = computed(move || {
             let dir = self.job.read(|model| model.effective_output_dir());
             dir.unwrap_or_else(|| self.job.engine().info.paths.songs.clone())
