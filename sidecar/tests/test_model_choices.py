@@ -50,3 +50,11 @@ def test_cached_stems_are_tied_to_their_models():
     """現有組合沿用舊名字（已分離的歌不用重跑）；換了模型就不會沿用舊分軌。"""
     assert config._sep_info("Kim_Vocal_2.onnx", "UVR_MDXNET_KARA_2.onnx")["quality_name"].startswith("MDX (")
     assert config._sep_info("new.ckpt", "UVR_MDXNET_KARA_2.onnx")["quality_name"] == "Custom (new.ckpt + UVR_MDXNET_KARA_2.onnx)"
+
+
+def test_the_catalog_lists_the_three_tiers(models_dir):
+    assert list(config.SEP_MODES) == ["fast", "balanced", "quality"]
+    catalog = models.catalog(allow_network=False)
+    balanced = config.SEP_MODES["balanced"]
+    assert catalog["sep_modes"]["balanced"] == [balanced["stage1"], balanced["stage2"]]
+    assert balanced["stage1"] in catalog["models"]

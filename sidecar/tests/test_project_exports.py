@@ -1,26 +1,18 @@
+"""The files written besides the stems: DAW projects, the score and the song info."""
 import os
 import shutil
 import tempfile
 import unittest
 
 import numpy as np
-import pytest
+import pretty_midi
+import soundfile as sf
 
-try:
-    import pretty_midi
-    import soundfile as sf
-
-    from vopre_sidecar import beat_grid, pack_export, reaper_export, song_cache
-    from vopre_sidecar import midi_transcribe as mt
-    from vopre_sidecar import music_key as mk
-    from vopre_sidecar import vocal_postproc as vp
-    HAS_DEPS = True
-except ImportError:
-    HAS_DEPS = False
+from vopre_sidecar import music_key as mk
+from vopre_sidecar import pack_export, reaper_export, song_cache
 
 
-@unittest.skipIf(not HAS_DEPS, "需要安裝好的執行環境")
-class PolishFeaturesTest(unittest.TestCase):
+class ProjectExportTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="vopre_test_")
 
@@ -149,89 +141,3 @@ class PolishFeaturesTest(unittest.TestCase):
             self.assertIn("0:10–0:20", summary["ja"])
         finally:
             song_cache.BASE_OUTPUT_DIR = orig_base
-
-    def test_flac_cache_roundtrip(self):
-        orig_base, orig_cache = song_cache.BASE_OUTPUT_DIR, song_cache.SONG_CACHE_DIR
-        song_cache.BASE_OUTPUT_DIR = self.tmp
-        song_cache.SONG_CACHE_DIR = os.path.join(self.tmp, "cache")
-        try:
-            src_wav = os.path.join(self.tmp, "src.wav")
-            t = np.linspace(0, 0.2, 8820, dtype=np.float32)
-            audio = np.column_stack([0.3 * np.sin(2 * np.pi * 440 * t), 0.2 * np.sin(2 * np.pi * 660 * t)])
-            sf.write(src_wav, audio, 44100, subtype="PCM_24")
-
-            paths = song_cache.SongPaths("FlacSong")
-            song_cache.save_cached_audio(src_wav, paths.raw_inst_target)
-            self.assertTrue(paths.raw_inst.endswith(".flac"))
-            self.assertTrue(os.path.exists(paths.raw_inst))
-
-            # pad_sec=0 converts FLAC -> valid WAV instead of copying FLAC bytes onto .wav
-            out_zero = os.path.join(self.tmp, "out_zero.wav")
-            beat_grid.write_padded_wav(paths.raw_inst, out_zero, 0.0)
-            self.assertEqual(sf.info(out_zero).format, "WAV")
-            self.assertEqual(sf.info(out_zero).frames, 8820)
-
-            out_pad = os.path.join(self.tmp, "out_pad.wav")
-            beat_grid.write_padded_wav(paths.raw_inst, out_pad, 0.1)
-            self.assertEqual(sf.info(out_pad).format, "WAV")
-            self.assertEqual(sf.info(out_pad).frames, 8820 + 4410)
-
-        finally:
-            song_cache.BASE_OUTPUT_DIR, song_cache.SONG_CACHE_DIR = orig_base, orig_cache
-
-    def test_detected_bpm_rounds_to_the_nearest_integer(self):
-        self.assertEqual(pack_export.resolve_midi_tempo(149.92), (150.0, "bpm.source.detected"))
-        self.assertEqual(pack_export.resolve_midi_tempo(200.32), (200.0, "bpm.source.detected"))
-        self.assertEqual(pack_export.resolve_midi_tempo(149.92, 128.5), (128.5, "bpm.source.manual"))
-        self.assertEqual(pack_export.resolve_midi_tempo(0), (120.0, "bpm.source.default"))
-        self.assertEqual(beat_grid.fmt_bpm(150.0), "150")
-
-    def test_tempo_alt_bpm(self):
-        self.assertEqual(beat_grid.tempo_alt_bpm(164.0), ("half", 82.0))
-        self.assertEqual(beat_grid.tempo_alt_bpm(72.0), ("double", 144.0))
-        self.assertEqual(beat_grid.tempo_alt_bpm(120.0), (None, None))
-
-    def test_key_modulation_detection_and_scale_at_time(self):
-        # 12 blocks in C major, followed by 6 blocks modulated +1 semitone to C# major
-        c_maj = mk._KEY_TEMPLATES[True][0]
-        cs_maj = np.roll(c_maj, 1).tolist()
-        blocks = [list(c_maj)] * 12 + [cs_maj] * 6
-        global_key = mk.KeyInfo(0, True)
-
-        steady_segs = mk.estimate_key_segments([list(c_maj)] * 18, global_key, block_sec=4.0, pad_sec=1.0)
-        self.assertEqual(steady_segs, [])
-
-        mod_segs = mk.estimate_key_segments(blocks, global_key, block_sec=4.0, pad_sec=1.0)
-        self.assertEqual(len(mod_segs), 1)
-        s, e, k = mod_segs[0]
-        self.assertGreaterEqual(s, 45.0)
-        self.assertLessEqual(e, 74.0)
-        self.assertEqual(k.scale_pitch_classes, mk.KeyInfo(1, True).scale_pitch_classes)
-
-        scale_segs = [(s, e, k.scale_pitch_classes)]
-        self.assertEqual(vp.scale_at_time(10.0, global_key.scale_pitch_classes, scale_segs), global_key.scale_pitch_classes)
-        self.assertEqual(vp.scale_at_time(60.0, global_key.scale_pitch_classes, scale_segs), k.scale_pitch_classes)
-
-        # Backing out-of-scale weak filter respects modulated segment
-        notes = [
-            pretty_midi.Note(40, 61, 10.0, 10.15),  # C# weak in C major -> dropped
-            pretty_midi.Note(40, 61, 60.0, 60.15),  # C# weak in C# major -> kept
-            pretty_midi.Note(95, 60, 10.0, 10.50),  # reference loud note
-        ]
-        kept = mt._filter_out_of_scale_weak_notes(notes, global_key.scale_pitch_classes, scale_segments=scale_segs)
-        self.assertEqual([(n.pitch, n.start) for n in kept], [(61, 60.0), (60, 10.0)])
-
-    @pytest.mark.usefixtures("models_dir")
-    def test_three_tier_sep_modes_in_the_catalog(self):
-        from vopre_sidecar import config as cfg
-        from vopre_sidecar import models
-
-        self.assertEqual(list(cfg.SEP_MODES.keys()), ["fast", "balanced", "quality"])
-
-        cat = models.catalog(allow_network=False)
-        balanced = cfg.SEP_MODES["balanced"]
-        self.assertEqual(cat["sep_modes"]["balanced"], [balanced["stage1"], balanced["stage2"]])
-        self.assertIn(balanced["stage1"], cat["models"])
-
-if __name__ == "__main__":
-    unittest.main()

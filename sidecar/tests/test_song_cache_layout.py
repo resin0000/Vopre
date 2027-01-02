@@ -3,9 +3,11 @@ import json
 import os
 import shutil
 
+import numpy as np
 import pytest
+import soundfile as sf
 
-from vopre_sidecar import song_cache
+from vopre_sidecar import beat_grid, song_cache
 
 
 @pytest.fixture
@@ -188,3 +190,21 @@ def test_touch_last_used_marks_the_cache_and_updates_its_time(dirs):
     os.utime(marker, (1_000_000, 1_000_000))
     song_cache.touch_last_used(paths)
     assert os.path.getmtime(marker) > 1_000_000
+
+
+def test_cached_flac_is_written_out_as_wav(dirs):
+    tmp = dirs[2]
+    t = np.linspace(0, 0.2, 8820, dtype=np.float32)
+    audio = np.column_stack([0.3 * np.sin(2 * np.pi * 440 * t), 0.2 * np.sin(2 * np.pi * 660 * t)])
+    sf.write(tmp / "src.wav", audio, 44100, subtype="PCM_24")
+
+    paths = song_cache.SongPaths("FlacSong")
+    song_cache.save_cached_audio(str(tmp / "src.wav"), paths.raw_inst_target)
+    assert paths.raw_inst.endswith(".flac")
+    assert os.path.exists(paths.raw_inst)
+
+    # A pad of 0 still converts to WAV instead of copying the FLAC bytes onto .wav
+    for pad_sec, frames in ((0.0, 8820), (0.1, 8820 + 4410)):
+        out = str(tmp / f"out_{pad_sec}.wav")
+        beat_grid.write_padded_wav(paths.raw_inst, out, pad_sec)
+        assert (sf.info(out).format, sf.info(out).frames) == ("WAV", frames)
