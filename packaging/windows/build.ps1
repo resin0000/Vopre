@@ -1,6 +1,7 @@
 # Build the Windows release files: .\packaging\windows\build.ps1
 #
-# Needs cargo with a nightly toolchain, CARGO_HOME set, the Visual Studio C++ build tools and uv.
+# Needs cargo with a nightly toolchain, the Visual Studio C++ build tools and uv.
+# Uses CARGO_HOME when set, otherwise ~/.cargo.
 #
 # Output (in dist\), both to be uploaded to the release:
 #   vopre.exe
@@ -11,10 +12,20 @@ function Assert-Success([string]$what) {
     if ($LASTEXITCODE -ne 0) { throw "$what failed (exit code $LASTEXITCODE)" }
 }
 
-if (-not $env:CARGO_HOME) { throw 'CARGO_HOME is not set' }
-$cargoHome = $env:CARGO_HOME.TrimEnd('\')
+$cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME '.cargo' }
+$cargoHome = $cargoHome.TrimEnd('\')
+if (-not (Test-Path -LiteralPath $cargoHome)) { throw "Cargo home folder not found: $cargoHome (set CARGO_HOME)" }
 # The same folder with names like PROGRA~1: aws-lc-sys gives the C compiler its paths in this form.
-$cargoHomeShort = (New-Object -ComObject Scripting.FileSystemObject).GetFolder($cargoHome).ShortPath
+# Volumes with 8.3 short names disabled may return the long path or throw; skip the extra flag then.
+$cargoHomeShort = try {
+    (New-Object -ComObject Scripting.FileSystemObject).GetFolder($cargoHome).ShortPath.TrimEnd('\')
+} catch {
+    $null
+}
+$trimFlags = @("/d1trimfile:$cargoHome\")
+if ($cargoHomeShort -and $cargoHomeShort -ne $cargoHome) {
+    $trimFlags += "/d1trimfile:$cargoHomeShort\"
+}
 
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path
 $target = 'x86_64-pc-windows-msvc'
@@ -31,7 +42,7 @@ try {
     # Both keep the source paths of this computer out of the program: the first in Rust code (only
     # nightly can), the second in C code, where it cuts these folders off `__FILE__`.
     $env:RUSTFLAGS = '-Zlocation-detail=none'
-    $env:CFLAGS_x86_64_pc_windows_msvc = "/d1trimfile:$cargoHome\ /d1trimfile:$cargoHomeShort\"
+    $env:CFLAGS_x86_64_pc_windows_msvc = ($trimFlags -join ' ')
     cargo +nightly build --profile dist --locked --target $target --target-dir "$root\target" -p vopre-app
     Assert-Success 'The build'
 } finally {

@@ -2,8 +2,8 @@
 # Build Vopre.app and its disk image: ./packaging/macos/build.sh
 #
 # Needs a Mac with Apple Silicon, the Xcode Command Line Tools (xcode-select --install), cargo with a
-# nightly toolchain, CARGO_HOME set, and cargo-bundle (cargo install cargo-bundle --version 0.12.0
-# --locked).
+# nightly toolchain, uv, and cargo-bundle (cargo install cargo-bundle --version 0.12.0 --locked).
+# Uses CARGO_HOME when set, otherwise ~/.cargo.
 #
 # Output (in dist/):
 #   Vopre.app                the app, ad-hoc signed (other Macs ask before the first start)
@@ -23,10 +23,16 @@ step "Checking tools"
 [[ "$(uname -m)" == "arm64" ]] || fail "Vopre needs a Mac with Apple Silicon."
 xcode-select -p >/dev/null 2>&1 || fail "Xcode Command Line Tools are missing. Run: xcode-select --install"
 command -v cargo >/dev/null 2>&1 || fail "cargo is missing."
-[[ -n "${CARGO_HOME:-}" ]] || fail "CARGO_HOME is not set."
+command -v uv >/dev/null 2>&1 || fail "uv is missing."
+CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
+[[ -d "$CARGO_HOME" ]] || fail "Cargo home folder not found: $CARGO_HOME (set CARGO_HOME)."
 # Another version may put the app elsewhere or write another Info.plist.
 [[ "$(cargo bundle --version 2>/dev/null || true)" == *0.12.0* ]] \
     || fail "cargo-bundle 0.12.0 is missing. Run: cargo install cargo-bundle --version 0.12.0 --locked"
+
+# Else every user would get a new Python environment, or none at all.
+uv lock --check --project "$ROOT/sidecar" \
+    || fail "sidecar/uv.lock is out of step with pyproject.toml."
 
 TARGET="aarch64-apple-darwin"
 VERSION="$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version *= *"\(.*\)"/\1/p;}' Cargo.toml | head -n1)"
