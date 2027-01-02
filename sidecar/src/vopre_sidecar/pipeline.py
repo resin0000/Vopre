@@ -52,6 +52,7 @@ from .config import (
     resolve_compute_device,
     resolve_sep_mode,
 )
+from .duet import separate_duet, write_duet_harmony_midi, write_duet_lead_midi, write_duet_outputs
 from .file_locks import retry_locked, wait_unlocked
 from .i18n import in_each_language, tr
 from .midi_transcribe import transcribe_backing_vocal, transcribe_main_vocal
@@ -117,6 +118,7 @@ class JobOptions:
     reuse_stem_cache: bool = True
     inst_file: str | None = None  # 官方伴奏：本機檔或 YouTube 連結，對齊後直接拿來當伴奏
     inst_url: str | None = None
+    duet: str | None = None  # config.DUET_MODELS 的其中一種（對唱分離），None = 關閉
 
     run_main_midi: bool = True
     run_backing_midi: bool = True
@@ -339,9 +341,11 @@ def _analyse_for_midi(paths, meta, dereverb, run):
             meta["inst_chroma"], meta["inst_chroma_blocks"] = chroma_job.result()
 
 
-def _make_main_midi(paths, options, meta, report, dry_main, run):
+def _make_main_midi(paths, options, meta, report, dry_main, dereverb, run):
     """主唱 MIDI。先用伴奏估的調性讓轉譜在半音間優先選調內音，轉完再結合主唱音符確認一次調性。"""
     run.report("main_midi")
+    main_step = StepProgress(run.progress, "main_midi")
+    song_share = 1 / 3 if report.duet_files else 1.0  # 有對唱分軌時，三份主唱平分這一段進度
     wait_unlocked(paths.main_mid)
     report.overlap_warnings = transcribe_main_vocal(
         dry_main,
@@ -354,13 +358,29 @@ def _make_main_midi(paths, options, meta, report, dry_main, run):
         quantize=options.midi.quantize,
         game_model_size=options.midi.game_model_size,
         lyric_options=options.midi.lyric_options,
-        step=StepProgress(run.progress, "main_midi"),
+        step=main_step.sub(0.0, song_share),
     )
     report.key_info = estimate_key(meta["inst_chroma"], paths.main_mid)
     report.key_segments = estimate_key_segments(
         meta.get("inst_chroma_blocks"), report.key_info, pad_sec=report.pad_sec
     )
     run.checkpoint("main_midi")
+    if report.duet_files:  # 兩位歌手的主唱各出一份；歌詞是整首歌的，不套用
+        report.duet_midis += write_duet_lead_midi(
+            paths,
+            report.duet_files,
+            report.pad_sec,
+            run.temp_dir,
+            dereverb,
+            run.use_gpu,
+            main_step.sub(song_share, 1.0),
+            lambda: run.checkpoint("main_midi"),
+            midi_tempo=report.bpm,
+            scale_pitch_classes=report.key_info.scale_pitch_classes,
+            scale_segments=_scale_segments(report.key_segments),
+            quantize=options.midi.quantize,
+            game_model_size=options.midi.game_model_size,
+        )
 
 
 def _make_backing_midi(paths, options, meta, report, dry_main, run):
@@ -382,6 +402,19 @@ def _make_backing_midi(paths, options, meta, report, dry_main, run):
     )
     update_marker(paths, meta.get("source_id"), backing_voices=int(report.backing_voices_used or 0))
     run.checkpoint("backing_midi")
+    if report.duet_files:
+        report.duet_midis += write_duet_harmony_midi(
+            report.duet_files,
+            report.duet_midis,
+            run.use_gpu,
+            lambda: run.checkpoint("backing_midi"),
+            midi_tempo=report.bpm,
+            backing_voices=options.midi.backing_voices,
+            auto_voices=options.midi.auto_backing_voices,
+            scale_pitch_classes=report.key_info.scale_pitch_classes,
+            scale_segments=_scale_segments(report.key_segments),
+            quantize=options.midi.quantize,
+        )
 
 
 def _stems_and_midi(paths, options, run, meta, corrected):
@@ -404,6 +437,7 @@ def _stems_and_midi(paths, options, run, meta, corrected):
 
     run.report("pad_stems")
     _write_stems(paths, source_id, pad_sec)
+    duet_files = write_duet_outputs(paths, source_id, pad_sec, options.duet)
     dry_main = paths.out_main  # 已補好空白的原始分軌
     if dereverb is not None:
         dry_main = os.path.join(run.temp_dir, "dry_main_padded.wav")
@@ -414,11 +448,12 @@ def _stems_and_midi(paths, options, run, meta, corrected):
     report = SongReport(
         bpm, bpm_source, key_info, pad_sec,
         key_segments=estimate_key_segments(meta.get("inst_chroma_blocks"), key_info, pad_sec=pad_sec),
+        duet_files=duet_files,
     )
     if midi_lead_in != pad_sec:
         update_marker(paths, source_id, midi_lead_in_sec=None)  # 和 _write_stems 一樣：中斷時寧可沒有紀錄
     if options.run_main_midi:
-        _make_main_midi(paths, options, meta, report, dry_main, run)
+        _make_main_midi(paths, options, meta, report, dry_main, dereverb, run)
     _save_key(paths, meta, report.key_info)
     if options.run_backing_midi:
         _make_backing_midi(paths, options, meta, report, dry_main, run)
@@ -446,8 +481,9 @@ def _stems_only(paths, options, run, meta, corrected):
 
     run.report("pad_stems")
     _write_stems(paths, meta.get("source_id"), pad_sec)
+    duet_files = write_duet_outputs(paths, meta.get("source_id"), pad_sec, options.duet)
     run.checkpoint("pad_stems")
-    return SongReport(bpm, bpm_source, key_info, pad_sec, key_segments=key_segments)
+    return SongReport(bpm, bpm_source, key_info, pad_sec, key_segments=key_segments, duet_files=duet_files)
 
 
 def _produce_outputs(paths, options, run, reused_stems, badge=None):
@@ -569,6 +605,10 @@ def run_full_pipeline(options, run):
     """新來源（options.url 或 source_file）：分離，再產出分軌與 MIDI。"""
     with _on_device(options, run):
         paths, stems_ready = _prepare_stems(options, run, check=lambda paths: _check_tempo(paths, options))
+        if options.duet is not None:
+            karaoke_model = resolve_sep_mode(options.sep_mode, options.custom_sep)["stage2"]
+            separate_duet(paths, options.duet, karaoke_model, run.temp_dir, run.use_gpu, run.progress)
+            run.checkpoint("duet")
         return _produce_outputs(paths, options, run, reused_stems=stems_ready)
 
 

@@ -220,6 +220,12 @@ bar:
     ja: "YouTube の曲"
     ko: "YouTube 곡"
   makes:
+    duet:
+      en: "duet stems"
+      zh-TW: "對唱分軌"
+      zh-CN: "对唱分轨"
+      ja: "デュエット分離"
+      ko: "듀엣 분리"
     comma:
       en: ", "
       zh-TW: "、"
@@ -1086,6 +1092,12 @@ setup:
     ko: "아직 내용이 없습니다."
 
 stage:
+  duet:
+    en: "Splitting the two singers"
+    zh-TW: "分離兩位歌手"
+    zh-CN: "分离两位歌手"
+    ja: "二人の歌声を分離"
+    ko: "두 가수 분리"
   probe_source:
     en: "Reading the source"
     zh-TW: "讀取來源"
@@ -1560,6 +1572,12 @@ job:
       ja: "開始前に一部をダウンロード"
       ko: "시작 전 일부 모델 다운로드 필요"
     role:
+      duet:
+        en: "Duet"
+        zh-TW: "對唱分離"
+        zh-CN: "对唱分离"
+        ja: "デュエット分離"
+        ko: "듀엣 분리"
       vocals:
         en: "Vocals / inst split"
         zh-TW: "人聲／伴奏分離"
@@ -2117,6 +2135,43 @@ job:
       ko: "곡을 삭제하지 못했습니다. %{error}"
 
 create:
+  duet:
+    title:
+      en: "Duet"
+      zh-TW: "對唱分離"
+      zh-CN: "对唱分离"
+      ja: "デュエット分離"
+      ko: "듀엣 분리"
+    off:
+      en: "Off"
+      zh-TW: "關閉"
+      zh-CN: "关闭"
+      ja: "オフ"
+      ko: "끄기"
+    male_female:
+      en: "Male / female"
+      zh-TW: "男女"
+      zh-CN: "男女"
+      ja: "男女"
+      ko: "남녀"
+    singers:
+      en: "Any two"
+      zh-TW: "不分性別"
+      zh-CN: "不分性别"
+      ja: "性別不問"
+      ko: "성별 무관"
+    caption:
+      en: "Adds lead and harmony stems (and MIDI when MIDI is enabled) for each of two singers. The model is downloaded only if you use this."
+      zh-TW: "另外輸出兩位歌手各自的主唱與和聲（有做 MIDI 時也各自輸出 MIDI）。有使用才下載模型。"
+      zh-CN: "另外输出两位歌手各自的主唱与和声（开启 MIDI 时也各自输出 MIDI）。使用时才下载模型。"
+      ja: "二人それぞれのメインとハモリ（MIDI 有効時はそれぞれの MIDI も）を追加で出力します。モデルは使う場合のみダウンロードします。"
+      ko: "두 가수 각각의 리드와 화음(MIDI 사용 시 각각의 MIDI 포함)을 추가로 출력합니다. 사용할 때만 모델을 다운로드합니다."
+    license:
+      en: "The model's author states no license, which doesn't mean it's free to use. Get the author's permission before commercial use; businesses and public services should not use it."
+      zh-TW: "模型作者沒有寫授權，不代表可以自由使用。商用前請先取得作者同意；企業與公務用途請避免使用。"
+      zh-CN: "模型作者没有写授权，不代表可以自由使用。商用前请先取得作者同意；企业与公务用途请避免使用。"
+      ja: "モデル作者はライセンスを明記していません。自由に使えるという意味ではありません。商用利用の前に作者の許可を得てください。企業や公的機関での利用は避けてください。"
+      ko: "모델 제작자가 라이선스를 명시하지 않았으며, 자유롭게 써도 된다는 뜻이 아닙니다. 상업적 이용 전에 제작자의 동의를 받으세요. 기업·공공 업무에는 사용하지 마세요."
   song:
     title:
       en: "Song"
@@ -2701,6 +2756,54 @@ player:
     ja: "スペースキーで再生／一時停止、Q／E でトラック切り替え、A／D か左右の矢印キーで 5 秒移動します。"
     ko: "스페이스 키로 재생/일시정지, Q/E로 트랙 전환, A/D 또는 좌우 방향키로 5초 이동합니다."
   track:
+    male_lead:
+      en: "Male lead"
+      zh-TW: "男主唱"
+      zh-CN: "男主唱"
+      ja: "男性メイン"
+      ko: "남성 리드"
+    male_harmony:
+      en: "Male harmony"
+      zh-TW: "男和聲"
+      zh-CN: "男和声"
+      ja: "男性ハモリ"
+      ko: "남성 화음"
+    female_lead:
+      en: "Female lead"
+      zh-TW: "女主唱"
+      zh-CN: "女主唱"
+      ja: "女性メイン"
+      ko: "여성 리드"
+    female_harmony:
+      en: "Female harmony"
+      zh-TW: "女和聲"
+      zh-CN: "女和声"
+      ja: "女性ハモリ"
+      ko: "여성 화음"
+    singer1_lead:
+      en: "Singer 1 lead"
+      zh-TW: "歌手1主唱"
+      zh-CN: "歌手1主唱"
+      ja: "歌手1メイン"
+      ko: "가수1 리드"
+    singer1_harmony:
+      en: "Singer 1 harmony"
+      zh-TW: "歌手1和聲"
+      zh-CN: "歌手1和声"
+      ja: "歌手1ハモリ"
+      ko: "가수1 화음"
+    singer2_lead:
+      en: "Singer 2 lead"
+      zh-TW: "歌手2主唱"
+      zh-CN: "歌手2主唱"
+      ja: "歌手2メイン"
+      ko: "가수2 리드"
+    singer2_harmony:
+      en: "Singer 2 harmony"
+      zh-TW: "歌手2和聲"
+      zh-CN: "歌手2和声"
+      ja: "歌手2ハモリ"
+      ko: "가수2 화음"
     original:
       en: "Original"
       zh-TW: "原曲"

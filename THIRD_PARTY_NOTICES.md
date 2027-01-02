@@ -18,6 +18,8 @@ Neither the repository nor the program contains any model; models are downloaded
 | `bs_leap_xe_voc.ckpt` (BS-RoFormer Leap Xe) | Vocals / instrumental (quality) | [pcunwa (unwa)](https://huggingface.co/pcunwa/BS-Roformer-Leap) | No licence file; the author [permits commercial and non-commercial use with credit](https://huggingface.co/pcunwa/BS-Roformer-Leap/discussions/4) |
 | [Stem Fission](https://huggingface.co/facebook/stem-fission) `v1-Small` (opt-in) | Vocals / instrumental (custom mode) | Meta; its audio encoder derives from PupuM2D | MIT (both). Pinned to the revision in `local_models.py`. Checked 2027-01-02 |
 | `mel_band_roformer_karaoke_gabox.ckpt` | Lead / harmony (quality) | [Gabox](https://huggingface.co/GaboxR67) | Not stated; credit "by Gabox" |
+| `bs_roformer_male_female_by_aufr33_sdr_7.2889.ckpt` (opt-in duet) | Splits a male / female duet | aufr33 | Not stated. Checked 2026-12-29 |
+| `model_mel_band_roformer_ep_0_sdr_7.9319_fixed.ckpt` (opt-in duet) | Splits any two singers | [DryPaintMan](https://huggingface.co/DryPaintMan/MelBandRoformer-Duet) | Not stated. Checked 2026-12-29 |
 | `Kim_Vocal_2.onnx` | Vocals / instrumental (fast) | Kimberley Jensen, via UVR | Not stated |
 | `UVR_MDXNET_KARA_2.onnx` | Lead / harmony (fast) | UVR community | Not stated |
 | `UVR-DeEcho-DeReverb.pth` | De-reverb (fast) | FoxJoy, via UVR | Not stated |

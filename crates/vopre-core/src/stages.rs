@@ -23,12 +23,13 @@ pub const STAGES: [Stage; 11] = [
     Stage::Export,
 ];
 
-/// Every known processing stage, including MMO and video stages, in processing order.
-pub const ALL_STAGES: [Stage; 13] = [
+/// Every known processing stage, including duet, MMO and video stages, in processing order.
+pub const ALL_STAGES: [Stage; 14] = [
     Stage::ProbeSource,
     Stage::PrepareAudio,
     Stage::SepVocals,
     Stage::SepKaraoke,
+    Stage::Duet,
     Stage::Dereverb,
     Stage::BeatGrid,
     Stage::AnalyzeKey,
@@ -44,6 +45,7 @@ pub const ALL_STAGES: [Stage; 13] = [
 pub fn progress_key(stage: Stage) -> Option<&'static str> {
     match stage {
         Stage::Unknown => None,
+        Stage::Duet => Some("sep_karaoke"),
         Stage::MixMmo | Stage::Video => Some("export"),
         _ => Some(key(stage)),
     }
@@ -56,6 +58,7 @@ pub fn key(stage: Stage) -> &'static str {
         Stage::PrepareAudio => "prepare_audio",
         Stage::SepVocals => "sep_vocals",
         Stage::SepKaraoke => "sep_karaoke",
+        Stage::Duet => "duet",
         Stage::Dereverb => "dereverb",
         Stage::BeatGrid => "beat_grid",
         Stage::AnalyzeKey => "analyze_key",

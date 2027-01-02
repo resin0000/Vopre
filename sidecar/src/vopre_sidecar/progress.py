@@ -5,7 +5,7 @@ progress 是 callable(fraction, stage, step_fraction) 或 None：
 - step_fraction：這個階段自己的進度（0~1）；None 表示這個階段量不出進度。
 
 階段代碼依序為：
-probe_source, prepare_audio, sep_vocals, sep_karaoke, dereverb, beat_grid,
+probe_source, prepare_audio, sep_vocals, sep_karaoke, duet（有開對唱分離時）, dereverb, beat_grid,
 analyze_key, pad_stems, main_midi, backing_midi, video（有要保留影片時）, export
 """
 
@@ -19,6 +19,7 @@ STAGES = (
     "prepare_audio",
     "sep_vocals",
     "sep_karaoke",
+    "duet",
     "dereverb",
     "beat_grid",
     "analyze_key",
@@ -36,6 +37,7 @@ STAGE_START = {
     "prepare_audio": 0.05,
     "sep_vocals": 0.15,
     "sep_karaoke": 0.40,
+    "duet": 0.50,
     "dereverb": 0.60,
     "beat_grid": 0.66,
     "analyze_key": 0.70,
@@ -48,7 +50,7 @@ STAGE_START = {
 }
 
 # 會回報階段內進度的階段（其他階段的 step_fraction 一律是 None）
-MEASURED_STAGES = frozenset({"sep_vocals", "sep_karaoke", "dereverb", "main_midi"})
+MEASURED_STAGES = frozenset({"sep_vocals", "sep_karaoke", "duet", "dereverb", "main_midi"})
 
 _MIN_STEP = 0.01  # 階段內進度至少變化這麼多才送出
 _MIN_INTERVAL = 0.1  # 秒；兩次送出的最短間隔（到 100% 時不受限）

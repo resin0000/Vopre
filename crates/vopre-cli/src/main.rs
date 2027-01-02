@@ -19,10 +19,10 @@ use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use vopre_env::{CancelToken, DataDir, Progress, Ready, SourceMode, Variant};
 use vopre_protocol::{
-    CustomSep, DereverbStrength, Empty, ExportFormat, GameSize, Initialize, InitializeParams,
-    JobMode, JobRun, JobRunParams, Language, MidiSettings, MmoFormat, ModelCatalog, ModelsCatalog,
-    Notification, QuantizeGrid, QuantizeMode, SepMode, SepStep, SeparatorInfo, SongsList, Source,
-    Stage,
+    CustomSep, DereverbStrength, DuetMode, Empty, ExportFormat, GameSize, Initialize,
+    InitializeParams, JobMode, JobRun, JobRunParams, Language, MidiSettings, MmoFormat,
+    ModelCatalog, ModelsCatalog, Notification, QuantizeGrid, QuantizeMode, SepMode, SepStep,
+    SeparatorInfo, SongsList, Source, Stage,
 };
 use vopre_sidecar::{Event, RequestId, Sidecar};
 
@@ -115,6 +115,10 @@ enum Cmd {
         /// Keep the YouTube video too, muted and aligned with the stems. Ignored with --file.
         #[arg(long)]
         keep_video: bool,
+        /// Also split the vocals into two singers, each into lead and harmony. These models
+        /// state no license: ask their authors before commercial use.
+        #[arg(long, value_enum)]
+        duet: Option<DuetArg>,
         /// The song's official instrumental: aligned, kept as the instrumental stem and used to
         /// clean the vocal split. Ignored with --song.
         #[arg(long, value_name = "PATH", conflicts_with = "inst_url")]
@@ -285,6 +289,20 @@ enum SepArg {
     Quality,
     /// Your own two models: --vocals-model and --karaoke-model.
     Custom,
+}
+#[derive(Clone, Copy, ValueEnum)]
+enum DuetArg {
+    MaleFemale,
+    /// Any two singers.
+    Singers,
+}
+impl From<DuetArg> for DuetMode {
+    fn from(arg: DuetArg) -> Self {
+        match arg {
+            DuetArg::MaleFemale => Self::MaleFemale,
+            DuetArg::Singers => Self::Singers,
+        }
+    }
 }
 #[derive(Clone, Copy, ValueEnum)]
 enum GameArg {
@@ -485,6 +503,7 @@ fn run(cli: Cli) -> Result<()> {
             formats,
             no_cache,
             keep_video,
+            duet,
             inst_file,
             inst_url,
             quantize,
@@ -502,12 +521,19 @@ fn run(cli: Cli) -> Result<()> {
             let catalog = sidecar.call::<ModelsCatalog>(&Empty {})?;
             let custom_sep = custom.resolve(sep, &catalog)?;
             let dereverb_model = dereverb.resolve(&catalog)?;
-            let required = catalog.required(
+            let duet = duet
+                .map(DuetMode::from)
+                .filter(|_| !matches!(source, Source::Song { .. }));
+            let mut required = catalog.required(
                 sep.into(),
                 custom_sep.as_ref(),
                 dereverb_model.as_deref(),
                 game.into(),
             );
+            if let Some(mode) = duet {
+                let models = catalog.duet_models.get(mode.as_str());
+                required.extend(models.into_iter().flatten().map(String::as_str));
+            }
             ensure_models(&data, &catalog, &required, cli.verbose, &interrupt.cancel)?;
             let mut download_hint = format!(
                 "--sep {} {} --game {}",
@@ -531,6 +557,7 @@ fn run(cli: Cli) -> Result<()> {
                 lyric: None,
                 reuse_stem_cache: !no_cache,
                 keep_video,
+                duet,
                 mode: JobMode::Separate,
                 run_main_midi: true,
                 run_backing_midi: true,
@@ -1009,6 +1036,7 @@ fn stage_label(stage: Stage) -> &'static str {
         Stage::PrepareAudio => "Preparing audio",
         Stage::SepVocals => "Separating vocals from the instrumental",
         Stage::SepKaraoke => "Splitting lead and harmony",
+        Stage::Duet => "Splitting the two singers",
         Stage::Dereverb => "Removing reverb (for MIDI)",
         Stage::BeatGrid => "Detecting beats",
         Stage::AnalyzeKey => "Finding the key",
@@ -1047,6 +1075,7 @@ mod tests {
             )]),
             game_sizes: BTreeMap::new(),
             lyric_models: BTreeMap::new(),
+            duet_models: BTreeMap::new(),
             shared: Vec::new(),
             models: BTreeMap::new(),
             separators: [

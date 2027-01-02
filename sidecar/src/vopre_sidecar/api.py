@@ -144,6 +144,7 @@ def _run_job(req: Request):
         mode=mode,
         run_main_midi=options.run_main_midi,
         run_backing_midi=options.run_backing_midi,
+        duet=options.duet,
     )
     lyric = req.params.get("lyric")
     if mode == "separate" and isinstance(lyric, dict) and lyric.get("enabled"):
@@ -232,6 +233,13 @@ def _job_options(params, source, mode):
     if not options.run_main_midi:
         dereverb = None
     options.dereverb = None if dereverb is None else _dereverb(models, dereverb)
+    # Duet separation is opt-in; like sep_mode it doesn't apply to a saved song or MMO
+    duet = params.get("duet")
+    if options.song_name is not None or mode == "mmo":
+        duet = None
+    elif duet is not None and duet not in config.DUET_MODELS:
+        raise InvalidParams(f"duet must be one of {sorted(config.DUET_MODELS)} or null, got {duet!r}")
+    options.duet = duet
     return options
 
 

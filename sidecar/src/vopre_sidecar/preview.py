@@ -16,6 +16,12 @@ from .file_locks import wait_unlocked
 from .music_key import parse_key
 from .song_cache import MMO_FORMATS, load_marker, load_meta, marked_lead_in
 
+# 對唱分軌的 kind，順序同 song_cache.DUET_FILENAMES
+_DUET_KINDS = {
+    "male_female": ("male_lead", "male_harmony", "female_lead", "female_harmony"),
+    "singers": ("singer1_lead", "singer1_harmony", "singer2_lead", "singer2_harmony"),
+}
+
 
 def save_original(source_wav, paths):
     """
@@ -45,13 +51,22 @@ def _tracks(*candidates):
 
 
 def stem_tracks(paths, pad_sec=0.0):
-    """三軌分離：原曲 + 三個成品分軌。pad_sec 是成品補的前置空白。"""
+    """三軌分離：原曲 + 三個成品分軌（有對唱分軌再加上）。pad_sec 是成品補的前置空白。"""
     return _tracks(
         ("original", paths.original, pad_sec),
         ("instrumental", paths.out_inst, 0.0),
         ("main_vocal", paths.out_main, 0.0),
         ("backing_vocal", paths.out_backing, 0.0),
-    )
+    ) + _duet_tracks(paths, pad_sec)
+
+
+def _duet_tracks(paths, pad_sec):
+    """時間軸和三軌對得上的對唱分軌；標記檔沒記、或補的空白不同（之後重做過）就不列。"""
+    marker = load_marker(paths) or {}
+    mode = marker.get("duet")
+    if mode not in _DUET_KINDS or marker.get("duet_lead_in_sec") != pad_sec:
+        return []
+    return _tracks(*((kind, path, 0.0) for kind, path in zip(_DUET_KINDS[mode], paths.duet_outputs(mode))))
 
 
 def mmo_tracks(paths, mmo_path):

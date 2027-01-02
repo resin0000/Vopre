@@ -16,7 +16,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use vopre_protocol::{
-    CustomSep, DereverbStrength, ExportFormat, GameSize, JobMode, JobRunParams, Language,
+    CustomSep, DereverbStrength, DuetMode, ExportFormat, GameSize, JobMode, JobRunParams, Language,
     LyricLanguage, LyricSettings, MidiModelPlan, MidiSettings, MmoFormat, ModelCatalog,
     PROTOCOL_VERSION, QuantizeGrid, QuantizeMode, SepMode, SepStep, Source, Stage,
 };
@@ -50,6 +50,12 @@ fn sidecar_root() -> PathBuf {
 }
 
 fn venv_python(sidecar: &Path) -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os("VOPRE_SIDECAR_PYTHON") {
+        let candidate = PathBuf::from(p);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
     let rel = if cfg!(windows) {
         Path::new(".venv/Scripts/python.exe")
     } else {
@@ -91,6 +97,7 @@ for name, params in payload["cases"].items():
         mode=mode,
         run_main_midi=options.run_main_midi,
         run_backing_midi=options.run_backing_midi,
+        duet=options.duet,
     )
     lyric = params.get("lyric")
     if mode == "separate" and isinstance(lyric, dict) and lyric.get("enabled"):
@@ -127,6 +134,7 @@ fn base_job(source: Source) -> JobRunParams {
         lyric: None,
         reuse_stem_cache: true,
         keep_video: false,
+        duet: None,
         midi: MidiSettings::default(),
     }
 }
@@ -257,6 +265,30 @@ fn rust_protocol_matches_python_sidecar() {
             mode: JobMode::Mmo,
             mmo_format: MmoFormat::Flac,
             ..base_job(Source::File("unused".into()))
+        },
+    );
+    cases.insert(
+        "separate_duet_male_female",
+        JobRunParams {
+            duet: Some(DuetMode::MaleFemale),
+            ..base_job(Source::File("song.flac".into()))
+        },
+    );
+    cases.insert(
+        "separate_duet_singers",
+        JobRunParams {
+            duet: Some(DuetMode::Singers),
+            run_main_midi: false,
+            run_backing_midi: false,
+            ..base_job(Source::File("song.flac".into()))
+        },
+    );
+    cases.insert(
+        "mmo_duet_ignored",
+        JobRunParams {
+            mode: JobMode::Mmo,
+            duet: Some(DuetMode::MaleFemale),
+            ..base_job(Source::File("song.flac".into()))
         },
     );
 

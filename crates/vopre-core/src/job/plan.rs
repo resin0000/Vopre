@@ -63,6 +63,10 @@ impl JobModel {
             reuse_stem_cache: true,
             // Only a YouTube source has a video.
             keep_video: o.keep_video && matches!(source, Source::Url(_)),
+            // A processed song isn't separated again, and a backing track has no singers.
+            duet: o
+                .duet
+                .filter(|_| !is_mmo && !matches!(source, Source::Song { .. })),
             sep_mode,
             custom_sep,
             // Start is blocked while de-reverb is on with no model.
@@ -106,7 +110,7 @@ impl JobModel {
 
 #[cfg(test)]
 mod tests {
-    use vopre_protocol::LyricLanguage;
+    use vopre_protocol::{DuetMode, LyricLanguage};
 
     use super::super::open::tests::{opened, song};
     use super::super::tests::{catalog, model, url_form};
@@ -185,5 +189,33 @@ mod tests {
         ] {
             assert!(seen.contains(id), "{id} in {seen:?}");
         }
+    }
+
+    #[test]
+    fn a_duet_needs_its_model_only_for_a_new_separation() {
+        let mut catalog = catalog();
+        catalog.duet_models =
+            serde_json::from_value(serde_json::json!({ "singers": ["duet.ckpt"] })).unwrap();
+        let job = model();
+        let mut options = JobOptions {
+            duet: Some(DuetMode::Singers),
+            ..JobOptions::default()
+        };
+        let needs = |options: &JobOptions, mode, source| {
+            let params = job.params_for(&catalog, mode, options, "", source);
+            models_of(&catalog, &params)
+                .iter()
+                .any(|(id, role)| id == "duet.ckpt" && *role == ModelRole::Duet)
+        };
+        let url = || Source::Url("https://youtu.be/x".into());
+        let song = Source::Song {
+            name: "a".into(),
+            dir: None,
+        };
+        assert!(needs(&options, JobMode::Separate, url()));
+        assert!(!needs(&options, JobMode::Mmo, url()));
+        assert!(!needs(&options, JobMode::Separate, song));
+        options.duet = None;
+        assert!(!needs(&options, JobMode::Separate, url()));
     }
 }

@@ -11,6 +11,7 @@ import time
 from contextlib import contextmanager
 
 from . import runtime_env  # noqa: F401  # 必須最先載入：設定 CPU 執行緒上限
+from .local_models import DUET_SINGERS_MODEL
 from .model_choices import DEREVERB, SEPARATION
 from .runtime_env import CPU_THREADS
 
@@ -127,6 +128,14 @@ def resolve_sep_mode(sep_mode, custom_sep=None):
         if (info["stage1"], info["stage2"]) == (stage1, stage2):
             return info
     return _sep_info(stage1, stage2)
+
+
+# 對唱分離（選用，見 duet.py）：把完整人聲分成兩位歌手。男女對唱用 aufr33 的模型，不分性別用
+# DryPaintMan 的。兩個模型作者都沒有標示授權。
+DUET_MODELS = {
+    "male_female": "bs_roformer_male_female_by_aufr33_sdr_7.2889.ckpt",
+    "singers": DUET_SINGERS_MODEL,
+}
 
 
 # 拍點偵測模型（beat_this），由前端下載到 models 資料夾（見 models.py）。

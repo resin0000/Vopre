@@ -87,6 +87,8 @@ Getting the instrumental, backing-vocal stems and MIDI of a song used to look li
   - Local audio file (`WAV`, `FLAC`, `MP3`)
   - YouTube link (downloads audio and processes automatically)
 - **Songs you already made**: open one under **Songs** to play its tracks, redo only its MIDI, lyrics and exports from the cached stems, or make a backing track from it.
+- **Duet separation (optional, off by default)**: splits the vocals into two singers (**male / female** or **any two**), each into lead and harmony, as four extra stems (`09`–`12`), plus matching per-singer lead & harmony MIDI files when MIDI is enabled. The model is downloaded only if you turn it on; on the Quality tier it added about 2.5–3.5 minutes per song (2 songs measured on an RTX 4070 Ti). Don't expect much for harmonies one singer overdubbed.
+  - ⚠️ Neither duet model's author **states a license, which does not mean it is free to use**. Get the author's permission before commercial use; businesses and public services should avoid models whose license forbids it or is not stated.
 - **Optional official instrumental**: provide a local file or YouTube link for the official instrumental to run phase-cancellation subtraction (time alignment + least-squares level matching), clean up remaining bleed with AI, and keep the original high-quality instrumental as output.
 - **On-demand AI Models Library & manual mode**:
   - First-run setup downloads only the separation models for your chosen tier; MIDI, de-reverb, beat, and lyrics models download automatically when first needed.
@@ -180,6 +182,7 @@ Each processed song is saved under `<data>\songs\<song>\` (default `<data>` is `
 | `06_Song_Info.txt` | BPM, key, modulations, lead-in silence, and voice count summary |
 | `<song>.dawproject` / `.rpp` / `07_Score_Melody.musicxml` | Exported formats you selected |
 | `08_Lyrics.txt` | Line-by-line lyrics with optional Romaji / Pinyin (when reference lyrics are provided) |
+| `09_Male_Lead.wav` – `12_Female_Harmony.wav` (+ `.mid`) | Duet separation (optional): lead and harmony stems (and MIDI when MIDI is enabled) of each singer; named `Singer1` / `Singer2` for "any two". Audio stems are muted tracks in DAW projects |
 
 ---
 

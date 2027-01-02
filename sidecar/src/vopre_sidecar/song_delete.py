@@ -102,6 +102,7 @@ def _finish_song_dir(paths):
         update_marker(
             paths, marker.get("source_id"),
             bpm=None, lead_in_sec=None, midi_lead_in_sec=None, key=None, backing_voices=None,
+            duet=None, duet_lead_in_sec=None,
         )
     return kept
 

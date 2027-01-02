@@ -46,6 +46,7 @@ pub enum ModelRole {
     LyricAlign,
     LyricAsr,
     LyricG2p,
+    Duet,
     Shared,
 }
 
@@ -62,6 +63,7 @@ impl From<vopre_protocol::CatalogRole> for ModelRole {
             vopre_protocol::CatalogRole::LyricAlign => Self::LyricAlign,
             vopre_protocol::CatalogRole::LyricAsr => Self::LyricAsr,
             vopre_protocol::CatalogRole::LyricG2p => Self::LyricG2p,
+            vopre_protocol::CatalogRole::Duet => Self::Duet,
             vopre_protocol::CatalogRole::Shared => Self::Shared,
         }
     }
@@ -645,6 +647,7 @@ impl JobModel {
                 run_main_midi: params.run_main_midi,
                 run_backing_midi: params.run_backing_midi,
                 keep_video: params.keep_video,
+                duet: params.duet.is_some(),
             }),
             started: now,
             cancelling: false,

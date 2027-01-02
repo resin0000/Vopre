@@ -30,6 +30,7 @@ pub fn role_label(role: ModelRole) -> String {
         ModelRole::LyricAlign => t!("job.models.role.lyric_align"),
         ModelRole::LyricAsr => t!("job.models.role.lyric_asr"),
         ModelRole::LyricG2p => t!("job.models.role.lyric_g2p"),
+        ModelRole::Duet => t!("job.models.role.duet"),
         ModelRole::Shared => t!("job.models.role.shared"),
     }
 }

@@ -112,6 +112,7 @@ pub struct Ready {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Output {
     Stems,
+    Duet,
     BackingTrack,
     Midi,
     Lyrics,
@@ -258,6 +259,7 @@ fn outputs(params: &JobRunParams) -> Vec<Output> {
     let redo = matches!(params.source, Source::Song { .. });
     [
         (separate && !redo, Output::Stems),
+        (params.duet.is_some(), Output::Duet),
         (!separate, Output::BackingTrack),
         (
             params.run_main_midi || params.run_backing_midi,

@@ -50,6 +50,11 @@ LAST_USED = ".last_used"  # 每次工作用到這首歌就更新時間；App 自
 MMO_FORMATS = ("wav", "flac", "mp3")
 _CORRECTED_BPM_RANGE = (20.0, 400.0)  # 標記檔裡超出範圍的速度不採用
 _STEM_BASES = ("01_Instrumental", "02_Main_Vocal", "03_Backing_Vocal")
+# 對唱分離的成品：歌手一主唱、歌手一和聲、歌手二主唱、歌手二和聲（見 duet.py）
+DUET_FILENAMES = {
+    "male_female": ("09_Male_Lead.wav", "10_Male_Harmony.wav", "11_Female_Lead.wav", "12_Female_Harmony.wav"),
+    "singers": ("09_Singer1_Lead.wav", "10_Singer1_Harmony.wav", "11_Singer2_Lead.wav", "12_Singer2_Harmony.wav"),
+}
 
 
 def _cached_audio_path(folder, base_name):
@@ -206,6 +211,18 @@ class SongPaths:
     def rpp(self):
         return os.path.join(self.song_dir, f"{self.song_name}.rpp")
 
+    def duet_outputs(self, mode):
+        return [os.path.join(self.song_dir, name) for name in DUET_FILENAMES[mode]]
+
+    def duet_midis(self, mode):
+        """對唱分軌的 MIDI，和分軌同名。"""
+        return [os.path.splitext(path)[0] + ".mid" for path in self.duet_outputs(mode)]
+
+    @property
+    def raw_duet(self):
+        """對唱分離的原始分軌（未補空白），順序同 DUET_FILENAMES。"""
+        return [os.path.join(self.cache_dir, "duet", f"{n}.flac") for n in range(1, 5)]
+
     def mmo(self, ext):
         return os.path.join(self.song_dir, f"{self.song_name}_MMO.{ext}")
 
@@ -218,6 +235,8 @@ class SongPaths:
             self.dawproject, self.rpp,
             self.video, self.mmo_video,
             *(self.mmo(ext) for ext in MMO_FORMATS),
+            *(path for mode in DUET_FILENAMES for path in self.duet_outputs(mode)),
+            *(path for mode in DUET_FILENAMES for path in self.duet_midis(mode)),
         ]
 
     def has_raw_stems(self):

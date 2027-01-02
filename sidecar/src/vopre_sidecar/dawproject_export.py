@@ -25,7 +25,7 @@ class _IdMaker:
         return f"{prefix}_{self._n}"
 
 
-def _add_audio_track(structure, root_lanes, next_id, name, wav_path, color):
+def _add_audio_track(structure, root_lanes, next_id, name, wav_path, color, muted=False):
     info = sf.info(wav_path)
     dur_sec = float(info.duration)
     if dur_sec <= 0.01:
@@ -33,7 +33,9 @@ def _add_audio_track(structure, root_lanes, next_id, name, wav_path, color):
 
     trk_id = next_id("trk")
     trk = ET.SubElement(structure, "Track", id=trk_id, name=name, contentType="audio", loaded="true", color=color)
-    ET.SubElement(trk, "Channel", id=next_id("ch"), role="regular", audioChannels=str(info.channels), destination="ch_master")
+    channel = ET.SubElement(trk, "Channel", id=next_id("ch"), role="regular", audioChannels=str(info.channels), destination="ch_master")
+    if muted:
+        ET.SubElement(channel, "Mute", id=next_id("mute"), name="Mute", value="true")
 
     arc_path = f"audio/{os.path.basename(wav_path)}"
     lanes = ET.SubElement(root_lanes, "Lanes", id=next_id("lanes"), track=trk_id, timeUnit="seconds")
@@ -82,10 +84,11 @@ def _add_midi_track(structure, root_lanes, next_id, name, notes, color, min_leng
         )
 
 
-def generate_dawproject(song_title, out_dawproject_path, audio_tracks, midi_files, bpm):
+def generate_dawproject(song_title, out_dawproject_path, audio_tracks, midi_files, bpm, muted=()):
     """
     audio_tracks: [(軌道名稱, wav 路徑, 顏色 #RRGGBB), ...]
     midi_files:   [(軌道名稱前綴, mid 路徑, 顏色), ...]；一個 MIDI 檔裡的每個樂器各成一軌
+    muted:        開啟專案時要靜音的音訊軌名稱
     """
     bpm = float(bpm)
     beats_per_sec = bpm / 60.0
@@ -110,7 +113,7 @@ def generate_dawproject(song_title, out_dawproject_path, audio_tracks, midi_file
     song_len_sec = 0.0
     for name, wav_path, color in audio_tracks:
         if wav_path and os.path.exists(wav_path):
-            added = _add_audio_track(structure, root_lanes, next_id, name, wav_path, color)
+            added = _add_audio_track(structure, root_lanes, next_id, name, wav_path, color, name in muted)
             if added:
                 arc_path, dur_sec = added
                 embedded_wavs.append((wav_path, arc_path))

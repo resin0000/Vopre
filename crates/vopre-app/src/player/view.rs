@@ -6,6 +6,7 @@ use nsh_base::theme;
 use nsh_core::prelude::*;
 use vopre_core::units;
 
+use super::track::Track;
 use super::waveform::waveform;
 use super::{Player, Problem};
 use crate::t;
@@ -35,17 +36,32 @@ impl Player {
             .into_element()
     }
 
+    /// The duet stems get a row of their own: one row of nine wouldn't be readable.
     fn track_choice(self) -> View {
-        let tracks = self.tracks.get().into_iter().enumerate();
-        let choices = tracks.map(|(ix, track)| Choice::new(ix, move || track.label()));
-        let segments = segments(
-            || t!("player.title"),
-            self.selected,
-            choices,
-            false,
-            move |ix| self.select(ix),
-        );
-        view().items_center().child(segments.max_w(relative(1.0)))
+        let (duet, others): (Vec<_>, Vec<_>) = self
+            .tracks
+            .get()
+            .into_iter()
+            .enumerate()
+            .partition(|(_, track)| track.kind.is_duet());
+        let row_of = move |tracks: Vec<(usize, Track)>| {
+            let choices = tracks
+                .into_iter()
+                .map(|(ix, track)| Choice::new(ix, move || track.label()));
+            segments(
+                || t!("player.title"),
+                self.selected,
+                choices,
+                false,
+                move |ix| self.select(ix),
+            )
+            .max_w(relative(1.0))
+        };
+        view()
+            .items_center()
+            .gap(rem(0.5))
+            .child(row_of(others))
+            .children((!duet.is_empty()).then(|| row_of(duet)))
     }
 
     /// Press or drag to seek. What is drawn in it lets the pointer through, so every position in

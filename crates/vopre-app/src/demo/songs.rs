@@ -298,10 +298,26 @@ pub fn write_cache(root: &Path, dir: &Path) {
 pub fn preview(dir: &Path) -> Vec<Value> {
     let kinds = STEMS.iter().chain([&BACKING_TRACK]);
     let tracks = kinds.map(|(kind, _)| (kind, track(dir, kind)));
-    tracks
+    let mut preview: Vec<Value> = tracks
         .filter(|(_, path)| path.exists())
         .map(|(kind, path)| json!({ "kind": kind, "path": path }))
-        .collect()
+        .collect();
+    let duet = DUET.map(|kind| (kind, dir.join(format!("{kind}.wav"))));
+    preview.extend(
+        duet.into_iter()
+            .filter(|(_, path)| path.exists())
+            .map(|(kind, path)| json!({ "kind": kind, "path": path })),
+    );
+    preview
+}
+
+const DUET: [&str; 4] = ["male_lead", "male_harmony", "female_lead", "female_harmony"];
+
+/// The four stems of a duet: copies of the main vocal.
+pub fn write_duet(dir: &Path) {
+    for kind in DUET {
+        let _ = fs::copy(dir.join("main_vocal.wav"), dir.join(format!("{kind}.wav")));
+    }
 }
 
 /// A mono 16-bit WAV of `seconds` of a tone that gets louder and quieter, so it has a waveform.

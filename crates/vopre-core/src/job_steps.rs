@@ -45,6 +45,7 @@ pub struct PlanSpec {
     pub run_main_midi: bool,
     pub run_backing_midi: bool,
     pub keep_video: bool,
+    pub duet: bool,
 }
 
 impl JobSteps {
@@ -59,6 +60,7 @@ impl JobSteps {
             run_main_midi: true,
             run_backing_midi: true,
             keep_video: false,
+            duet: false,
         })
     }
 
@@ -91,6 +93,12 @@ impl JobSteps {
             })
             .map(|s| (s, StepState::Pending))
             .collect();
+        // Right after the three stems, which it is made from.
+        if spec.duet {
+            let after = steps.iter().position(|(s, _)| *s == Stage::SepKaraoke);
+            let at = after.map_or(0, |ix| ix + 1);
+            steps.insert(at, (Stage::Duet, StepState::Pending));
+        }
         // The video is made right before the exports, which may put it in the project file.
         if spec.keep_video {
             let export = steps.iter().position(|(s, _)| *s == Stage::Export);
@@ -173,6 +181,24 @@ mod tests {
     }
 
     #[test]
+    fn duet_comes_right_after_the_three_stems() {
+        let steps: Vec<Stage> = JobSteps::from_plan(PlanSpec {
+            mode: JobMode::Separate,
+            cached_song: false,
+            dereverb: false,
+            run_main_midi: false,
+            run_backing_midi: false,
+            keep_video: false,
+            duet: true,
+        })
+        .iter()
+        .map(|(s, _)| s)
+        .collect();
+        let at = steps.iter().position(|s| *s == Stage::SepKaraoke).unwrap();
+        assert_eq!(steps[at + 1], Stage::Duet);
+    }
+
+    #[test]
     fn planned_steps_follow_the_job() {
         assert_eq!(JobSteps::planned(false, true).len(), 11);
         let no_dereverb = JobSteps::planned(false, false);
@@ -191,6 +217,7 @@ mod tests {
             run_main_midi: true,
             run_backing_midi: true,
             keep_video: false,
+            duet: false,
         })
         .iter()
         .map(|(s, _)| s)
@@ -214,6 +241,7 @@ mod tests {
             run_main_midi: false,
             run_backing_midi: false,
             keep_video: false,
+            duet: false,
         })
         .iter()
         .map(|(s, _)| s)
@@ -239,6 +267,7 @@ mod tests {
             run_main_midi: false,
             run_backing_midi: true,
             keep_video: false,
+            duet: false,
         })
         .iter()
         .map(|(s, _)| s)
@@ -258,6 +287,7 @@ mod tests {
             run_main_midi: false,
             run_backing_midi: false,
             keep_video: true,
+            duet: false,
         };
         for mode in [JobMode::Mmo, JobMode::Separate] {
             spec.mode = mode;

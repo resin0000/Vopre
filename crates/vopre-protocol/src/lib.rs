@@ -228,6 +228,9 @@ pub struct ModelCatalog {
     /// Opt-in lyric alignment models by language ("zh", "ja") → the model ids it needs.
     #[serde(default)]
     pub lyric_models: BTreeMap<String, Vec<String>>,
+    /// Opt-in duet separation by mode ([`DuetMode::as_str`]) → the model ids it needs.
+    #[serde(default)]
+    pub duet_models: BTreeMap<String, Vec<String>>,
     /// Model ids that are always needed (beat detection, audio-separator's lists).
     pub shared: Vec<String>,
     /// Model id → its files. Has every id used anywhere in the catalog, including every
@@ -254,6 +257,7 @@ pub enum CatalogRole {
     LyricAlign,
     LyricAsr,
     LyricG2p,
+    Duet,
     #[serde(other)]
     Shared,
 }
@@ -453,6 +457,14 @@ impl ModelCatalog {
             }
         }
         let separate = params.mode == JobMode::Separate;
+        if separate
+            && !matches!(params.source, Source::Song { .. })
+            && let Some(duet) = params.duet
+        {
+            for id in self.duet_models.get(duet.as_str()).into_iter().flatten() {
+                push(id.as_str(), CatalogRole::Duet);
+            }
+        }
         let run_main = separate && params.run_main_midi;
         let run_backing = separate && params.run_backing_midi;
         if run_main && let Some(id) = params.dereverb.as_deref() {
@@ -506,6 +518,13 @@ impl ModelCatalog {
     pub fn model_role(&self, id: &str) -> Option<CatalogRole> {
         if let Some(role) = self.models.get(id).and_then(|m| m.role) {
             return Some(role);
+        }
+        if self
+            .duet_models
+            .values()
+            .any(|ids| ids.iter().any(|x| x == id))
+        {
+            return Some(CatalogRole::Duet);
         }
         if let Some(sep) = self.separators.get(id) {
             return sep.steps.first().copied().map(CatalogRole::from);
@@ -968,6 +987,26 @@ pub enum JobMode {
     Mmo,
 }
 
+/// How `job.run` splits the vocals into two singers ([`JobRunParams::duet`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DuetMode {
+    MaleFemale,
+    /// Any two singers.
+    Singers,
+}
+
+impl DuetMode {
+    pub const ALL: [Self; 2] = [Self::MaleFemale, Self::Singers];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::MaleFemale => "male_female",
+            Self::Singers => "singers",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MmoFormat {
@@ -1024,6 +1063,8 @@ pub struct JobRunParams {
     pub reuse_stem_cache: bool,
     /// For a YouTube source: also keep its video, muted and aligned with the stems.
     pub keep_video: bool,
+    /// Also split the vocals into two singers, each into lead and harmony; `None` is off.
+    pub duet: Option<DuetMode>,
     pub midi: MidiSettings,
 }
 
@@ -1069,6 +1110,32 @@ pub enum PreviewKind {
     MainVocal,
     BackingVocal,
     Mmo,
+    MaleLead,
+    MaleHarmony,
+    FemaleLead,
+    FemaleHarmony,
+    #[serde(rename = "singer1_lead")]
+    Singer1Lead,
+    #[serde(rename = "singer1_harmony")]
+    Singer1Harmony,
+    #[serde(rename = "singer2_lead")]
+    Singer2Lead,
+    #[serde(rename = "singer2_harmony")]
+    Singer2Harmony,
+}
+
+impl PreviewKind {
+    /// One of the four stems of a duet separation.
+    pub fn is_duet(self) -> bool {
+        !matches!(
+            self,
+            Self::Original
+                | Self::Instrumental
+                | Self::MainVocal
+                | Self::BackingVocal
+                | Self::Mmo
+        )
+    }
 }
 
 /// Text the sidecar writes once per language (`{"zhtw": ..., "en": ..., "ja": ...}`), so a
@@ -1114,6 +1181,7 @@ pub enum Stage {
     PrepareAudio,
     SepVocals,
     SepKaraoke,
+    Duet,
     Dereverb,
     BeatGrid,
     AnalyzeKey,
@@ -1202,6 +1270,7 @@ mod tests {
             lyric: None,
             reuse_stem_cache: true,
             keep_video: false,
+            duet: None,
             midi: MidiSettings::default(),
         };
         let v = serde_json::to_value(&p).unwrap();

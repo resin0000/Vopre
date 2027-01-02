@@ -4,7 +4,7 @@
 use nsh_core::prelude::*;
 use vopre_core::job::StartPage;
 use vopre_core::settings::{MAX_BPM, MIN_BPM, Tier};
-use vopre_protocol::JobMode;
+use vopre_protocol::{DuetMode, JobMode};
 
 use super::{Create, texts};
 use crate::shared::tier_label;
@@ -16,7 +16,11 @@ impl Create {
         let page = StartPage::Create(JobMode::Separate);
         group(
             || t!("create.separation"),
-            [self.separation_models(page), self.tempo_row(page)],
+            [
+                self.separation_models(page),
+                self.duet_row(),
+                self.tempo_row(page),
+            ],
         )
     }
 
@@ -47,6 +51,37 @@ impl Create {
                 tiers.into_iter().chain([custom]),
                 false,
                 move |level| self.job.update_options(|o| o.set_level(level)),
+            ),
+        )
+    }
+
+    /// Off by default. The caption warns about the models' license before anything is
+    /// downloaded.
+    fn duet_row(self) -> View {
+        let duet = move || self.job.option(|o| o.duet);
+        let caption = move || {
+            if duet().is_some() {
+                t!("create.duet.license")
+            } else {
+                t!("create.duet.caption")
+            }
+        };
+        let off = Choice::new(None, || t!("create.duet.off"));
+        let modes = DuetMode::ALL.map(|mode| {
+            Choice::new(Some(mode), move || match mode {
+                DuetMode::MaleFemale => t!("create.duet.male_female"),
+                DuetMode::Singers => t!("create.duet.singers"),
+            })
+        });
+        option_row(
+            || t!("create.duet.title"),
+            Some(caption.into_reactive()),
+            segments(
+                || t!("create.duet.title"),
+                duet,
+                std::iter::once(off).chain(modes),
+                false,
+                move |mode| self.job.update_options(|o| o.duet = mode),
             ),
         )
     }

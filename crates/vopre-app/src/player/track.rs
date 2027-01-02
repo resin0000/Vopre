@@ -23,6 +23,14 @@ impl Track {
             PreviewKind::MainVocal => t!("player.track.main_vocal"),
             PreviewKind::BackingVocal => t!("player.track.backing_vocal"),
             PreviewKind::Mmo => t!("player.track.mmo"),
+            PreviewKind::MaleLead => t!("player.track.male_lead"),
+            PreviewKind::MaleHarmony => t!("player.track.male_harmony"),
+            PreviewKind::FemaleLead => t!("player.track.female_lead"),
+            PreviewKind::FemaleHarmony => t!("player.track.female_harmony"),
+            PreviewKind::Singer1Lead => t!("player.track.singer1_lead"),
+            PreviewKind::Singer1Harmony => t!("player.track.singer1_harmony"),
+            PreviewKind::Singer2Lead => t!("player.track.singer2_lead"),
+            PreviewKind::Singer2Harmony => t!("player.track.singer2_harmony"),
         }
     }
 }

@@ -141,6 +141,7 @@ fn missing(missing: &MissingModels) -> Option<String> {
 fn output(output: Output) -> String {
     match output {
         Output::Stems => t!("bar.makes.stems"),
+        Output::Duet => t!("bar.makes.duet"),
         Output::BackingTrack => t!("bar.makes.backing_track"),
         Output::Midi => t!("bar.makes.midi"),
         Output::Lyrics => t!("bar.makes.lyrics"),

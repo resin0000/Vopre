@@ -6,7 +6,9 @@ use_local_models() 讓 Separator 認得它們。要加一個模型，只需要�
 """
 
 import os
+from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import partial
 
 
 @dataclass(frozen=True)
@@ -24,6 +26,7 @@ class LocalModel:
     config: ModelFile  # MDXC 的 yaml；Stem Fission 是第二個權重檔
     stems: tuple[str, ...]
     arch: str = "MDXC"
+    mask_mlp_factor: int | None = None  # 見 model_fixes()
 
     @property
     def files(self) -> tuple[ModelFile, ModelFile]:
@@ -40,6 +43,8 @@ _LEAP = ("pcunwa/BS-Roformer-Leap", "4e47d6662ae82eaa8b4ac4329fe66099a843b48e")
 LEAP_XE_VOCAL_MODEL = "bs_leap_xe_voc.ckpt"
 _STEM_FISSION = ("facebook/stem-fission", "42d524af9997186360cc6a5dcc227c6100ac178a")
 STEM_FISSION_MODEL = "stem-fission-v1-Small-separator-967e9642.pt"  # 由 stem_fission.py 載入
+DUET_SINGERS_MODEL = "model_mel_band_roformer_ep_0_sdr_7.9319_fixed.ckpt"
+_DUET = ("DryPaintMan/MelBandRoformer-Duet", "58e21d0ed2feff6597cede25a9c05ac9f1122424")
 
 LOCAL_SEPARATORS = {
     LEAP_XE_VOCAL_MODEL: LocalModel(
@@ -75,7 +80,44 @@ LOCAL_SEPARATORS = {
         stems=("vocals", "instrumental"),
         arch="Stem Fission",
     ),
+    DUET_SINGERS_MODEL: LocalModel(
+        name="MelBand Roformer | Duet by DryPaintMan",
+        checkpoint=_huggingface(
+            *_DUET,
+            DUET_SINGERS_MODEL,
+            630204333,
+            "9ae8ae1a7d2fab0a7c405fee27ac8332702a31d689de58c9fb6f63b30410832b",
+        ),
+        config=_huggingface(
+            *_DUET,
+            "config_mel_band_roformer_duet_dual-mlp2.yaml",
+            2507,
+            "2fefd09d2a37ae91abac5c95ef1aff03887493f7399031f5a8999c237d8b55a9",
+        ),
+        stems=("singer_1", "singer_2"),
+        mask_mlp_factor=2,
+    ),
 }
+
+
+@contextmanager
+def model_fixes(model_filename):
+    """
+    載入模型時要套的修正。audio-separator 建 MelBand RoFormer 時沒把 yaml 的 mlp_expansion_factor
+    傳給 MaskEstimator（固定用 4），用別的倍數訓練的模型要在 load_model() 期間補上。
+    """
+    model = LOCAL_SEPARATORS.get(model_filename)
+    if model is None or model.mask_mlp_factor is None:
+        yield
+        return
+    from audio_separator.separator.uvr_lib_v5.roformer import mel_band_roformer
+
+    original = mel_band_roformer.MaskEstimator
+    mel_band_roformer.MaskEstimator = partial(original, mlp_expansion_factor=model.mask_mlp_factor)
+    try:
+        yield
+    finally:
+        mel_band_roformer.MaskEstimator = original
 
 
 def use_local_models(separator) -> None:

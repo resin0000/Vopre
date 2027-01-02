@@ -93,6 +93,8 @@ class SongReport:
     badge: str = "badge.done"
     video: tuple | None = None  # 已和分軌對齊的靜音影片 (路徑, 秒數)
     video_failed: bool = False
+    duet_files: list = field(default_factory=list)
+    duet_midis: list = field(default_factory=list)
 
     def bpm_text(self):
         hint = bpm_hint(self.bpm, self.tempo_confidence)
@@ -147,6 +149,9 @@ class SongReport:
                 if self.backing_voices_used > 0
                 else tr("summary.harmony_none")
             )
+        if self.duet_files:
+            names = ", ".join(os.path.basename(path) for path in (*self.duet_files, *self.duet_midis))
+            lines.append(tr("summary.duet_files", names=names))
         if self.video:
             lines.append(tr("summary.video_file", name=os.path.basename(self.video[0])))
         if self.video_failed:
@@ -171,15 +176,22 @@ def _export_files(paths, song_title, report, formats, lyric_options, main_midi, 
         )
         if written and os.path.exists(path)
     ]
+    midi_tracks += [(os.path.splitext(os.path.basename(path))[0], path, "#F472B6") for path in report.duet_midis]
+    # 對唱分軌和主唱／和聲是同一批人聲，放進專案時先靜音
+    duet_tracks = [(os.path.splitext(os.path.basename(path))[0], path, "#EC4899") for path in report.duet_files]
+    audio_tracks += duet_tracks
+    muted = {name for name, _, _ in duet_tracks}
     daw_bpm = report.bpm if report.bpm is not None else (project_bpm or 120.0)
     exported = []
     if "dawproject" in formats and _export_safely(
-        "DAWproject", generate_dawproject, song_title, paths.dawproject, audio_tracks, midi_tracks, daw_bpm
+        "DAWproject", generate_dawproject, song_title, paths.dawproject, audio_tracks, midi_tracks, daw_bpm,
+        muted=muted,
     ):
         exported.append(("info.file.dawproject", paths.dawproject))
     # 影片只放進 .rpp：DAWproject 的影片沒有 DAW 確定讀得到
     if "rpp" in formats and _export_safely(
-        "REAPER (.rpp)", export_reaper_rpp, song_title, paths.rpp, audio_tracks, midi_tracks, daw_bpm, video=report.video
+        "REAPER (.rpp)", export_reaper_rpp, song_title, paths.rpp, audio_tracks, midi_tracks, daw_bpm,
+        video=report.video, muted=muted,
     ):
         exported.append(("info.file.rpp", paths.rpp))
     if "musicxml" in formats and main_midi and os.path.exists(paths.main_mid) and _export_safely(

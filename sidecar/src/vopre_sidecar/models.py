@@ -33,7 +33,14 @@ import tempfile
 import threading
 
 from . import backing_dettato
-from .config import BACKING_ENGINE, BEAT_THIS_CHECKPOINT, DEREVERB_TIERS, MODEL_DIR, SEP_MODES
+from .config import (
+    BACKING_ENGINE,
+    BEAT_THIS_CHECKPOINT,
+    DEREVERB_TIERS,
+    DUET_MODELS,
+    MODEL_DIR,
+    SEP_MODES,
+)
 from .game_engine import GAME_MODEL_VARIANTS, game_zip_name, is_game_model_installed
 from .local_models import LOCAL_SEPARATORS
 from .model_choices import HIDDEN, SIZES_MB
@@ -116,11 +123,13 @@ def required(
     mode: str = "separate",
     run_main_midi: bool = True,
     run_backing_midi: bool = True,
+    duet: str | None = None,
 ) -> list[str]:
     """
     Model ids a job needs, in download order. sep_mode=None: no separation (MIDI/MMO from cached
     stems). sep_mode="custom" takes the two models from custom_sep ({"vocals": id, "karaoke": id}).
     dereverb is the de-reverb model id, None when de-reverb is off or Main MIDI is skipped.
+    duet is a DUET_MODELS key, None when duet separation is off.
     """
     ids = []
     if sep_mode == "custom":
@@ -129,6 +138,8 @@ def required(
         info = SEP_MODES[sep_mode]
         ids += [info["stage1"], info["stage2"]]
     is_mmo = mode == "mmo"
+    if duet is not None and not is_mmo:
+        ids.append(DUET_MODELS[duet])
     if not is_mmo and run_main_midi and dereverb is not None:
         ids.append(dereverb)
     if not is_mmo and run_main_midi:
@@ -339,6 +350,7 @@ def _build_catalog(allow_network: bool) -> dict:
     missing_presets = set(separator_models()) - set(sep_files)
     if missing_presets:
         raise ValueError(f"the installed audio-separator doesn't list {sorted(missing_presets)}")
+    duet_model_ids = frozenset(DUET_MODELS.values())
     models = {}
     for model_id, files in sep_files.items():
         sep = separators[model_id]
@@ -350,6 +362,8 @@ def _build_catalog(allow_network: bool) -> dict:
         }
         if sep["steps"]:
             entry["role"] = sep["steps"][0]
+        elif model_id in duet_model_ids:
+            entry["role"] = "duet"
         models[model_id] = entry
     models[SEPARATOR_LISTS] = {
         "name": "audio-separator model lists",
@@ -432,6 +446,7 @@ def _build_catalog(allow_network: bool) -> dict:
         "dereverb_tiers": {tier: dict(models) for tier, models in DEREVERB_TIERS.items()},
         "game_sizes": {size: [f"game:{size}"] for size in GAME_MODEL_VARIANTS},
         "lyric_models": {k: list(v) for k, v in _LYRIC_MODELS.items()},
+        "duet_models": {mode: [model_id] for mode, model_id in DUET_MODELS.items()},
         "shared": _shared(),
         "models": models,
         "separators": separators,

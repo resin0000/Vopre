@@ -15,6 +15,7 @@ fn catalog(files: Vec<(&str, Vec<ModelFile>)>) -> ModelCatalog {
         dereverb_tiers: BTreeMap::new(),
         game_sizes: BTreeMap::new(),
         lyric_models: BTreeMap::new(),
+        duet_models: BTreeMap::new(),
         shared: Vec::new(),
         separators: BTreeMap::new(),
         models: files

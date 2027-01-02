@@ -67,6 +67,7 @@ finished job follows a later language switch. UI text belongs to the app.
  "mode": "separate",
  "sep_mode": "fast",
  "dereverb": "UVR-DeEcho-DeReverb.pth",
+ "duet": null,
  "reuse_stem_cache": true,
  "keep_video": false,
  "run_main_midi": true,
@@ -136,6 +137,17 @@ catalog's `separators` with `"dereverb"` in its `steps` (each tier's are in `der
 before protocol 4. It applies to `{"song": …}` too. The de-reverbed copies are cached per song
 and made again when another model is asked for.
 
+`duet` is optional (default `null` = off): `male_female` or `singers`, to also split the vocals into
+two singers (the catalog's `duet_models` names the model each needs) and each singer into lead and
+harmony with the karaoke model of `sep_mode`. It adds four files to the song folder,
+`09_Male_Lead.wav`, `10_Male_Harmony.wav`, `11_Female_Lead.wav`, `12_Female_Harmony.wav`
+(`09_Singer1_Lead.wav` … `12_Singer2_Harmony.wav` for `singers`), padded like the other stems; when
+main or backing MIDI is enabled, each singer also gets matching `.mid` files (`09_Male_Lead.mid` …
+`12_Female_Harmony.mid`). The three stems and whole-song MIDI are unchanged. DAW projects get the
+four audio stems as muted tracks and any duet MIDI files as tracks. A later job for the same song
+rewrites them with its lead-in. Ignored for `{"song": …}` and in `mmo` mode; any other value is
+`INVALID_PARAMS`.
+
 `inst_file` / `inst_url` are optional (mutually exclusive): a local path or http(s) YouTube link to
 the official instrumental of the same song. It is time-aligned to the source and kept as the
 instrumental stem, and its level-matched copy is subtracted from the source before step 1 so the
@@ -155,7 +167,8 @@ deleted is made again. The result holds `song`, `song_dir`, `reused_stems`,
 Audio never travels over the protocol, only paths in the data folder.
 
 `preview` lists what the app can play, in display order: `[{kind, path, lead_in_sec}]` with `kind`
-`original`, `instrumental`, `main_vocal`, `backing_vocal` or `mmo`. All of them share the timeline of
+`original`, `instrumental`, `main_vocal`, `backing_vocal`, `mmo`, or after a duet separation
+`male_lead`, `male_harmony`, `female_lead`, `female_harmony` (`singer1_lead` … `singer2_harmony`). All of them share the timeline of
 the output files; `lead_in_sec` is the silence before a file starts on it (the original has no
 lead-in of its own). Songs cached before the original was kept have no `original` entry.
 Before any work, `job.run` checks that the models it needs are in the models folder: the
@@ -260,6 +273,8 @@ the models folder, then calls `job.run`.
    "balanced": {"balanced": "dereverb_mel_band_roformer_less_aggressive_anvuew_sdr_18.8050.ckpt",
                 "heavy": "dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt"},
    "quality": {"balanced": "…", "heavy": "…"}},
+ "duet_models": {"male_female": ["bs_roformer_male_female_by_aufr33_sdr_7.2889.ckpt"],
+                 "singers": ["model_mel_band_roformer_ep_0_sdr_7.9319_fixed.ckpt"]},
  "game_sizes": {"small": ["game:small"], "medium": ["game:medium"], "large": ["game:large"]},
  "shared": ["audio-separator:lists", "beat_this", "dettato"],
  "models": {
@@ -280,14 +295,14 @@ the models folder, then calls `job.run`.
    "…": {}}}
 ```
 
-- A job needs `sep_modes[sep_mode] + dereverb + game_sizes[size] + shared`, or for Custom the
+- A job needs `sep_modes[sep_mode] + duet_models[duet] + dereverb + game_sizes[size] + shared`, or for Custom the
   two `custom_sep` ids instead of the `sep_modes` pair; no de-reverb model when `dereverb` is
   `null` (`ModelCatalog::required` in Rust). Before protocol 4 the de-reverb model was in `shared`.
   A model is installed when all its `files` exist. Each file downloads from `url`, then from each
   of `mirrors` (other servers with the same file; may be empty or left out) when one fails.
 - `models[id].name` is the display name (for separators the same as `separators[id].name`),
   `arch` its runtime or architecture label (`MDXC`, `ONNX`, `PyTorch`, `Catalog`, …), and
-  `role` what jobs use it for (`vocals`, `karaoke`, `dereverb`, `transcription`,
+  `role` what jobs use it for (`vocals`, `karaoke`, `dereverb`, `duet`, `transcription`,
   `harmony_transcription`, `beat_detection`, `sep_lists`, `lyric_align`, `lyric_asr`,
   `lyric_g2p`, omitted for download-only separators). Older sidecars leave them out; clients fall
   back to the id and built-in defaults.
@@ -327,14 +342,14 @@ the models folder, then calls `job.run`.
 | sidecar → app | `job.progress` | `{request, fraction, stage, step_fraction, song?, song_dir?}` |
 
 `stage` values, in order: `probe_source`, `prepare_audio`, `sep_vocals`, `sep_karaoke`,
-`dereverb`, `beat_grid`, `analyze_key`, `pad_stems`, `main_midi`, `backing_midi`, `mix_mmo`, `video`, `export`.
+`duet`, `dereverb`, `beat_grid`, `analyze_key`, `pad_stems`, `main_midi`, `backing_midi`, `mix_mmo`, `video`, `export`.
 Stages can be skipped: separation when cached stems are reused, `dereverb` when de-reverb is off
 or its cached copies fit, `beat_grid` and `analyze_key` when the cached analysis is still valid.
 The app owns their display text. Clients must ignore notifications and stage values they don't know.
 
 `fraction` is the whole job (0 to 1). `step_fraction` is progress inside `stage` (0 to 1), or
 `null` (or absent) for stages that can't measure it. The first message of a stage that measures
-progress has `step_fraction: 0`. Those stages are `sep_vocals`, `sep_karaoke` and `dereverb`
+progress has `step_fraction: 0`. Those stages are `sep_vocals`, `sep_karaoke`, `duet` and `dereverb`
 (audio-separator's chunk loops) and `main_midi` (GAME slices). Messages within a stage are
 throttled to about 1 % steps and at most ten a second, and `step_fraction` never goes down.
 

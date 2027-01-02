@@ -41,16 +41,20 @@ def _install(catalog, model_ids, root):
 
 def test_catalog_shape(models_dir):
     cat = models.catalog()
-    assert set(cat) == {"sep_modes", "dereverb_tiers", "game_sizes", "lyric_models", "shared", "models", "separators"}
+    assert set(cat) == {"sep_modes", "dereverb_tiers", "game_sizes", "lyric_models", "duet_models", "shared", "models", "separators"}
     assert set(cat["sep_modes"]) == {"fast", "balanced", "quality"}
     assert set(cat["dereverb_tiers"]) == {"fast", "balanced", "quality"}
     assert all(set(tier) == {"balanced", "heavy"} for tier in cat["dereverb_tiers"].values())
     dereverb = {m for tier in cat["dereverb_tiers"].values() for m in tier.values()}
     assert set(cat["game_sizes"]) == {"small", "medium", "large"}
+    assert set(cat["duet_models"]) == set(config.DUET_MODELS)
     referenced = {i for ids in [*cat["sep_modes"].values(), *cat["game_sizes"].values(), cat["shared"]] for i in ids}
     referenced |= dereverb
     referenced |= {m for ids in cat["lyric_models"].values() for m in ids}
+    referenced |= {m for ids in cat["duet_models"].values() for m in ids}
     assert referenced | set(cat["separators"]) == set(cat["models"])
+    for model_id in config.DUET_MODELS.values():
+        assert cat["models"][model_id]["role"] == "duet", model_id
     assert {config.SEP_MODES["fast"]["stage1"], "game:small", "beat_this"} <= referenced
     # De-reverb is optional: its models are presets, never "shared"
     assert not dereverb & set(cat["shared"])

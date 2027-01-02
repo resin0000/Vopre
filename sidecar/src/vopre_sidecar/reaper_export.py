@@ -23,13 +23,14 @@ def _safe_rpp_str(text):
     return str(text or "").replace('"', "'").replace("\r", " ").replace("\n", " ")
 
 
-def _track_block(name, color_hex, length_sec, source_type, file_name):
+def _track_block(name, color_hex, length_sec, source_type, file_name, muted=False):
     safe_name = _safe_rpp_str(name)
     safe_file = _safe_rpp_str(file_name)
     return [
         "  <TRACK",
         f'    NAME "{safe_name}"',
         f"    PEAKCOL {_hex_to_reaper_color(color_hex)}",
+        *(["    MUTESOLO 1 0 0"] if muted else []),
         "    <ITEM",
         "      POSITION 0",
         f"      LENGTH {length_sec:.6f}",
@@ -83,10 +84,11 @@ def _midi_track_block(name, color_hex, notes, bpm, length_sec, channel=0):
     ]
 
 
-def export_reaper_rpp(song_title, out_rpp_path, audio_tracks, midi_files, bpm, video=None):
+def export_reaper_rpp(song_title, out_rpp_path, audio_tracks, midi_files, bpm, video=None, muted=()):
     """
     audio_tracks / midi_files 格式同 dawproject_export.generate_dawproject。
     video：(影片路徑, 秒數)，放成第一軌；片長與分軌相同。
+    muted：開啟專案時要靜音的音訊軌名稱。
     """
     bpm = float(bpm)
     lines = [
@@ -103,7 +105,7 @@ def export_reaper_rpp(song_title, out_rpp_path, audio_tracks, midi_files, bpm, v
             info = sf.info(wav_path)
             dur = info.frames / info.samplerate
             song_len_sec = max(song_len_sec, dur)
-            lines += _track_block(name, color, dur, "WAVE", os.path.basename(wav_path))
+            lines += _track_block(name, color, dur, "WAVE", os.path.basename(wav_path), name in muted)
     for prefix, mid_path, color in midi_files:
         if not mid_path or not os.path.exists(mid_path):
             continue

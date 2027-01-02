@@ -156,6 +156,9 @@ fn run_job(id: &Value, params: &Value, root: &Path, cancelled: &AtomicU64) {
     if picked.is_none() {
         stages.extend(["probe_source", "prepare_audio", "sep_vocals", "sep_karaoke"]);
     }
+    if !params["duet"].is_null() {
+        stages.push("duet");
+    }
     if !params["dereverb"].is_null() {
         stages.push("dereverb");
     }
@@ -223,6 +226,9 @@ fn run_job(id: &Value, params: &Value, root: &Path, cancelled: &AtomicU64) {
         songs::write_backing_track(&dir, SECONDS);
     } else {
         songs::write_stems(&dir, SECONDS);
+        if !params["duet"].is_null() {
+            songs::write_duet(&dir);
+        }
         if params["run_main_midi"] == true || params["run_backing_midi"] == true {
             songs::write_midi(&dir, &bpm);
         }
@@ -324,6 +330,9 @@ fn catalog(root: &Path, server: u16) -> Value {
             "small": ["game:small"], "medium": ["game:medium"], "large": ["game:large"],
         },
         "lyric_models": { "ja": ["lyric_ja"], "zh": ["lyric_zh"] },
+        "duet_models": {
+            "male_female": ["karaoke_balanced.onnx"], "singers": ["karaoke_quality.onnx"],
+        },
         "shared": ["beat_this", "sep_lists"],
         "models": models, "separators": separators,
     })

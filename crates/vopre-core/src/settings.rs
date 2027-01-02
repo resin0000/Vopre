@@ -9,8 +9,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use toml::{Table, Value};
 use vopre_protocol::{
-    CustomSep, DereverbStrength, ExportFormat, GameSize, Language, LyricLanguage, MmoFormat,
-    ModelCatalog, QuantizeGrid, QuantizeMode, SepMode, SepStep,
+    CustomSep, DereverbStrength, DuetMode, ExportFormat, GameSize, Language, LyricLanguage,
+    MmoFormat, ModelCatalog, QuantizeGrid, QuantizeMode, SepMode, SepStep,
 };
 
 /// The file of versions up to 1.0.2.
@@ -231,6 +231,9 @@ pub struct JobOptions {
     /// Keep the video of a YouTube source, muted and aligned with the stems.
     #[serde(default)]
     pub keep_video: bool,
+    /// Opt-in duet separation (files 09–12).
+    #[serde(default)]
+    pub duet: Option<DuetMode>,
     /// The tier hasn't been picked for this computer yet (a fresh install): setup starts on
     /// Fast where there is no GPU. Settings files from before this have already picked.
     #[serde(default)]
@@ -267,6 +270,7 @@ impl Default for JobOptions {
             sound: true,
             preview_volume: 80,
             keep_video: false,
+            duet: None,
             tier_pending: true,
         }
     }

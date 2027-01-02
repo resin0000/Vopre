@@ -41,6 +41,7 @@ sizes_mb:
   UVR_MDXNET_KARA_2.onnx: 53
   mel_band_roformer_karaoke_gabox.ckpt: 871
   bs_roformer_karaoke_anvuew.ckpt: 204
+  bs_roformer_male_female_by_aufr33_sdr_7.2889.ckpt: 503
   UVR-DeEcho-DeReverb.pth: 213
   UVR-De-Reverb-aufr33-jarredou.pth: 59
   dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt: 871

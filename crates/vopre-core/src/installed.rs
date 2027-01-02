@@ -84,6 +84,7 @@ mod tests {
             "sep_modes": {"fast": ["v.ckpt"], "quality": ["v.ckpt", "k.ckpt"]},
             "dereverb_tiers": {"quality": {"heavy": "d.ckpt"}},
             "game_sizes": {"large": ["game:large"]},
+            "duet_models": {"singers": ["duet.ckpt"]},
             "shared": ["dettato", "beat_this"],
             "models": {
                 "custom_harmony": {
@@ -97,6 +98,7 @@ mod tests {
             "separators": {
                 "v.ckpt": {"name": "V", "arch": "MDXC", "stems": ["vocals"], "sdr": {}, "steps": ["vocals"]},
                 "d.ckpt": {"name": "D", "arch": " ", "stems": [], "sdr": {}, "steps": ["dereverb"]},
+                "duet.ckpt": {"name": "Duet", "arch": "MDXC", "stems": ["singer_1", "singer_2"], "sdr": {}, "steps": []},
                 "drums": {"name": "Drums", "arch": "Demucs", "stems": [], "sdr": {}, "steps": []}
             }
         }))
@@ -107,6 +109,7 @@ mod tests {
 
         assert_eq!(d("v.ckpt"), ("MDXC".into(), step(SepStep::Vocals), quality));
         assert_eq!(d("d.ckpt"), ("AI".into(), step(SepStep::Dereverb), quality));
+        assert_eq!(d("duet.ckpt"), ("MDXC".into(), Some(ModelRole::Duet), None));
         assert_eq!(d("drums"), ("Demucs".into(), None, None));
         assert_eq!(
             d("game:large"),
