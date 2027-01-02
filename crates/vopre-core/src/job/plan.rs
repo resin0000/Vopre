@@ -3,82 +3,19 @@
 //! all use the ones of the form.
 
 use vopre_protocol::{
-    JobMode, JobRunParams, LyricLanguage, LyricSettings, MidiSettings, ModelCatalog, SepMode,
-    SepStep, Source,
+    JobMode, JobRunParams, LyricSettings, MidiSettings, ModelCatalog, SepMode, Source,
 };
 
 use super::{JobModel, MissingModels, ModelRole};
 use crate::settings::JobOptions;
 
-/// The models a job with `params` uses, in download order (as `ModelCatalog::required_for`).
+/// The models a job with `params` uses, in download order (as `ModelCatalog::required_for_job`).
 pub(super) fn models_of(catalog: &ModelCatalog, params: &JobRunParams) -> Vec<(String, ModelRole)> {
-    let mut out: Vec<(String, ModelRole)> = Vec::new();
-    let mut push = |id: &str, role: ModelRole| {
-        if !out.iter().any(|(x, _)| x == id) {
-            out.push((id.to_string(), role));
-        }
-    };
-    if !matches!(params.source, Source::Song { .. }) {
-        for step in [SepStep::Vocals, SepStep::Karaoke] {
-            let id = match (&params.custom_sep, step) {
-                (Some(custom), SepStep::Vocals) => Some(custom.vocals.as_str()),
-                (Some(custom), _) => Some(custom.karaoke.as_str()),
-                (None, step) => catalog.preset_model(params.sep_mode, step),
-            };
-            if let Some(id) = id {
-                push(id, ModelRole::Step(step));
-            }
-        }
-    }
-    let (run_main, run_backing) = (params.run_main_midi, params.run_backing_midi);
-    if let Some(id) = &params.dereverb {
-        push(id, ModelRole::Step(SepStep::Dereverb));
-    }
-    if run_main {
-        let game = params.midi.game_model_size.as_str();
-        for id in catalog.game_sizes.get(game).into_iter().flatten() {
-            push(id, ModelRole::Transcription);
-        }
-    }
-    if let Some(lyric) = &params.lyric {
-        // Without the main MIDI the lyrics are only saved as text: no alignment models,
-        // just the Japanese reading model when romaji is asked for and lyrics are pasted.
-        let has_text = !lyric.reference_lyrics.trim().is_empty();
-        let text_only_ja_romaji = !run_main
-            && lyric.include_romanization
-            && lyric.language == LyricLanguage::Ja
-            && has_text;
-        for id in catalog.lyric_required(lyric.language) {
-            let role = match id {
-                "lyric:tifa" => ModelRole::LyricAlign,
-                "lyric:pinyin_asr" | "lyric:romaji_asr" => ModelRole::LyricAsr,
-                "lyric:kashi_g2p" => ModelRole::LyricG2p,
-                _ => ModelRole::LyricAlign,
-            };
-            if run_main || (text_only_ja_romaji && role == ModelRole::LyricG2p) {
-                push(id, role);
-            }
-        }
-    }
-    for id in &catalog.shared {
-        let include = match id.as_str() {
-            "audio-separator:lists" => true,
-            "dettato" => run_backing,
-            "beat_this" => params.mode == JobMode::Separate,
-            _ => run_main || run_backing,
-        };
-        if !include {
-            continue;
-        }
-        let role = match id.as_str() {
-            "audio-separator:lists" => ModelRole::SepLists,
-            "beat_this" => ModelRole::BeatDetection,
-            "dettato" => ModelRole::HarmonyTranscription,
-            _ => ModelRole::Shared,
-        };
-        push(id, role);
-    }
-    out
+    catalog
+        .required_for_job(params)
+        .into_iter()
+        .map(|(id, role)| (id.to_string(), role.into()))
+        .collect()
 }
 
 /// Whether a step is on but has no model. A processed song isn't separated again.
@@ -169,6 +106,8 @@ impl JobModel {
 
 #[cfg(test)]
 mod tests {
+    use vopre_protocol::LyricLanguage;
+
     use super::super::open::tests::{opened, song};
     use super::super::tests::{catalog, model, url_form};
     use super::super::{JobForm, StartPage};

@@ -58,8 +58,12 @@ def test_catalog_shape(models_dir):
         assert cat["separators"][model_id]["steps"] == ["dereverb"], model_id
     for model_id, spec in cat["models"].items():
         assert isinstance(spec["name"], str) and spec["name"], model_id
+        assert isinstance(spec["arch"], str) and spec["arch"], model_id
         if model_id in cat["separators"]:
             assert spec["name"] == cat["separators"][model_id]["name"], model_id
+            assert spec["arch"] == cat["separators"][model_id]["arch"], model_id
+        else:
+            assert isinstance(spec.get("role"), str) and spec["role"], model_id
         assert isinstance(spec["size_mb"], int) and spec["size_mb"] >= 0, model_id
         assert spec["size_mb"] > 0 or model_id not in referenced, model_id
         assert spec["files"], model_id

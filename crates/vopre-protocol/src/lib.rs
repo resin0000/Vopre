@@ -240,12 +240,47 @@ pub struct ModelCatalog {
     pub separators: BTreeMap<String, SeparatorInfo>,
 }
 
+/// What a model is used for, as reported by the sidecar in `models.catalog`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CatalogRole {
+    Vocals,
+    Karaoke,
+    Dereverb,
+    Transcription,
+    HarmonyTranscription,
+    BeatDetection,
+    SepLists,
+    LyricAlign,
+    LyricAsr,
+    LyricG2p,
+    #[serde(other)]
+    Shared,
+}
+
+impl From<SepStep> for CatalogRole {
+    fn from(step: SepStep) -> Self {
+        match step {
+            SepStep::Vocals => Self::Vocals,
+            SepStep::Karaoke => Self::Karaoke,
+            SepStep::Dereverb => Self::Dereverb,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct ModelSpec {
     /// Display name, e.g. `Kim Vocal 2` or `GAME small`. Missing from older sidecars; use
     /// [`ModelCatalog::display_name`], which falls back to the id.
     #[serde(default)]
     pub name: Option<String>,
+    /// Architecture or runtime label (e.g. `MDXC`, `ONNX`, `PyTorch`). Missing from older
+    /// sidecars; use [`ModelCatalog::model_arch`].
+    #[serde(default)]
+    pub arch: Option<String>,
+    /// What this model is used for. Missing from older sidecars; use [`ModelCatalog::model_role`].
+    #[serde(default)]
+    pub role: Option<CatalogRole>,
     /// Approximate download size, for "about 1.2 GB" before the download starts.
     /// 0 when unknown (most audio-separator models); see `vopre_env::model_sizes`.
     pub size_mb: u32,
@@ -386,12 +421,7 @@ impl ModelCatalog {
             .shared
             .iter()
             .map(String::as_str)
-            .filter(|&id| match id {
-                "audio-separator:lists" => true,
-                "dettato" => run_backing,
-                "beat_this" => mode == JobMode::Separate, // the tempo is written without MIDI too
-                _ => any_midi,
-            });
+            .filter(|&id| self.shared_needed(id, mode, any_midi, run_backing));
         let mut ids: Vec<&str> = Vec::new();
         for id in sep.into_iter().chain(derev).chain(game).chain(shared) {
             if !ids.contains(&id) {
@@ -399,6 +429,135 @@ impl ModelCatalog {
             }
         }
         ids
+    }
+
+    /// Every model a `job.run` request needs, with its role, in download order (matching
+    /// `sidecar/api.py`: separation, de-reverb, transcription, shared, then opt-in lyrics).
+    pub fn required_for_job<'a>(&'a self, params: &'a JobRunParams) -> Vec<(&'a str, CatalogRole)> {
+        let mut out: Vec<(&'a str, CatalogRole)> = Vec::new();
+        let mut push = |id: &'a str, role: CatalogRole| {
+            if !out.iter().any(|(seen, _)| *seen == id) {
+                out.push((id, role));
+            }
+        };
+        if !matches!(params.source, Source::Song { .. }) {
+            for step in [SepStep::Vocals, SepStep::Karaoke] {
+                let id = match (&params.custom_sep, step) {
+                    (Some(custom), SepStep::Vocals) => Some(custom.vocals.as_str()),
+                    (Some(custom), _) => Some(custom.karaoke.as_str()),
+                    (None, step) => self.preset_model(params.sep_mode, step),
+                };
+                if let Some(id) = id {
+                    push(id, step.into());
+                }
+            }
+        }
+        let separate = params.mode == JobMode::Separate;
+        let run_main = separate && params.run_main_midi;
+        let run_backing = separate && params.run_backing_midi;
+        if run_main && let Some(id) = params.dereverb.as_deref() {
+            push(id, CatalogRole::Dereverb);
+        }
+        if run_main {
+            let game = params.midi.game_model_size.as_str();
+            for id in self.game_sizes.get(game).into_iter().flatten() {
+                push(id.as_str(), CatalogRole::Transcription);
+            }
+        }
+        let any_midi = run_main || run_backing;
+        for id in &self.shared {
+            let id = id.as_str();
+            if self.shared_needed(id, params.mode, any_midi, run_backing) {
+                push(id, self.model_role(id).unwrap_or(CatalogRole::Shared));
+            }
+        }
+        if separate
+            && let Some(lyric) = &params.lyric
+            && lyric.enabled
+        {
+            // Without the main MIDI the lyrics are only saved as text: no alignment models,
+            // just the Japanese reading model when romaji is asked for and lyrics are pasted.
+            let has_text = !lyric.reference_lyrics.trim().is_empty();
+            let text_only_ja_romaji = !run_main
+                && lyric.include_romanization
+                && lyric.language == LyricLanguage::Ja
+                && has_text;
+            for id in self.lyric_required(lyric.language) {
+                let role = self.model_role(id).unwrap_or(CatalogRole::LyricAlign);
+                if run_main || (text_only_ja_romaji && role == CatalogRole::LyricG2p) {
+                    push(id, role);
+                }
+            }
+        }
+        out
+    }
+
+    fn shared_needed(&self, id: &str, mode: JobMode, any_midi: bool, run_backing: bool) -> bool {
+        match self.model_role(id) {
+            Some(CatalogRole::SepLists) => true,
+            Some(CatalogRole::HarmonyTranscription) => mode == JobMode::Separate && run_backing,
+            Some(CatalogRole::BeatDetection) => mode == JobMode::Separate,
+            _ => mode == JobMode::Separate && any_midi,
+        }
+    }
+
+    /// What a model is used for: from `models[id].role`, else `separators[id].steps`, else a
+    /// legacy fallback for sidecars that don't send `role`. `None` for download-only separators.
+    pub fn model_role(&self, id: &str) -> Option<CatalogRole> {
+        if let Some(role) = self.models.get(id).and_then(|m| m.role) {
+            return Some(role);
+        }
+        if let Some(sep) = self.separators.get(id) {
+            return sep.steps.first().copied().map(CatalogRole::from);
+        }
+        if self
+            .game_sizes
+            .values()
+            .any(|ids| ids.iter().any(|x| x == id))
+            || id.starts_with("game:")
+        {
+            return Some(CatalogRole::Transcription);
+        }
+        Some(match id {
+            "audio-separator:lists" => CatalogRole::SepLists,
+            "beat_this" => CatalogRole::BeatDetection,
+            "dettato" => CatalogRole::HarmonyTranscription,
+            "lyric:tifa" => CatalogRole::LyricAlign,
+            "lyric:pinyin_asr" | "lyric:romaji_asr" => CatalogRole::LyricAsr,
+            "lyric:kashi_g2p" => CatalogRole::LyricG2p,
+            _ => CatalogRole::Shared,
+        })
+    }
+
+    /// Architecture or runtime label for a model (`MDXC`, `ONNX`, `PyTorch`, …), falling back to
+    /// its role or `"AI"` when an older sidecar doesn't send `arch`.
+    pub fn model_arch<'a>(&'a self, id: &'a str) -> &'a str {
+        if let Some(arch) = self
+            .separators
+            .get(id)
+            .map(|s| s.arch.trim())
+            .filter(|a| !a.is_empty())
+        {
+            return arch;
+        }
+        if let Some(arch) = self
+            .models
+            .get(id)
+            .and_then(|m| m.arch.as_deref())
+            .map(str::trim)
+            .filter(|a| !a.is_empty())
+        {
+            return arch;
+        }
+        match self.model_role(id) {
+            Some(CatalogRole::Transcription | CatalogRole::LyricAsr | CatalogRole::LyricG2p) => {
+                "ONNX"
+            }
+            Some(CatalogRole::BeatDetection | CatalogRole::HarmonyTranscription) => "PyTorch",
+            Some(CatalogRole::LyricAlign) => "PyTorch / ONNX",
+            Some(CatalogRole::SepLists) => "Catalog",
+            _ => "AI",
+        }
     }
 
     /// Separator model ids that fit `step`, best benchmark first (models without a score last,

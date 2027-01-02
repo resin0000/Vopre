@@ -339,14 +339,30 @@ def _build_catalog(allow_network: bool) -> dict:
     missing_presets = set(separator_models()) - set(sep_files)
     if missing_presets:
         raise ValueError(f"the installed audio-separator doesn't list {sorted(missing_presets)}")
-    models = {
-        model_id: {"name": separators[model_id]["name"], "size_mb": _separator_size_mb(model_id), "files": files}
-        for model_id, files in sep_files.items()
+    models = {}
+    for model_id, files in sep_files.items():
+        sep = separators[model_id]
+        entry = {
+            "name": sep["name"],
+            "arch": sep["arch"],
+            "size_mb": _separator_size_mb(model_id),
+            "files": files,
+        }
+        if sep["steps"]:
+            entry["role"] = sep["steps"][0]
+        models[model_id] = entry
+    models[SEPARATOR_LISTS] = {
+        "name": "audio-separator model lists",
+        "arch": "Catalog",
+        "role": "sep_lists",
+        "size_mb": 1,
+        "files": list_files,
     }
-    models[SEPARATOR_LISTS] = {"name": "audio-separator model lists", "size_mb": 1, "files": list_files}
     for size, info in GAME_MODEL_VARIANTS.items():
         models[f"game:{size}"] = {
             "name": f"GAME {size}",
+            "arch": "ONNX",
+            "role": "transcription",
             "size_mb": _SIZE_MB[f"game:{size}"],
             "files": [_file(info["url"], game_zip_name(size), info["size"], info["sha256"])],
             "unpacked_dirs": [info["folder"]],
@@ -355,6 +371,8 @@ def _build_catalog(allow_network: bool) -> dict:
 
     models["beat_this"] = {
         "name": "beat_this",
+        "arch": "PyTorch",
+        "role": "beat_detection",
         "size_mb": _SIZE_MB["beat_this"],
         "files": [
             _file(
@@ -367,6 +385,8 @@ def _build_catalog(allow_network: bool) -> dict:
     }
     models[backing_dettato.DETTATO_MODEL_ID] = {
         "name": "Dettato",
+        "arch": "PyTorch",
+        "role": "harmony_transcription",
         "size_mb": _SIZE_MB[backing_dettato.DETTATO_MODEL_ID],
         "files": backing_dettato.catalog_files(),
     }
@@ -374,18 +394,24 @@ def _build_catalog(allow_network: bool) -> dict:
 
     models["lyric:tifa"] = {
         "name": "TiFA 1.0",
+        "arch": "PyTorch / ONNX",
+        "role": "lyric_align",
         "size_mb": _SIZE_MB["lyric:tifa"],
         "files": [_file(_LYRIC_TIFA_URL, _LYRIC_TIFA_ZIP, *_LYRIC_CHECKS["tifa"])],
         "unpacked_dirs": [TIFA_DIRNAME],
     }
     models["lyric:pinyin_asr"] = {
         "name": "PinyinASR",
+        "arch": "ONNX",
+        "role": "lyric_asr",
         "size_mb": _SIZE_MB["lyric:pinyin_asr"],
         "files": [_file(f"{_XIANTAIDU}/PinyinASR/releases/download/v1.0.0/model_onnx.zip", "pinyinASR.zip", *_LYRIC_CHECKS["pinyin"])],
         "unpacked_dirs": [PINYIN_ASR_DIRNAME],
     }
     models["lyric:romaji_asr"] = {
         "name": "RomajiASR",
+        "arch": "ONNX",
+        "role": "lyric_asr",
         "size_mb": _SIZE_MB["lyric:romaji_asr"],
         "files": [_file(f"{_XIANTAIDU}/RomajiASR/releases/download/v1.0.0/model_onnx.zip", "romajiASR.zip", *_LYRIC_CHECKS["romaji"])],
         "unpacked_dirs": [ROMAJI_ASR_DIRNAME],
@@ -393,6 +419,8 @@ def _build_catalog(allow_network: bool) -> dict:
     kashi = f"{_XIANTAIDU}/kashi-g2p/releases/download/v1.1.0"
     models["lyric:kashi_g2p"] = {
         "name": "kashi-g2p (ONNX)",
+        "arch": "ONNX",
+        "role": "lyric_g2p",
         "size_mb": _SIZE_MB["lyric:kashi_g2p"],
         "files": [
             _file(f"{kashi}/model.onnx", "kashi-g2p-onnx/model.onnx", *_LYRIC_CHECKS["kashi_model"]),

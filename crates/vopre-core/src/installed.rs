@@ -7,6 +7,7 @@ use vopre_protocol::{ModelCatalog, SepMode};
 
 use crate::job::ModelRole;
 use crate::library::presets_using;
+use crate::settings::Tier;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstalledModule {
@@ -50,35 +51,26 @@ pub fn installed_models(data: &DataDir, catalog: &ModelCatalog) -> Vec<Installed
     modules
 }
 
-/// Architecture, role and best preset of a model.
+/// Architecture, role and best preset of a model, derived from `models.catalog`.
 fn describe(catalog: &ModelCatalog, id: &str) -> (String, Option<ModelRole>, Option<SepMode>) {
-    if let Some(sep) = catalog.separators.get(id) {
-        let arch = if sep.arch.trim().is_empty() {
-            "AI"
-        } else {
-            &sep.arch
-        };
-        return (
-            arch.to_string(),
-            sep.steps.first().map(|step| ModelRole::Step(*step)),
-            presets_using(catalog, id).last().copied(),
-        );
-    }
-
-    let (arch, role, preset) = match id {
-        "game:large" => ("ONNX", ModelRole::Transcription, Some(SepMode::Quality)),
-        "game:medium" => ("ONNX", ModelRole::Transcription, Some(SepMode::Balanced)),
-        "game:small" => ("ONNX", ModelRole::Transcription, Some(SepMode::Fast)),
-        _ if id.starts_with("game:") => ("ONNX", ModelRole::Transcription, None),
-        "audio-separator:lists" => ("Catalog", ModelRole::SepLists, None),
-        "beat_this" => ("PyTorch", ModelRole::BeatDetection, None),
-        "dettato" => ("PyTorch", ModelRole::HarmonyTranscription, None),
-        "lyric:tifa" => ("PyTorch / ONNX", ModelRole::LyricAlign, None),
-        "lyric:pinyin_asr" | "lyric:romaji_asr" => ("ONNX", ModelRole::LyricAsr, None),
-        "lyric:kashi_g2p" => ("ONNX", ModelRole::LyricG2p, None),
-        _ => ("AI", ModelRole::Shared, None),
+    let arch = catalog.model_arch(id).to_string();
+    let role = catalog.model_role(id).map(ModelRole::from);
+    let preset = if catalog.separators.contains_key(id) {
+        presets_using(catalog, id).last().copied()
+    } else {
+        Tier::ALL
+            .into_iter()
+            .rev()
+            .find(|tier| {
+                let size = vopre_protocol::GameSize::from(tier.game());
+                catalog
+                    .game_sizes
+                    .get(size.as_str())
+                    .is_some_and(|ids| ids.iter().any(|x| x == id))
+            })
+            .map(SepMode::from)
     };
-    (arch.to_string(), Some(role), preset)
+    (arch, role, preset)
 }
 
 #[cfg(test)]
@@ -94,7 +86,15 @@ mod tests {
             "dereverb_tiers": {"quality": {"heavy": "d.ckpt"}},
             "game_sizes": {"large": ["game:large"]},
             "shared": ["dettato", "beat_this"],
-            "models": {},
+            "models": {
+                "custom_harmony": {
+                    "name": "Custom Harmony",
+                    "arch": "ONNX",
+                    "role": "harmony_transcription",
+                    "size_mb": 10,
+                    "files": []
+                }
+            },
             "separators": {
                 "v.ckpt": {"name": "V", "arch": "MDXC", "stems": ["vocals"], "sdr": {}, "steps": ["vocals"]},
                 "d.ckpt": {"name": "D", "arch": " ", "stems": [], "sdr": {}, "steps": ["dereverb"]},
@@ -126,5 +126,9 @@ mod tests {
             )
         );
         assert_eq!(d("new"), ("AI".into(), Some(ModelRole::Shared), None));
+        assert_eq!(
+            d("custom_harmony"),
+            ("ONNX".into(), Some(ModelRole::HarmonyTranscription), None)
+        );
     }
 }

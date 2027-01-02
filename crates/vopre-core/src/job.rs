@@ -49,6 +49,24 @@ pub enum ModelRole {
     Shared,
 }
 
+impl From<vopre_protocol::CatalogRole> for ModelRole {
+    fn from(role: vopre_protocol::CatalogRole) -> Self {
+        match role {
+            vopre_protocol::CatalogRole::Vocals => Self::Step(SepStep::Vocals),
+            vopre_protocol::CatalogRole::Karaoke => Self::Step(SepStep::Karaoke),
+            vopre_protocol::CatalogRole::Dereverb => Self::Step(SepStep::Dereverb),
+            vopre_protocol::CatalogRole::Transcription => Self::Transcription,
+            vopre_protocol::CatalogRole::HarmonyTranscription => Self::HarmonyTranscription,
+            vopre_protocol::CatalogRole::BeatDetection => Self::BeatDetection,
+            vopre_protocol::CatalogRole::SepLists => Self::SepLists,
+            vopre_protocol::CatalogRole::LyricAlign => Self::LyricAlign,
+            vopre_protocol::CatalogRole::LyricAsr => Self::LyricAsr,
+            vopre_protocol::CatalogRole::LyricG2p => Self::LyricG2p,
+            vopre_protocol::CatalogRole::Shared => Self::Shared,
+        }
+    }
+}
+
 /// The text the user typed on the Create pages. (The tempo is not here: it goes to
 /// [`JobOptions::bpm`] as it changes.) A link counts while no file is picked in its place.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

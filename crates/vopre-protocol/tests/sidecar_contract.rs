@@ -324,7 +324,20 @@ fn rust_protocol_matches_python_sidecar() {
         }
     }
 
-    // 5. ModelCatalog::required_for must agree with Python models.required on non-lyric jobs
+    // 5. ModelCatalog::required_for_job must agree with Python on EVERY case (incl. lyrics & redo)
+    for (name, params) in &cases {
+        let rust_needed: Vec<&str> = catalog
+            .required_for_job(params)
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+        assert_eq!(
+            rust_needed, report.cases[*name],
+            "required_for_job diverged from Python for case {name}"
+        );
+    }
+
+    // 6. Legacy ModelCatalog::required_for must also agree on non-lyric new-song jobs
     for name in [
         "separate_default",
         "separate_custom_stems_only",
@@ -345,7 +358,7 @@ fn rust_protocol_matches_python_sidecar() {
         );
         assert_eq!(
             rust_needed, report.cases[name],
-            "required models diverged for case {name}"
+            "required_for diverged for case {name}"
         );
     }
 }
