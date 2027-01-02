@@ -24,6 +24,8 @@ fn catalog(files: Vec<(&str, Vec<ModelFile>)>) -> ModelCatalog {
                     id.to_owned(),
                     ModelSpec {
                         name: None,
+                        arch: None,
+                        role: None,
                         size_mb: 10,
                         files,
                         unpacked_dirs: Vec::new(),

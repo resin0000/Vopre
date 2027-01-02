@@ -285,8 +285,12 @@ the models folder, then calls `job.run`.
   `null` (`ModelCatalog::required` in Rust). Before protocol 4 the de-reverb model was in `shared`.
   A model is installed when all its `files` exist. Each file downloads from `url`, then from each
   of `mirrors` (other servers with the same file; may be empty or left out) when one fails.
-- `models[id].name` is the display name (for separators the same as `separators[id].name`).
-  Older sidecars leave it out; clients fall back to the id.
+- `models[id].name` is the display name (for separators the same as `separators[id].name`),
+  `arch` its runtime or architecture label (`MDXC`, `ONNX`, `PyTorch`, `Catalog`, …), and
+  `role` what jobs use it for (`vocals`, `karaoke`, `dereverb`, `transcription`,
+  `harmony_transcription`, `beat_detection`, `sep_lists`, `lyric_align`, `lyric_asr`,
+  `lyric_g2p`, omitted for download-only separators). Older sidecars leave them out; clients fall
+  back to the id and built-in defaults.
 - `separators` lists the models the installed audio-separator can load (from
   `Separator.list_supported_model_files`), keyed by model id (its filename; Demucs models by their
   yaml). Every key is also in `models` with its files; `size_mb` is 0 for most (unknown).
