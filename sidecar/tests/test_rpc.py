@@ -6,8 +6,11 @@ import os
 import subprocess
 import sys
 import textwrap
+import threading
 
 import pytest
+
+from vopre_sidecar import rpc
 
 
 @pytest.fixture
@@ -165,3 +168,19 @@ def test_child_process_while_main_thread_reads_protocol():
     proc.wait(timeout=20)
     assert first == b"child saw ''\n"
     assert second == b"got hello\n"
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_the_next_job_can_start_as_soon_as_the_reply_arrives(fails):
+    free = []
+    conn = type("Conn", (), {"send": lambda _self, _message: free.append(not server._exclusive.locked())})()
+    server = rpc.Server(conn)
+
+    @server.method("job", exclusive=True)
+    def job(_req):
+        if fails:
+            raise RuntimeError("boom")
+
+    server._exclusive.acquire()  # _run releases it
+    server._run(server.methods["job"], rpc.Request(1, "job", {}, threading.Event(), conn))
+    assert free == [True]

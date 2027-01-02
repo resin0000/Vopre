@@ -177,6 +177,17 @@ class Server:
     def _run(self, spec: Method, request: Request) -> None:
         try:
             result = spec.func(request)
+        except Exception as exc:  # noqa: BLE001 - reported below
+            result = exc
+        finally:
+            # Before the reply: the caller may send the next job as soon as it reads it
+            with self._cancels_lock:
+                self._cancels.pop(request.id, None)
+            if spec.exclusive:
+                self._exclusive.release()
+        try:
+            if isinstance(result, Exception):
+                raise result
             self.conn.send({"jsonrpc": "2.0", "id": request.id, "result": result})
         except RpcError as err:
             self._send_error(request.id, err)
@@ -184,11 +195,6 @@ class Server:
             self._send_error(request.id, RpcError(INVALID_PARAMS, str(exc)))
         except Exception as exc:  # noqa: BLE001 - everything else becomes an RPC error
             self._send_internal(request, exc)
-        finally:
-            with self._cancels_lock:
-                self._cancels.pop(request.id, None)
-            if spec.exclusive:
-                self._exclusive.release()
 
     def _send_internal(self, request: Request, exc: Exception) -> None:
         detail = traceback.format_exc()
